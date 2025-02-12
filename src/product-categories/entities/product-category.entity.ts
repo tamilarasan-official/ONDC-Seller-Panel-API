@@ -1,0 +1,49 @@
+import { Expose } from 'class-transformer';
+import { Category } from 'src/category/entities/category.entity';
+import { Column, Entity, OneToMany, PrimaryGeneratedColumn } from 'typeorm';
+import { ManyToOne } from 'typeorm';
+
+@Entity()
+export class ProductCategory {
+  @PrimaryGeneratedColumn()
+  id: number;
+
+  @Column({ type: 'varchar', length: 255 })
+  name: string;
+
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  description?: string;
+
+  @ManyToOne(() => Category, (category) => category.productCategories, {
+    onDelete: 'CASCADE',
+  })
+  category: Category;
+
+  @ManyToOne(
+    () => ProductCategory,
+    (productCategory) => productCategory.children,
+    { onDelete: 'CASCADE' },
+  )
+  parentCategory: ProductCategory;
+
+  @OneToMany(
+    () => ProductCategory,
+    (productCategory) => productCategory.parentCategory,
+    { onDelete: 'CASCADE' },
+  )
+  children: ProductCategory[];
+
+  @Column({
+    type: 'varchar',
+    length: 255,
+    nullable: true,
+  })
+  @Expose()
+  icon: string;
+
+  @Column({
+    type: 'boolean',
+    default: false,
+  })
+  status: boolean;
+}
