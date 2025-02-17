@@ -5,6 +5,8 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { join } from 'path';
 import { CategoryModule } from './category/category.module';
 import { ProductCategoriesModule } from './product-categories/product-categories.module';
+import { StoresModule } from './stores/stores.module';
+import { DaysModule } from './days/days.module';
 
 @Module({
   imports: [
@@ -19,7 +21,9 @@ import { ProductCategoriesModule } from './product-categories/product-categories
       synchronize: false
     }),
     CategoryModule,
-    ProductCategoriesModule
+    ProductCategoriesModule,
+    StoresModule,
+    DaysModule
   ],
   controllers: [AppController],
   providers: [AppService],

@@ -1,0 +1,102 @@
+import { Category } from 'src/category/entities/category.entity';
+import { Entity, JoinColumn, ManyToOne, OneToMany, OneToOne } from 'typeorm';
+import { Column, PrimaryGeneratedColumn } from 'typeorm';
+import { StoreAddress } from './store-address.entity';
+import { StoreBankDetail } from './store-bank-detail.entity';
+import { StoreKYCDocument } from './store-kyc-document.entity';
+import { StoreAvailableDay } from './store-available-day.entity';
+import { StoreTiming } from './store-timing.entity';
+import { StoreHoliday } from './store-holiday.entity';
+import { StorePaymentMethod } from './store-payment-method.entity';
+import { StoreOnlinePaymentMethod } from './store-online-payment-methods.entity';
+import { StoreConfig } from './store-config.entity';
+
+@Entity()
+export class Store {
+  @PrimaryGeneratedColumn()
+  id: number;
+
+  @Column({ type: 'varchar', length: 255, nullable: false })
+  name: string;
+
+  @Column({ type: 'varchar', length: 255, nullable: false })
+  display_name: string;
+
+  @Column({ type: 'varchar', length: 255, nullable: false })
+  organization_code: string;
+
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  logo: string;
+
+  @Column({ type: 'varchar', length: 255, nullable: false })
+  gst_no: string;
+
+  @Column({ type: 'varchar', length: 255, nullable: false })
+  fssai_no: string;
+
+  @Column({ type: 'boolean', default: false })
+  is_kyc_verified: boolean;
+
+  @Column({ type: 'boolean', default: false })
+  participate_ondc: boolean;
+
+  @Column({ type: 'boolean', default: false })
+  status: boolean;
+
+  @ManyToOne(() => Category, (category) => category.productCategories, {
+    onDelete: 'CASCADE',
+  })
+  category: Category;
+
+  @OneToOne(() => StoreAddress, (address) => address.store, { cascade: true, eager: true })
+  @JoinColumn({ name: 'store_address_id' })
+  address: StoreAddress;
+
+  @OneToOne(() => StoreBankDetail, (bankDetail) => bankDetail.store, {
+    cascade: true,
+    eager: true
+  })
+  @JoinColumn({ name: 'store_bank_detail_id'})
+  bankDetail: StoreBankDetail;
+
+  @OneToOne(() => StoreKYCDocument, (kycDocument) => kycDocument.store, {
+    cascade: true,
+    eager: true
+  })
+  @JoinColumn({ name: 'store_kyc_document_id'})
+  kycDocument: StoreKYCDocument;
+
+  @OneToOne(() => StoreTiming, (timing) => timing.store, { cascade: true, eager: true })
+  @JoinColumn({ name: 'store_timing_id'})
+  timing: StoreTiming;
+
+  @OneToMany(() => StoreAvailableDay, (availableDay) => availableDay.store, {
+    cascade: true,
+  })
+  availableDays: StoreAvailableDay[];
+
+  @OneToMany(() => StoreHoliday, (holiday) => holiday.store, {
+    cascade: true,
+  })
+  holidays: StoreHoliday[];
+
+  @OneToOne(() => StorePaymentMethod, (paymentMethod) => paymentMethod.store, {
+    cascade: true,
+    eager: true
+  })
+  @JoinColumn({ name: 'store_payment_method_id'})
+  paymentMethod: StorePaymentMethod;
+
+  @OneToMany(
+    () => StoreOnlinePaymentMethod,
+    (onlinePaymentMethod) => onlinePaymentMethod.store,
+    {
+      cascade: true,
+    },
+  )
+  onlinePaymentMethods: StoreOnlinePaymentMethod[];
+
+  @OneToOne(() => StoreConfig, (config) => config.store, { cascade: true, eager: true })
+  @JoinColumn({ name: 'store_config_id'})
+  config: StoreConfig;
+}
