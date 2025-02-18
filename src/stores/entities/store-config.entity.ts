@@ -26,8 +26,8 @@ export class StoreConfig {
   @Column({ type: 'decimal', precision: 10, scale: 2, default: 0.0 })
   minimum_purchase_amount: number;
 
-  @Column({ type: 'varchar', length: 255, nullable: false })
-  delivery_type: string;
+  @Column({ type: 'integer', nullable: false })
+  delivery_type: number;
 
   @Column({ type: 'varchar', length: 255, nullable: true })
   delivery_tat: string;
@@ -37,8 +37,12 @@ export class StoreConfig {
   })
   store: Store;
 
-  @OneToMany(() => StoreConfigPincode, (config) => config.pincode, {
-    cascade: true,
-  })
+  @OneToMany(
+    () => StoreConfigPincode,
+    (storeConfigPincode) => storeConfigPincode.config,
+    {
+      cascade: true,
+    },
+  )
   pincodes: StoreConfigPincode[];
 }

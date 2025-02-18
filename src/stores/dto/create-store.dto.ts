@@ -5,6 +5,8 @@ import { StoreAddress } from '../entities/store-address.entity';
 import { StoreBankDetail } from '../entities/store-bank-detail.entity';
 import { CreateStoreAddressDto } from './create-store-address.dto';
 import { CreateStoreBankDetailDto } from './create-store-bank-details.dto';
+import { UpdateStoreAddressDto } from './update-store-address.dto';
+import { UpdateStoreBankDetailDto } from './update-store-bank-detail.dto';
 
 export class CreateStoreDto {
   @IsNotEmpty()
@@ -50,10 +52,10 @@ export class CreateStoreDto {
   @IsOptional()
   @ValidateNested()
   @Type(() => CreateStoreAddressDto)
-  address?: CreateStoreAddressDto;
+  address?: CreateStoreAddressDto | UpdateStoreAddressDto;
 
   @IsOptional()
   @ValidateNested()
   @Type(() => CreateStoreBankDetailDto)
-  bankDetail?: CreateStoreBankDetailDto;
+  bankDetail?: CreateStoreBankDetailDto | UpdateStoreBankDetailDto;
 }

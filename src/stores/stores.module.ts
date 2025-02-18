@@ -4,9 +4,15 @@ import { StoresController } from './stores.controller';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Category } from 'src/category/entities/category.entity';
 import { Store } from './entities/store.entity';
+import { StoreKYCDocument } from './entities/store-kyc-document.entity';
+import { StoreTiming } from './entities/store-timing.entity';
+import { StoreHoliday } from './entities/store-holiday.entity';
+import { StoreAvailableDay } from './entities/store-available-day.entity';
+import { StoreConfig } from './entities/store-config.entity';
+import { StoreConfigPincode } from './entities/store-config-pincode.entity';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Category, Store])],
+  imports: [TypeOrmModule.forFeature([Category, Store, StoreKYCDocument, StoreTiming, StoreHoliday, StoreAvailableDay, StoreConfig, StoreConfigPincode])],
   controllers: [StoresController],
   providers: [StoresService],
   exports: [StoresService]
