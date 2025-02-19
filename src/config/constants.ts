@@ -50,3 +50,17 @@ export const DAYS: Day[] = [
 	{ id: 6, name: 'Saturday', key: 'saturday' },
 	{ id: 7, name: 'Sunday', key: 'sunday' },
 ];
+
+interface FieldTypes {
+	id: number;
+	name: string;
+}
+
+export const FIELDTYPES: FieldTypes[] = [
+	{ id: 1, name: 'Text'},
+	{ id: 2, name: 'Textarea'},
+	{ id: 3, name: 'Select'},
+	{ id: 4, name: 'Radio'},
+	{ id: 5, name: 'Checkbox'},
+	{ id: 6, name: 'File'}
+];
