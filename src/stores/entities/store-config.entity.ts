@@ -1,0 +1,48 @@
+import { Entity, OneToMany, OneToOne, PrimaryGeneratedColumn } from 'typeorm';
+import { Column } from 'typeorm';
+import { Store } from './store.entity';
+import { StoreConfigPincode } from './store-config-pincode.entity';
+
+@Entity()
+export class StoreConfig {
+  @PrimaryGeneratedColumn()
+  id: number;
+
+  @Column({ type: 'boolean', default: false })
+  is_ondc_enabled: boolean;
+
+  @Column({ type: 'boolean', default: false })
+  is_auto_invoice: boolean;
+
+  @Column({ type: 'boolean', default: false })
+  is_gst_inclusive: boolean;
+
+  @Column({ type: 'boolean', default: false })
+  is_stock_check: boolean;
+
+  @Column({ type: 'boolean', default: false })
+  is_pickup_available: boolean;
+
+  @Column({ type: 'decimal', precision: 10, scale: 2, default: 0.0 })
+  minimum_purchase_amount: number;
+
+  @Column({ type: 'integer', nullable: false })
+  delivery_type: number;
+
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  delivery_tat: string;
+
+  @OneToOne(() => Store, (store) => store.config, {
+    onDelete: 'CASCADE',
+  })
+  store: Store;
+
+  @OneToMany(
+    () => StoreConfigPincode,
+    (storeConfigPincode) => storeConfigPincode.config,
+    {
+      cascade: true,
+    },
+  )
+  pincodes: StoreConfigPincode[];
+}
