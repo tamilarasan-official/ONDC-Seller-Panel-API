@@ -10,6 +10,7 @@ import { StoreHoliday } from './store-holiday.entity';
 import { StorePaymentMethod } from './store-payment-method.entity';
 import { StoreOnlinePaymentMethod } from './store-online-payment-methods.entity';
 import { StoreConfig } from './store-config.entity';
+import { Product } from 'src/products/entities/product.entity';
 
 @Entity()
 export class Store {
@@ -40,34 +41,47 @@ export class Store {
   @Column({ type: 'boolean', default: false })
   participate_ondc: boolean;
 
-  @Column({ type: 'boolean', default: false })
-  status: boolean;
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  udhayam_id: string;
+
+  @Column({
+    type: 'enum',
+    enum: ['pending', 'active', 'inactive'],
+    default: 'pending',
+  })
+  status: string;
 
   @ManyToOne(() => Category, (category) => category.productCategories, {
     onDelete: 'CASCADE',
   })
   category: Category;
 
-  @OneToOne(() => StoreAddress, (address) => address.store, { cascade: true, eager: true })
+  @OneToOne(() => StoreAddress, (address) => address.store, {
+    cascade: true,
+    eager: true,
+  })
   @JoinColumn({ name: 'store_address_id' })
   address: StoreAddress;
 
   @OneToOne(() => StoreBankDetail, (bankDetail) => bankDetail.store, {
     cascade: true,
-    eager: true
+    eager: true,
   })
-  @JoinColumn({ name: 'store_bank_detail_id'})
+  @JoinColumn({ name: 'store_bank_detail_id' })
   bankDetail: StoreBankDetail;
 
   @OneToOne(() => StoreKYCDocument, (kycDocument) => kycDocument.store, {
     cascade: true,
-    eager: true
+    eager: true,
   })
-  @JoinColumn({ name: 'store_kyc_document_id'})
+  @JoinColumn({ name: 'store_kyc_document_id' })
   kycDocument: StoreKYCDocument;
 
-  @OneToOne(() => StoreTiming, (timing) => timing.store, { cascade: true, eager: true })
-  @JoinColumn({ name: 'store_timing_id'})
+  @OneToOne(() => StoreTiming, (timing) => timing.store, {
+    cascade: true,
+    eager: true,
+  })
+  @JoinColumn({ name: 'store_timing_id' })
   timing: StoreTiming;
 
   @OneToMany(() => StoreAvailableDay, (availableDay) => availableDay.store, {
@@ -82,9 +96,9 @@ export class Store {
 
   @OneToOne(() => StorePaymentMethod, (paymentMethod) => paymentMethod.store, {
     cascade: true,
-    eager: true
+    eager: true,
   })
-  @JoinColumn({ name: 'store_payment_method_id'})
+  @JoinColumn({ name: 'store_payment_method_id' })
   paymentMethod: StorePaymentMethod;
 
   @OneToMany(
@@ -96,7 +110,16 @@ export class Store {
   )
   onlinePaymentMethods: StoreOnlinePaymentMethod[];
 
-  @OneToOne(() => StoreConfig, (config) => config.store, { cascade: true, eager: true })
-  @JoinColumn({ name: 'store_config_id'})
+  @OneToOne(() => StoreConfig, (config) => config.store, {
+    cascade: true,
+    eager: true,
+  })
+  @JoinColumn({ name: 'store_config_id' })
   config: StoreConfig;
+
+  @OneToMany(() => Product, (product) => product.store, {
+    cascade: true,
+    eager: true,
+  })
+  products: Product[];
 }

@@ -3,12 +3,13 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { CreateStoreDto } from './dto/create-store.dto';
 import { UpdateStoreDto } from './dto/update-store.dto';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Category } from 'src/category/entities/category.entity';
-import { Repository } from 'typeorm';
+import { QueryFailedError, Repository } from 'typeorm';
 import { Store } from './entities/store.entity';
 import { ResponseDto } from 'src/shared/response.dto';
 import { plainToInstance } from 'class-transformer';
@@ -88,9 +89,17 @@ export class StoresService {
       store.logo = `store/logo/${file.filename}`;
     }
 
-    const savedStore = await this.storeRepository.save(store);
-
-    return new ResponseDto(true, 'Store created successfully', 201, savedStore);
+    try {
+      const savedStore = await this.storeRepository.save(store);
+      return new ResponseDto(true, 'Store created successfully', 201, savedStore);
+    } catch (error) {
+      if (error instanceof QueryFailedError && error.message.includes('duplicate key value')) {
+        throw new BadRequestException(
+          new ResponseDto(false, 'Phone number already exists', 400),
+        );
+      }
+      throw error;
+    }
   }
 
   async findAll(): Promise<ResponseDto<any>> {
@@ -152,6 +161,12 @@ export class StoresService {
     if (!store) {
       throw new NotFoundException(
         new ResponseDto(false, `Store with ID ${id} not found`, 404),
+      );
+    }
+
+    if(store.is_kyc_verified === true) {
+      throw new UnauthorizedException(
+        new ResponseDto(false, `KYC document verification already been completed.`, 400)
       );
     }
 

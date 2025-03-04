@@ -7,7 +7,7 @@ export class StoreAddress {
   @PrimaryGeneratedColumn()
   id: number;
 
-  @Column({ type: 'varchar', length: 20, nullable: false })
+  @Column({ type: 'varchar', length: 20, nullable: false, unique: true })
   phone_number: string;
 
   @Column({ type: 'varchar', length: 255, nullable: false })

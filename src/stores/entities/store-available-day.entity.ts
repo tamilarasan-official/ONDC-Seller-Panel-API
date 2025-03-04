@@ -1,4 +1,3 @@
-import { Day } from "src/days/entities/day.entity";
 import { Column, Entity, ManyToOne, PrimaryGeneratedColumn } from "typeorm";
 import { Store } from "./store.entity";
 
