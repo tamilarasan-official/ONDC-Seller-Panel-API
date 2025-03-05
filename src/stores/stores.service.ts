@@ -21,6 +21,7 @@ import { StoreConfig } from './entities/store-config.entity';
 import { StoreConfigPincode } from './entities/store-config-pincode.entity';
 import path from 'path';
 import { mkdir, writeFile } from 'fs/promises';
+import { MailService } from 'src/shared/mail.service';
 
 @Injectable()
 export class StoresService {
@@ -44,9 +45,9 @@ export class StoresService {
     @InjectRepository(Category)
     private categoryRepository: Repository<Category>,
     private dataSource: DataSource,
-
     @InjectRepository(StoreAvailableDay)
     private storeAvailableDayRepository: Repository<StoreAvailableDay>,
+    private readonly mailService: MailService,
     
   ) {}
 
@@ -130,6 +131,9 @@ export class StoresService {
       }
   
       await queryRunner.commitTransaction();
+      
+      await this.mailService.storeCreation(createStoreDto.address.email, createStoreDto.name);
+      
       return this.findOne(store.id);
     } catch (error) {
       if (queryRunner.isTransactionActive) {

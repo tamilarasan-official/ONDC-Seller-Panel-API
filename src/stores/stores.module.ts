@@ -12,11 +12,13 @@ import { StoreConfig } from './entities/store-config.entity';
 import { StoreConfigPincode } from './entities/store-config-pincode.entity';
 import { StoreAddress } from './entities/store-address.entity';
 import { StoreBankDetail } from './entities/store-bank-detail.entity';
+import { MailService } from 'src/shared/mail.service';
+import { DataSource } from 'typeorm';
 
 @Module({
   imports: [TypeOrmModule.forFeature([Category, Store, StoreKYCDocument, StoreTiming, StoreHoliday, StoreAvailableDay, StoreConfig, StoreConfigPincode, StoreAddress, StoreBankDetail])],
   controllers: [StoresController],
-  providers: [StoresService],
+  providers: [StoresService, MailService],
   exports: [StoresService]
 })
 export class StoresModule {}
