@@ -32,6 +32,7 @@ export class UploadService {
           const fileExt = path.extname(file.originalname);
           const fileName = `${uuidv4()}${fileExt}`;
           cb(null, fileName);
+          
         },
       }),
     };

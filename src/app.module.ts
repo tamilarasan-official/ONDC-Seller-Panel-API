@@ -6,8 +6,9 @@ import { join } from 'path';
 import { CategoryModule } from './category/category.module';
 import { ProductCategoriesModule } from './product-categories/product-categories.module';
 import { StoresModule } from './stores/stores.module';
-import { DaysModule } from './days/days.module';
 import { AttributesModule } from './attributes/attributes.module';
+import { ProductsModule } from './products/products.module';
+import { CustomizationCategoriesModule } from './customization-categories/customization-categories.module';
 
 @Module({
   imports: [
@@ -24,8 +25,9 @@ import { AttributesModule } from './attributes/attributes.module';
     CategoryModule,
     ProductCategoriesModule,
     StoresModule,
-    DaysModule,
-    AttributesModule
+    AttributesModule,
+    ProductsModule,
+    CustomizationCategoriesModule
   ],
   controllers: [AppController],
   providers: [AppService],

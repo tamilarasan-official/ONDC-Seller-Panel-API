@@ -1,0 +1,37 @@
+import { Module } from '@nestjs/common';
+import { ProductsService } from './products.service';
+import { ProductsController } from './products.controller';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { Product } from './entities/product.entity';
+import { ProductCategory } from 'src/product-categories/entities/product-category.entity';
+import { Store } from 'src/stores/entities/store.entity';
+import { Variant } from 'src/attributes/entities/variant.entity';
+import { ProductImage } from './entities/product-image.entity';
+import { ProductCategorizedDetail } from './entities/product-categorized-detail.entity';
+import { ProductInventory } from './entities/product-inventory.entity';
+import { ProductManufacturer } from './entities/product-manufacturer.entity';
+import { ProductTag } from './entities/product-tag.entity';
+import { ProductVariant } from './entities/product-variants.entity';
+import { CustomizationCategory } from 'src/customization-categories/entities/customization-category.entity';
+import { ProductCustomization } from './entities/product-customization.entity';
+
+@Module({
+  imports: [TypeOrmModule.forFeature([
+    Product,
+    ProductCategory,
+    Store,
+    Variant,
+    ProductImage,
+    ProductCategorizedDetail,
+    ProductInventory,
+    ProductManufacturer,
+    ProductTag,
+    ProductVariant,
+    CustomizationCategory,
+    ProductCustomization
+  ])],
+  controllers: [ProductsController],
+  providers: [ProductsService],
+  exports: [ProductsService]
+})
+export class ProductsModule {}

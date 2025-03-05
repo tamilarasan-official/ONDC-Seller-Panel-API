@@ -1,12 +1,207 @@
-import { Type } from 'class-transformer';
-import { IsBoolean, IsNotEmpty, IsOptional, IsString, ValidateNested } from 'class-validator';
-import { Category } from 'src/category/entities/category.entity';
-import { StoreAddress } from '../entities/store-address.entity';
-import { StoreBankDetail } from '../entities/store-bank-detail.entity';
-import { CreateStoreAddressDto } from './create-store-address.dto';
-import { CreateStoreBankDetailDto } from './create-store-bank-details.dto';
-import { UpdateStoreAddressDto } from './update-store-address.dto';
-import { UpdateStoreBankDetailDto } from './update-store-bank-detail.dto';
+import { Transform, Type } from 'class-transformer';
+import {
+  ArrayNotEmpty,
+  IsArray,
+  IsBoolean,
+  IsDate,
+  IsEmail,
+  IsLatitude,
+  IsLongitude,
+  IsNotEmpty,
+  IsNumber,
+  IsOptional,
+  IsString,
+  IsUrl,
+  Length,
+  Matches,
+  MaxLength,
+  ValidateNested,
+} from 'class-validator';
+import { Unique } from 'typeorm';
+import { ApiProperty } from '@nestjs/swagger';
+
+export class StoreAddressDto {
+  @IsString()
+  @Length(10, 20)
+  @IsNotEmpty()
+  phone_number: string;
+
+  @IsEmail()
+  @IsNotEmpty()
+  email: string;
+
+  @IsString()
+  @IsNotEmpty()
+  address1: string;
+
+  @IsString()
+  @IsNotEmpty()
+  address2: string;
+
+  @IsString()
+  @IsNotEmpty()
+  address3: string;
+
+  @IsString()
+  @IsNotEmpty()
+  city: string;
+
+  @IsString()
+  @IsNotEmpty()
+  state: string;
+
+  @IsString()
+  @Length(5, 20)
+  @IsNotEmpty()
+  pincode: string;
+
+  @IsString()
+  @IsNotEmpty()
+  country: string;
+
+  @IsString()
+  @IsNotEmpty()
+  formatted_address: string;
+
+  @IsLatitude()
+  @IsNotEmpty()
+  latitude: number;
+
+  @IsLongitude()
+  @IsNotEmpty()
+  longitude: number;
+}
+
+export class StoreConfigDto {
+  @IsBoolean()
+  @IsOptional()
+  is_ondc_enabled?: boolean;
+
+  @IsBoolean()
+  @IsOptional()
+  is_auto_invoice?: boolean;
+
+  @IsBoolean()
+  @IsOptional()
+  is_gst_inclusive?: boolean;
+
+  @IsBoolean()
+  @IsOptional()
+  is_stock_check?: boolean;
+
+  @IsBoolean()
+  @IsOptional()
+  is_pickup_available?: boolean;
+
+  @IsNumber()
+  @IsOptional()
+  minimum_purchase_amount?: number;
+
+  @IsNumber()
+  @IsOptional()
+  delivery_type: number;
+
+  @IsString()
+  @IsOptional()
+  delivery_tat?: string;
+
+  @IsArray()
+  @IsOptional()
+  @IsString({ each: true })
+  pincodes?: string[];
+}
+
+export class StoreConfigPincodeDto {
+  @IsString()
+  @IsNotEmpty()
+  pincode: string;
+}
+
+export class StoreBankDetailDto {
+  @IsNotEmpty()
+  @IsNumber()
+  account_number: number;
+
+  @IsNotEmpty()
+  @IsString()
+  account_holder_name: string;
+
+  @IsNotEmpty()
+  @IsString()
+  bank_name: string;
+
+  @IsNotEmpty()
+  @IsString()
+  branch_name: string;
+
+  @IsNotEmpty()
+  @IsString()
+  address: string;
+
+  @IsNotEmpty()
+  @IsString()
+  ifsc_code: string;
+
+  @IsNotEmpty()
+  @IsString()
+  pan_number: string;
+
+  @IsOptional()
+  @IsString()
+  upi_id?: string;
+}
+
+export class StoreKYCDocumentDto {
+  @IsOptional()
+  @ApiProperty({ type: 'string', format: 'binary' })
+  pan_card?: string;
+
+  @IsOptional()
+  @ApiProperty({ type: 'string', format: 'binary' })
+  aadhar_card?: string;
+
+  @IsOptional()
+  @ApiProperty({ type: 'string', format: 'binary' })
+  cancelled_cheque?: string;
+
+  @IsOptional()
+  @ApiProperty({ type: 'string', format: 'binary' })
+  address_proof?: string;
+
+  @IsOptional()
+  @ApiProperty({ type: 'string', format: 'binary' })
+  owner_pan_card?: string;
+}
+
+export class StoreAvailableDayDto {
+  @IsNumber()
+  day: number;
+}
+
+export class StoreHolidayDto {
+  @IsDate()
+  date: Date;
+}
+
+export class StoreTimingDto {
+  @IsNotEmpty()
+  @IsString()
+  opening_time: string;
+
+  @IsNotEmpty()
+  @IsString()
+  closing_time: string;
+
+  @IsArray()
+  @IsOptional()
+  @IsString({ each: true })
+  available_days?: string[];
+
+  @IsArray()
+  @IsOptional()
+  @IsString({ each: true })
+  holidays?: string[];
+}
 
 export class CreateStoreDto {
   @IsNotEmpty()
@@ -23,6 +218,10 @@ export class CreateStoreDto {
 
   @IsOptional()
   @IsString()
+  @Matches(/\.(jpg|png|webp)$/i, {
+    message: 'Logo must be a jpg, png, or webp file',
+  })
+  @MaxLength(5242880, { message: 'Logo must be less than 5MB' })
   logo?: string;
 
   @IsNotEmpty()
@@ -41,21 +240,33 @@ export class CreateStoreDto {
   @IsOptional()
   participate_ondc?: boolean;
 
-  @IsBoolean()
   @IsOptional()
-  status?: boolean;
+  @IsString()
+  status?: string;
 
-  @IsNotEmpty()
-  @Type(() => Category)
-  category: Category;
+  categoryId: number;
 
   @IsOptional()
+  @IsUrl()
+  website?: string;
+
   @ValidateNested()
-  @Type(() => CreateStoreAddressDto)
-  address?: CreateStoreAddressDto | UpdateStoreAddressDto;
+  @Type(() => StoreAddressDto)
+  address: StoreAddressDto;
 
-  @IsOptional()
   @ValidateNested()
-  @Type(() => CreateStoreBankDetailDto)
-  bankDetail?: CreateStoreBankDetailDto | UpdateStoreBankDetailDto;
+  @Type(() => StoreConfigDto)
+  config: StoreConfigDto;
+
+  @ValidateNested()
+  @Type(() => StoreBankDetailDto)
+  bankDetail: StoreBankDetailDto;
+
+  @ValidateNested()
+  @Type(() => StoreKYCDocumentDto)
+  kycDocument: StoreKYCDocumentDto;
+
+  @ValidateNested()
+  @Type(() => StoreTimingDto)
+  timing: StoreTimingDto;
 }

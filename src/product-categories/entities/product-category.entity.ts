@@ -1,5 +1,6 @@
 import { Expose } from 'class-transformer';
 import { Category } from 'src/category/entities/category.entity';
+import { Product } from 'src/products/entities/product.entity';
 import { Column, Entity, OneToMany, PrimaryGeneratedColumn } from 'typeorm';
 import { ManyToOne } from 'typeorm';
 
@@ -46,4 +47,9 @@ export class ProductCategory {
     default: false,
   })
   status: boolean;
+
+  @OneToMany(() => Product, (product) => product.category, {
+    cascade: true,
+  })
+  products: Product[];
 }
