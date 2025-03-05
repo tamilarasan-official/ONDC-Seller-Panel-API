@@ -42,7 +42,7 @@ export class Store {
   participate_ondc: boolean;
 
   @Column({ type: 'varchar', length: 255, nullable: true })
-  udhayam_id: string;
+  udhayam_id?: string;
 
   @Column({
     type: 'enum',
@@ -50,6 +50,9 @@ export class Store {
     default: 'pending',
   })
   status: string;
+
+  @Column({ type: 'varchar', nullable: true, length: 255 })
+  website?: string;
 
   @ManyToOne(() => Category, (category) => category.productCategories, {
     onDelete: 'CASCADE',

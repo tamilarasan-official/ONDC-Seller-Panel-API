@@ -10,9 +10,11 @@ import { StoreHoliday } from './entities/store-holiday.entity';
 import { StoreAvailableDay } from './entities/store-available-day.entity';
 import { StoreConfig } from './entities/store-config.entity';
 import { StoreConfigPincode } from './entities/store-config-pincode.entity';
+import { StoreAddress } from './entities/store-address.entity';
+import { StoreBankDetail } from './entities/store-bank-detail.entity';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Category, Store, StoreKYCDocument, StoreTiming, StoreHoliday, StoreAvailableDay, StoreConfig, StoreConfigPincode])],
+  imports: [TypeOrmModule.forFeature([Category, Store, StoreKYCDocument, StoreTiming, StoreHoliday, StoreAvailableDay, StoreConfig, StoreConfigPincode, StoreAddress, StoreBankDetail])],
   controllers: [StoresController],
   providers: [StoresService],
   exports: [StoresService]
