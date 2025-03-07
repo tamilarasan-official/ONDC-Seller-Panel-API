@@ -12,6 +12,13 @@ async function bootstrap() {
       enableImplicitConversion: true
     }
   }));
-  await app.listen(Number(process.env.PORT) || 3000);
+
+  app.enableCors({
+    origin: "*",
+    methods: "GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS",
+    credentials: true,
+  });
+
+  await app.listen(process.env.PORT ?? 3000);
 }
 bootstrap();
