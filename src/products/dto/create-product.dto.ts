@@ -1,3 +1,4 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   IsString,
@@ -32,13 +33,10 @@ class ProductInventoryDto {
 }
 
 class ProductVariantDto {
+  @IsNumber()
+  variantId: number;
 
-    @IsNumber()
-    variantId: number;
-
-  @IsString()
-  sku: string;
-
+  @IsOptional()
   @IsString()
   barcode: string;
 
@@ -48,77 +46,82 @@ class ProductVariantDto {
   @IsNumber()
   sale_price: number;
 
-  @IsString()
+  @ApiPropertyOptional({ type: 'string', format: 'binary' })
   image: string;
 }
 
 class ProductCategorizedDetailDto {
-  @IsDate()
+
+  @IsString()
+  manufacture_name: string;
+
   @IsOptional()
+  @IsDate()
   manufacture_date?: Date;
 
-  @IsDate()
   @IsOptional()
+  @IsDate()
   expiry_date?: Date;
 
-  @IsString()
   @IsOptional()
+  @IsString()
   author?: string;
 
-  @IsString()
   @IsOptional()
+  @IsString()
   language?: string;
 
-  @IsString()
   @IsOptional()
+  @IsString()
   country_of_origin?: string;
 
-  @IsString()
   @IsOptional()
+  @IsString()
   pages?: string;
 
-  @IsString()
   @IsOptional()
+  @IsString()
   binding?: string;
 
-  @IsBoolean()
   @IsOptional()
+  @IsBoolean()
   is_isbn_synced?: boolean;
 
-  @IsString()
   @IsOptional()
+  @IsString()
   isbn?: string;
 
-  @IsString()
   @IsOptional()
+  @IsString()
   instructions?: string;
 
-  @IsString()
   @IsOptional()
+  @IsString()
   nutritional_information?: string;
 
-  @IsString()
   @IsOptional()
+  @IsString()
   additive_information?: string;
 
-  @IsString()
   @IsOptional()
+  @IsString()
   back_image?: string;
 
-  @IsString()
   @IsOptional()
-  manufacturer_fssai_no?: string;1
+  @IsString()
+  manufacturer_fssai_no?: string;
+  1;
 
-  @IsString()
   @IsOptional()
+  @IsString()
   importer_fssai_no?: string;
 
-  @IsBoolean()
   @IsOptional()
+  @IsBoolean()
   is_pre_packed?: boolean;
 
-  @IsBoolean()
   @IsOptional()
+  @IsBoolean()
   is_veg?: boolean;
 
   @IsOptional()
@@ -157,9 +160,6 @@ export class CreateProductDto {
   categoryId: number;
 
   @IsString()
-  sku: string;
-
-  @IsString()
   @IsOptional()
   barcode?: string;
 
@@ -173,97 +173,100 @@ export class CreateProductDto {
   @IsNumber()
   price: number;
 
-  @IsNumber()
   @IsOptional()
+  @IsNumber()
   discount?: number;
 
-  @IsNumber()
   @IsOptional()
+  @IsNumber()
   gst_percentage?: number;
 
-  @IsNumber()
   @IsOptional()
+  @IsNumber()
   gst_price?: number;
 
-  @IsBoolean()
   @IsOptional()
+  @IsBoolean()
   is_gst_inclusive?: boolean;
 
-  @IsNumber()
   @IsOptional()
+  @IsNumber()
   length?: number;
 
-  @IsNumber()
   @IsOptional()
+  @IsNumber()
   breadth?: number;
 
-  @IsNumber()
   @IsOptional()
+  @IsNumber()
   height?: number;
 
-  @IsString()
   @IsOptional()
+  @IsString()
   dimension_uom?: string;
 
-  @IsNumber()
   @IsOptional()
+  @IsNumber()
   weight?: number;
 
-  @IsString()
   @IsOptional()
+  @IsString()
   weight_uom?: string;
 
-  @IsBoolean()
   @IsOptional()
+  @IsBoolean()
   is_cancellable?: boolean;
 
-  @IsBoolean()
   @IsOptional()
+  @IsBoolean()
   is_returnable?: boolean;
 
-  @IsNumber()
   @IsOptional()
+  @IsNumber()
   return_window?: number;
 
-  @IsNumber()
   @IsOptional()
+  @IsNumber()
   shipment_buffer_window?: number;
 
-  @IsBoolean()
   @IsOptional()
+  @IsBoolean()
   status?: boolean;
 
-  @IsString()
   @IsOptional()
+  @IsString()
   uom?: string;
 
-  @IsString()
   @IsOptional()
+  @IsString()
   thumbnail_image?: string;
 
-  @IsString()
   @IsOptional()
+  @IsString()
   long_description?: string;
 
-  @IsArray()
-  @ValidateNested({ each: true })
-  @Type(() => ProductImageDto)
-  images: ProductImageDto[];
+  @IsNumber()
+  sequence: number;
+
+  @ApiPropertyOptional({ type: 'string', format: 'binary', isArray: true })
+  images?: string[];
 
   @IsArray()
-  @ValidateNested({ each: true })
-  @Type(() => ProductTagDto)
-  tags: ProductTagDto[];
+  @IsOptional()
+  @IsString({ each: true })
+  tags?: string[];
 
   @ValidateNested()
   @Type(() => ProductCategorizedDetailDto)
   categorizedDetail: ProductCategorizedDetailDto;
 
+  @IsOptional()
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => ProductVariantDto)
   variants: ProductVariantDto[];
 
+  @IsOptional()
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => ProductInventoryDto)
