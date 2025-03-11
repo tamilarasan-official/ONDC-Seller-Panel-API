@@ -244,6 +244,7 @@ export class CreateStoreDto {
   @IsString()
   status?: string;
 
+  @IsNumber()
   categoryId: number;
 
   @IsOptional()

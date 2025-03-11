@@ -1,5 +1,5 @@
 
-import { Column, Entity, JoinColumn, JoinTable, ManyToOne, OneToOne, PrimaryGeneratedColumn } from 'typeorm';
+import { Column, Entity, Generated, JoinColumn, JoinTable, ManyToOne, OneToOne, PrimaryGeneratedColumn } from 'typeorm';
 import { Product } from './product.entity';
 import { Variant } from 'src/attributes/entities/variant.entity';
 
@@ -15,7 +15,8 @@ export class ProductVariant {
     @ManyToOne(() => Variant, (variant) => variant.product_variants, { onDelete: 'CASCADE'})
     product_variant: Variant;
 
-    @Column({ type: 'varchar', length: 255 })
+    @Column({ type: 'varchar'})
+    @Generated('uuid')
     sku: string;
 
     @Column({ type: 'varchar', length: 255 })

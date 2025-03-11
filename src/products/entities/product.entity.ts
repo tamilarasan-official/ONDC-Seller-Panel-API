@@ -6,6 +6,7 @@ import {
   OneToOne,
   OneToMany,
   JoinColumn,
+  Generated,
 } from 'typeorm';
 
 import { Store } from 'src/stores/entities/store.entity';
@@ -41,7 +42,8 @@ export class Product {
   })
   category: ProductCategory;
 
-  @Column({ type: 'varchar', length: 50, unique: true })
+  @Column({ type: 'varchar'})
+  @Generated('uuid')
   sku: string;
 
   @Column({ type: 'varchar', length: 50, nullable: true })
