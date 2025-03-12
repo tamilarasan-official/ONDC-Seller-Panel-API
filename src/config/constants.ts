@@ -62,5 +62,6 @@ export const FIELDTYPES: FieldTypes[] = [
 	{ id: 3, name: 'Select'},
 	{ id: 4, name: 'Radio'},
 	{ id: 5, name: 'Checkbox'},
-	{ id: 6, name: 'File'}
+	{ id: 6, name: 'File'},
+	{ id: 7, name: 'Date'},
 ];

@@ -1,5 +1,6 @@
 import { Expose } from "class-transformer";
 import { ProductCategory } from "src/product-categories/entities/product-category.entity";
+import {FieldAttribute} from "../../field-attribute/entities/field-attribute.entity"
 import { Column, Entity, OneToMany, PrimaryGeneratedColumn } from "typeorm";
 
 @Entity()
