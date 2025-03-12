@@ -191,7 +191,7 @@ export class StoresService {
       ...store,
       availableDays: store.availableDays.map((availableDay) => ({
         id: availableDay.id,
-        day: DAYS[availableDay.id]['name'],
+        day: DAYS.find(day => day.id === availableDay.day)?.name,
       })),
     }));
 
@@ -228,13 +228,13 @@ export class StoresService {
 
     store.availableDays = store.availableDays.map((availableDay) => ({
       ...availableDay,
-      dayName: DAYS[availableDay.day]['name'],
+      dayName: DAYS.find(day => day.id === availableDay.day)?.name,
     }));
 
-    if(store.config) {
-      store.config.delivery_type = DELIVERY_TYPES[store.config.delivery_type][
-        'name'
-      ] as unknown as number;
+    if (store.config) {
+      store.config.delivery_type = DELIVERY_TYPES.find(
+      (type) => type.id === store.config.delivery_type
+      )?.name as unknown as number;
     }
     return new ResponseDto(true, 'Store retrieved successfully', 200, store);
   }
