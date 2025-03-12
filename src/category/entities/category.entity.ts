@@ -23,7 +23,4 @@ export class Category {
 
     @OneToMany(() => ProductCategory, productCategory => productCategory.category, { cascade: true, eager: true})
     productCategories: ProductCategory[]
-
-    @OneToMany(() => FieldAttribute, fieldAttribute => fieldAttribute.category, { cascade: true })
-    fieldAttributes: FieldAttribute[];
 }

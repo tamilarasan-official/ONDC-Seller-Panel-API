@@ -10,27 +10,27 @@ export class FieldAttributeController {
   constructor(private readonly fieldAttributeService: FieldAttributeService) {}
 
   @Post()
-  async create(@Body() dto: CreateFieldAttributeDto): Promise<ResponseDto<FieldAttribute>> {
+  async create(@Body() dto: CreateFieldAttributeDto) {
     return await this.fieldAttributeService.create(dto);
   }
 
   @Get()
-  async findAll(): Promise<ResponseDto<FieldAttribute[]>> {
+  async findAll() {
     return await this.fieldAttributeService.findAll();
   }
 
   @Get(':id')
-  async findOne(@Param('id') id: number): Promise<ResponseDto< typeof FieldAttribute>> {
+  async findOne(@Param('id') id: number) {
     return await this.fieldAttributeService.findOne(id);
   }
 
-  @Put(':id')
-  async update(@Param('id') id: number, @Body() dto: UpdateFieldAttributeDto): Promise<ResponseDto<void>> {
-    return await this.fieldAttributeService.update(id, dto);
+  @Put()
+  async update(@Body() dto: UpdateFieldAttributeDto) {
+    return await this.fieldAttributeService.update(dto);
   }
 
   @Delete(':id')
-  async remove(@Param('id') id: number): Promise<ResponseDto<void>> {
+  async remove(@Param('id') id: number) {
    return await this.fieldAttributeService.remove(id);
   }
 }
