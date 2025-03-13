@@ -32,8 +32,8 @@ export class Store {
   @Column({ type: 'varchar', length: 255, nullable: false })
   gst_no: string;
 
-  @Column({ type: 'varchar', length: 255, nullable: false })
-  fssai_no: string;
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  fssai_no?: string;
 
   @Column({ type: 'boolean', default: false })
   is_kyc_verified: boolean;
