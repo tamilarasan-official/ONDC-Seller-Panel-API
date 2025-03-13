@@ -228,7 +228,7 @@ export class CreateStoreDto {
   @IsString()
   gst_no: string;
 
-  @IsNotEmpty()
+  @IsOptional()
   @IsString()
   fssai_no: string;
 

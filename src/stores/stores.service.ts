@@ -245,10 +245,6 @@ export class StoresService {
     updateStoreDto: UpdateStoreDto,
     files: Express.Multer.File[],
   ) {
-    const queryRunner = this.dataSource.createQueryRunner();
-    await queryRunner.connect();
-    await queryRunner.startTransaction();
-  
     try {
       const store = await this.storeRepository.findOne({
         where: { id: storeId },
@@ -271,181 +267,120 @@ export class StoresService {
         );
       }
   
+      // Update category if provided
       if (updateStoreDto.categoryId) {
         const category = await this.categoryRepository.findOne({
           where: { id: updateStoreDto.categoryId },
         });
+  
         if (!category) {
           throw new BadRequestException(
-            new ResponseDto(
-              false,
-              `Category ID ${updateStoreDto.categoryId} does not exist`,
-              400,
-            ),
+            new ResponseDto(false, `Category ID ${updateStoreDto.categoryId} does not exist`, 400),
           );
         }
         store.category = category;
       }
   
+      // Extract nested properties and update store
       const { config, timing, ...filteredUpdateDto } = updateStoreDto;
       Object.assign(store, filteredUpdateDto);
-      await queryRunner.manager.save(store);
+      await this.storeRepository.save(store);
   
+      // Update Address
       if (updateStoreDto.address) {
         if (!store.address) {
-          store.address = this.storeAddressRepository.create({
-            ...updateStoreDto.address,
-            store,
-          });
+          store.address = this.storeAddressRepository.create({ ...updateStoreDto.address, store });
         } else {
           Object.assign(store.address, updateStoreDto.address);
         }
-        await queryRunner.manager.save(store.address);
+        await this.storeAddressRepository.save(store.address);
       }
   
+      // Update Config
       if (updateStoreDto.config) {
-        let storeConfig = store.config;
-  
-        if (!storeConfig) {
-          storeConfig = this.storeConfigRepository.create();
-          storeConfig.store = store;
-        }
-  
+        let storeConfig = store.config || this.storeConfigRepository.create({ store });
         Object.assign(storeConfig, updateStoreDto.config);
-        await queryRunner.manager.save(storeConfig);
+        await this.storeConfigRepository.save(storeConfig);
   
+        // Handle pincodes update
         if (updateStoreDto.config.pincodes) {
           await this.storeConfigPincodeRepository.delete({ config: { id: storeConfig.id } });
-  
-          const pincodes = updateStoreDto.config.pincodes.map(pincode => {
-            const pincodeEntity = this.storeConfigPincodeRepository.create();
-            pincodeEntity.config = storeConfig;
-            pincodeEntity.pincode = pincode;
-            return pincodeEntity;
-          });
-  
+          const pincodes = updateStoreDto.config.pincodes.map(pincode =>
+            this.storeConfigPincodeRepository.create({ config: storeConfig, pincode }),
+          );
           await this.storeConfigPincodeRepository.save(pincodes);
         }
       }
   
+      // Update Store Timing
       if (updateStoreDto.timing) {
-        let storeTiming = store.timing;
+        let storeTiming = store.timing || this.storeTimingRepository.create({ store });
+        Object.assign(storeTiming, updateStoreDto.timing);
+        await this.storeTimingRepository.save(storeTiming);
   
-        if (!storeTiming) {
-          storeTiming = this.storeTimingRepository.create();
-          storeTiming.store = store;
-        }
-  
-        storeTiming.opening_time = updateStoreDto.timing.opening_time ?? storeTiming.opening_time;
-        storeTiming.closing_time = updateStoreDto.timing.closing_time ?? storeTiming.closing_time;
-  
-        await queryRunner.manager.save(storeTiming);
-
-        if(updateStoreDto.timing.available_days) {
+        // Update available days
+        if (updateStoreDto.timing.available_days) {
           await this.storeAvailableDayRepository.delete({ store: { id: store.id } });
-          const availableDays = updateStoreDto.timing.available_days.map((day) =>
-            this.storeAvailableDayRepository.create({ day: day as unknown as number, store }),
+          const availableDays = updateStoreDto.timing.available_days.map(day =>
+            this.storeAvailableDayRepository.create({ day: Number(day), store }),
           );
           await this.storeAvailableDayRepository.save(availableDays);
         }
-
-        if(updateStoreDto.timing.holidays) {
+  
+        // Update holidays
+        if (updateStoreDto.timing.holidays) {
           await this.storeHolidayRepository.delete({ store: { id: store.id } });
-          const storeHolidays = updateStoreDto.timing.holidays.map((holiday) =>
-            this.storeHolidayRepository.create({ date: new Date(holiday as unknown as string | number), store }),
+          const storeHolidays = updateStoreDto.timing.holidays.map(holiday =>
+            this.storeHolidayRepository.create({ date: new Date(holiday), store }),
           );
           await this.storeHolidayRepository.save(storeHolidays);
         }
       }
   
+      // Update Bank Details
       if (updateStoreDto.bankDetail) {
-        if (!store.bankDetail) {
-          store.bankDetail = this.storeBankDetailRepository.create({
-            ...updateStoreDto.bankDetail,
-            store,
-          });
-        } else {
-          Object.assign(store.bankDetail, updateStoreDto.bankDetail);
-        }
-        await queryRunner.manager.save(store.bankDetail);
+        let bankDetail = store.bankDetail || this.storeBankDetailRepository.create({ store });
+        Object.assign(bankDetail, updateStoreDto.bankDetail);
+        await this.storeBankDetailRepository.save(bankDetail);
       }
   
+      // Handle File Uploads
       if (files?.length) {
         const fileFields = ['logo'];
-  
-        const kycDocumentFields = [
-          'pan_card',
-          'aadhar_card',
-          'address_proof',
-          'cancelled_cheque',
-          'owner_pan_card',
-        ];
-  
+        const kycDocumentFields = ['pan_card', 'aadhar_card', 'address_proof', 'cancelled_cheque', 'owner_pan_card'];
         const allowedMimeTypes = ['image/jpeg', 'image/png', 'application/pdf'];
         const maxFileSize = 2 * 1024 * 1024;
   
-        let kycDocument = await this.storeKYCDocumentRepository.findOne({
-          where: { store },
-        });
-  
-        if (!kycDocument) {
-          kycDocument = this.storeKYCDocumentRepository.create({ store });
-  
-          kycDocumentFields.forEach((field) => {
-            if (kycDocument) {
-              kycDocument[field] = '';
-            }
-          });
-  
-          kycDocument = await queryRunner.manager.save(kycDocument);
-          store.kycDocument = kycDocument;
-        }
+        let kycDocument = store.kycDocument || this.storeKYCDocumentRepository.create({ store });
   
         for (const file of files) {
           if (fileFields.includes(file.fieldname)) {
-            const filePath = await this.saveFile(file, store.id, 'logo');
-            store.logo = filePath;
+            store.logo = await this.saveFile(file, store.id, 'logo');
           } else if (file.fieldname.startsWith('kycDocument[')) {
-            if (!allowedMimeTypes.includes(file.mimetype)) {
+            if (!allowedMimeTypes.includes(file.mimetype) || file.size > maxFileSize) {
               throw new BadRequestException(
-                new ResponseDto(false, 'Attached files must be a jpg, png, or pdf file.', 400),
-              );
-            }
-  
-            if (file.size > maxFileSize) {
-              throw new BadRequestException(
-                new ResponseDto(false, 'Attached files must be less than 2MB.', 400),
+                new ResponseDto(false, 'Attached files must be jpg, png, or pdf under 2MB.', 400),
               );
             }
   
             const match = file.fieldname.match(/kycDocument\[(.+?)\]/);
             if (match && kycDocumentFields.includes(match[1])) {
-              const documentType = match[1];
-  
-              const filePath = await this.saveFile(file, store.id, 'kyc-documents');
-              kycDocument[documentType] = filePath;
+              kycDocument[match[1]] = await this.saveFile(file, store.id, 'kyc-documents');
             }
           }
         }
   
-        await queryRunner.manager.save(kycDocument);
-  
-        if (store.logo) {
-          await queryRunner.manager.save(store);
-        }
+        await this.storeKYCDocumentRepository.save(kycDocument);
+        await this.storeRepository.save(store);
       }
-  
-      await queryRunner.commitTransaction();
   
       return this.findOne(store.id);
     } catch (error) {
-      await queryRunner.rollbackTransaction();
-      console.error('Transaction failed:', error);
+      console.error('Store update failed:', error);
       throw new BadRequestException(error.message || 'Store update failed.');
-    } finally {
-      await queryRunner.release();
     }
   }
+  
   
   
 
