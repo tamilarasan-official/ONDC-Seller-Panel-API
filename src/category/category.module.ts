@@ -4,9 +4,11 @@ import { CategoryController } from './category.controller';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Category } from './entities/category.entity';
 import { ProductCategory } from 'src/product-categories/entities/product-category.entity';
+import { CategoryAttribute } from './entities/category-attribute.entity';
+import { Attribute } from 'src/attributes/entities/attribute.entity';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Category, ProductCategory])],
+  imports: [TypeOrmModule.forFeature([Category, ProductCategory, CategoryAttribute, Attribute])],
   controllers: [CategoryController],
   providers: [CategoryService],
   exports: [CategoryService]
