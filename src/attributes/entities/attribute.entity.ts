@@ -1,5 +1,6 @@
 import { Column, Entity, OneToMany, PrimaryGeneratedColumn } from 'typeorm';
 import { Variant } from './variant.entity';
+import { CategoryAttribute } from 'src/category/entities/category-attribute.entity';
 
 @Entity()
 export class Attribute {
@@ -22,4 +23,10 @@ export class Attribute {
     cascade: true,
   })
   variants: Variant[];
+
+  @OneToMany(() => CategoryAttribute, (categoryAttribute) => categoryAttribute.attribute, {
+    cascade: true,
+  })
+  categoryAttributes: CategoryAttribute[];
+  
 }
