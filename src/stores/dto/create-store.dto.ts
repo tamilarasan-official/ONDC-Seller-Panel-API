@@ -203,6 +203,49 @@ export class StoreTimingDto {
   holidays?: string[];
 }
 
+export class StoreDeliveryChargeDto {
+  
+  @IsOptional()
+  @IsNumber()
+  amount?: number;
+
+  @IsOptional()
+  @IsString()
+  state?: string;
+
+  @IsOptional()
+  @IsString()
+  city?: string;
+
+  @IsOptional()
+  @IsNumber()
+  minimum?: number;
+
+  @IsOptional()
+  @IsNumber()
+  maximum?: number;
+
+}
+
+export class StoreDeliveryChargeTypeDto {
+  @IsNumber()
+  delivery_charge_type_id: number;
+
+  @IsBoolean()
+  @IsOptional()
+  is_threshold?: boolean;
+
+  @IsOptional()
+  @IsNumber()
+  threshold_amount?: number;
+
+  @IsArray()
+  @IsOptional()
+  @ValidateNested({ each: true })
+  @Type(() => StoreDeliveryChargeDto)
+  deliveryCharges?: StoreDeliveryChargeDto[];
+}
+
 export class CreateStoreDto {
   @IsNotEmpty()
   @IsString()
@@ -270,4 +313,9 @@ export class CreateStoreDto {
   @ValidateNested()
   @Type(() => StoreTimingDto)
   timing: StoreTimingDto;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => StoreDeliveryChargeTypeDto)
+  deliveryType?: StoreDeliveryChargeTypeDto;
 }
