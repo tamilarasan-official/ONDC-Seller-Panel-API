@@ -22,6 +22,8 @@ import { StoreConfigPincode } from './entities/store-config-pincode.entity';
 import path from 'path';
 import { mkdir, writeFile } from 'fs/promises';
 import { MailService } from 'src/shared/mail.service';
+import { randomUUID } from 'crypto';
+
 
 @Injectable()
 export class StoresService {
@@ -369,6 +371,10 @@ export class StoresService {
             }
           }
         }
+
+        if (!store.kycDocument) {
+          store.kycDocument = kycDocument;
+        }
   
         await this.storeKYCDocumentRepository.save(kycDocument);
         await this.storeRepository.save(store);
@@ -397,7 +403,8 @@ export class StoresService {
       subPath,
     );
     await mkdir(uploadDir, { recursive: true });
-    const fileName = `${Date.now()}${path.extname(file.originalname)}`;
+    const uniqueId = randomUUID();
+    const fileName = `${Date.now()}-${uniqueId}${path.extname(file.originalname)}`;
     const filePath = path.join(uploadDir, fileName);
     await writeFile(filePath, file.buffer);
     return `uploads/stores/${storeId}/${subPath}/${fileName}`;
