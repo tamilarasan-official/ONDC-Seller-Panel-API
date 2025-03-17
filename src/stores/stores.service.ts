@@ -23,6 +23,8 @@ import path from 'path';
 import { mkdir, writeFile } from 'fs/promises';
 import { MailService } from 'src/shared/mail.service';
 import { randomUUID } from 'crypto';
+import { StoreDeliveryCharge } from './entities/store-delivery-charge.entity';
+import { StoreDeliveryChargeType } from './entities/store-delivery-charge-type.entity';
 
 
 @Injectable()
@@ -50,6 +52,10 @@ export class StoresService {
     @InjectRepository(StoreAvailableDay)
     private storeAvailableDayRepository: Repository<StoreAvailableDay>,
     private readonly mailService: MailService,
+    @InjectRepository(StoreDeliveryCharge)
+    private storeDeliveryChargeRepository: Repository<StoreDeliveryCharge>,
+    @InjectRepository(StoreDeliveryChargeType)
+    private storeDeliveryChargeTypeRepository: Repository<StoreDeliveryChargeType>
     
   ) {}
 
@@ -183,6 +189,8 @@ export class StoresService {
         'availableDays',
         'timing',
         'holidays',
+        'deliveryType',
+        'deliveryType.deliveryCharges',
       ],
       skip: (page - 1) * limit,
       take: limit,
@@ -219,6 +227,8 @@ export class StoresService {
         'timing',
         'config',
         'config.pincodes',
+        'deliveryType',
+        'deliveryType.deliveryCharges',
       ],
     });
 
@@ -260,6 +270,7 @@ export class StoresService {
           'availableDays',
           'holidays',
           'config.pincodes',
+          'deliveryType',
         ],
       });
   
@@ -284,7 +295,7 @@ export class StoresService {
       }
   
       // Extract nested properties and update store
-      const { config, timing, ...filteredUpdateDto } = updateStoreDto;
+      const { config, timing, deliveryType, ...filteredUpdateDto } = updateStoreDto;
       Object.assign(store, filteredUpdateDto);
       await this.storeRepository.save(store);
   
@@ -302,6 +313,7 @@ export class StoresService {
       if (updateStoreDto.config) {
         let storeConfig = store.config || this.storeConfigRepository.create({ store });
         Object.assign(storeConfig, updateStoreDto.config);
+
         await this.storeConfigRepository.save(storeConfig);
   
         // Handle pincodes update
@@ -337,6 +349,48 @@ export class StoresService {
           );
           await this.storeHolidayRepository.save(storeHolidays);
         }
+      }
+
+      // Update Delivery Type
+      if (updateStoreDto.deliveryType) {
+        let deliveryType = store.deliveryType;
+        
+        if (!deliveryType) {
+          // create delivery charge type
+          deliveryType = this.storeDeliveryChargeTypeRepository.create({
+            delivery_charge_type_id: updateStoreDto.deliveryType.delivery_charge_type_id,
+            is_threshold: updateStoreDto.deliveryType.is_threshold,
+            threshold_amount: updateStoreDto.deliveryType.threshold_amount,
+            store: store
+          });
+        } else {
+          // update delivery charge type if exist
+          deliveryType.delivery_charge_type_id = updateStoreDto.deliveryType.delivery_charge_type_id;
+          deliveryType.is_threshold = updateStoreDto.deliveryType.is_threshold ?? false;
+          deliveryType.threshold_amount = updateStoreDto.deliveryType.threshold_amount ?? 0;
+        }
+        
+        await this.storeDeliveryChargeTypeRepository.save(deliveryType);
+        
+        if (updateStoreDto.deliveryType.deliveryCharges && updateStoreDto.deliveryType.deliveryCharges.length > 0) {
+          // remove existing delivery charges
+            await this.storeDeliveryChargeRepository.delete({
+              deliveryChargeType: deliveryType
+            })
+          
+          // create new delivery charges
+          const deliveryCharges = updateStoreDto.deliveryType.deliveryCharges.map(chargeDto => 
+            this.storeDeliveryChargeRepository.create({
+              ...chargeDto,
+              deliveryChargeType: deliveryType
+            })
+          );
+          
+          await this.storeDeliveryChargeRepository.save(deliveryCharges);
+        }
+        
+        store.deliveryType = deliveryType;
+        await this.storeRepository.save(store);
       }
   
       // Update Bank Details

@@ -65,3 +65,17 @@ export const FIELDTYPES: FieldTypes[] = [
 	{ id: 6, name: 'File'},
 	{ id: 7, name: 'Date'},
 ];
+
+interface DeliveryChargeTypes {
+	id: number;
+	name: string;
+	key: string;
+}
+
+export const DELIVERY_CHARGE_TYPES: DeliveryChargeTypes[] = [
+	{ id: 1, name: 'Free Delivery', key: 'free_delivery' },
+	{ id: 2, name: 'Flat Rate', key: 'flat_rate' },
+	{ id: 3, name: 'Rate by Zone', key: 'rate_by_zone' },
+	{ id: 4, name: 'Rate by Distance', key: 'rate_by_distance' },
+	{ id: 5, name: 'Rate by Order Value', key: 'rate_by_order_value' }
+];
