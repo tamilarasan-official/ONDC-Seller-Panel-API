@@ -126,6 +126,66 @@ export class StoresService {
         });
         await queryRunner.manager.save(storeBankDetail);
       }
+
+      if (createStoreDto.timing) {
+        const storeTiming = queryRunner.manager.create(StoreTiming, {
+          ...createStoreDto.timing,
+          store,
+        })
+        await queryRunner.manager.save(storeTiming)
+
+        // Handle available days
+        if (createStoreDto.timing.available_days && createStoreDto.timing.available_days.length > 0) {
+          const availableDays = createStoreDto.timing.available_days.map((day) =>
+            queryRunner.manager.create(StoreAvailableDay, {
+              day: Number(day),
+              store,
+            }),
+          )
+          await queryRunner.manager.save(availableDays)
+        }
+
+        // Handle holidays
+        if (createStoreDto.timing.holidays && createStoreDto.timing.holidays.length > 0) {
+          const storeHolidays = createStoreDto.timing.holidays.map((holiday) =>
+            queryRunner.manager.create(StoreHoliday, {
+              date: new Date(holiday),
+              store,
+            }),
+          )
+          await queryRunner.manager.save(storeHolidays)
+        }
+      }
+      
+      if (createStoreDto.deliveryType) {
+        const deliveryType = queryRunner.manager.create(StoreDeliveryChargeType, {
+          delivery_charge_type_id: createStoreDto.deliveryType.delivery_charge_type_id,
+          is_threshold: createStoreDto.deliveryType.is_threshold || false,
+          threshold_amount: createStoreDto.deliveryType.threshold_amount || 0,
+          store: store,
+        })
+
+        await queryRunner.manager.save(deliveryType)
+
+        // Handle delivery charges
+        if (createStoreDto.deliveryType.deliveryCharges && createStoreDto.deliveryType.deliveryCharges.length > 0) {
+          const deliveryCharges = createStoreDto.deliveryType.deliveryCharges.map((chargeDto) =>
+            queryRunner.manager.create(StoreDeliveryCharge, {
+              amount: chargeDto.amount,
+              state: chargeDto.state,
+              city: chargeDto.city,
+              minimum: chargeDto.minimum,
+              maximum: chargeDto.maximum,
+              deliveryChargeType: deliveryType,
+            }),
+          )
+
+          await queryRunner.manager.save(deliveryCharges)
+        }
+
+        store.deliveryType = deliveryType
+        await queryRunner.manager.save(store)
+      }
   
       if (files?.length) {
         const fileFields = ['logo'];
