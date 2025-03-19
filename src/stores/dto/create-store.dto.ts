@@ -73,31 +73,38 @@ export class StoreAddressDto {
 }
 
 export class StoreConfigDto {
+  @Transform(({ value }) => value === 'true' || value === true)
   @IsBoolean()
   @IsOptional()
   is_ondc_enabled?: boolean;
 
+  @Transform(({ value }) => value === 'true' || value === true)
   @IsBoolean()
   @IsOptional()
   is_auto_invoice?: boolean;
 
+  @Transform(({ value }) => value === 'true' || value === true)
   @IsBoolean()
   @IsOptional()
   is_gst_inclusive?: boolean;
 
+  @Transform(({ value }) => value === 'true' || value === true)
   @IsBoolean()
   @IsOptional()
   is_stock_check?: boolean;
 
+  @Transform(({ value }) => value === 'true' || value === true)
   @IsBoolean()
   @IsOptional()
   is_pickup_available?: boolean;
 
   @IsNumber()
+  @Type(() => Number)
   @IsOptional()
   minimum_purchase_amount?: number;
 
   @IsNumber()
+  @Type(() => Number)
   @IsOptional()
   delivery_type: number;
 
@@ -120,6 +127,7 @@ export class StoreConfigPincodeDto {
 export class StoreBankDetailDto {
   @IsNotEmpty()
   @IsNumber()
+  @Type(() => Number)
   account_number: number;
 
   @IsNotEmpty()
@@ -175,6 +183,7 @@ export class StoreKYCDocumentDto {
 
 export class StoreAvailableDayDto {
   @IsNumber()
+  @Type(() => Number)
   day: number;
 }
 
@@ -207,6 +216,7 @@ export class StoreDeliveryChargeDto {
   
   @IsOptional()
   @IsNumber()
+  @Type(() => Number)
   amount?: number;
 
   @IsOptional()
@@ -219,24 +229,29 @@ export class StoreDeliveryChargeDto {
 
   @IsOptional()
   @IsNumber()
+  @Type(() => Number)
   minimum?: number;
 
   @IsOptional()
   @IsNumber()
+  @Type(() => Number)
   maximum?: number;
 
 }
 
 export class StoreDeliveryChargeTypeDto {
   @IsNumber()
+  @Type(() => Number)
   delivery_charge_type_id: number;
 
+  @Transform(({ value }) => value === 'true' || value === true)
   @IsBoolean()
   @IsOptional()
   is_threshold?: boolean;
 
   @IsOptional()
   @IsNumber()
+  @Type(() => Number)
   threshold_amount?: number;
 
   @IsArray()
@@ -275,10 +290,12 @@ export class CreateStoreDto {
   @IsString()
   fssai_no: string;
 
+  @Transform(({ value }) => value === 'true' || value === true)
   @IsBoolean()
   @IsOptional()
   is_kyc_verified?: boolean;
 
+  @Transform(({ value }) => value === 'true' || value === true)
   @IsBoolean()
   @IsOptional()
   participate_ondc?: boolean;
@@ -288,6 +305,7 @@ export class CreateStoreDto {
   status?: string;
 
   @IsNumber()
+  @Type(() => Number)
   categoryId: number;
 
   @IsOptional()
