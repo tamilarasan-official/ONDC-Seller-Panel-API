@@ -77,8 +77,8 @@ export class CategoryService {
         'productCategories',
         'productCategories.parentCategory',
         'productCategories.children',
-        'categoryAttributes',
-        'categoryAttributes.attribute',
+        'attributes',
+        'attributes.attribute',
       ],
     });
   
@@ -109,8 +109,8 @@ export class CategoryService {
         'productCategories',
         'productCategories.parentCategory',
         'productCategories.children',
-        'categoryAttributes',
-        'categoryAttributes.attribute',
+        'attributes',
+        'attributes.attribute',
       ],
     });
 
