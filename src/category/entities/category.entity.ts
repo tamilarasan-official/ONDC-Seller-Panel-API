@@ -32,5 +32,5 @@ export class Category {
     productCategories: ProductCategory[];
 
     @OneToMany(() => CategoryAttribute, categoryAttribute => categoryAttribute.category, { cascade: true, eager: true})
-    categoryAttributes: CategoryAttribute[];
+    attributes: CategoryAttribute[];
 }

@@ -7,7 +7,7 @@ export class CategoryAttribute {
   @PrimaryGeneratedColumn()
   id: number;
 
-  @ManyToOne(() => Category, (category) => category.categoryAttributes, {
+  @ManyToOne(() => Category, (category) => category.attributes, {
     onDelete: 'CASCADE',
   })
   category: Category;
