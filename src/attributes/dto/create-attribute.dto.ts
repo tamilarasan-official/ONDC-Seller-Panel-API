@@ -1,3 +1,4 @@
+import { Transform, Type } from 'class-transformer';
 import {
   ArrayNotEmpty,
   IsArray,
@@ -18,9 +19,11 @@ export class CreateAttributeDto {
   display_name: string;
 
   @IsNumber()
+  @Type(() => Number)
   @IsNotEmpty()
   type: number;
 
+  @Transform(({ value }) => value === 'true' || value === true)
   @IsOptional()
   @IsBoolean()
   status: boolean;

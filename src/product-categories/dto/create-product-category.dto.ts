@@ -7,7 +7,7 @@ import {
   IsOptional,
   IsString,
 } from 'class-validator';
-import { Transform } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 
 export class CreateProductCategoryDto {
   @IsString()
@@ -20,6 +20,7 @@ export class CreateProductCategoryDto {
 
   @Transform(({ value }) => parseInt(value, 10), { toClassOnly: true })
   @IsInt()
+  @Type(() => Number)
   categoryId?: number;
 
   @IsOptional()
@@ -29,6 +30,7 @@ export class CreateProductCategoryDto {
   @IsString()
   icon?: string;
 
+  @Transform(({ value }) => value === 'true' || value === true)
   @IsOptional()
   @IsBoolean()
   status?: boolean;

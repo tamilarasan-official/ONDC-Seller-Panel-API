@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   IsString,
   IsNumber,
@@ -14,6 +14,7 @@ class ProductImageDto {
   @IsString()
   image: string;
 
+  @Transform(({ value }) => value === 'true' || value === true)
   @IsBoolean()
   @IsOptional()
   status?: boolean;
@@ -26,14 +27,17 @@ class ProductTagDto {
 
 class ProductInventoryDto {
   @IsNumber()
+  @Type(() => Number)
   quantity: number;
 
   @IsNumber()
+  @Type(() => Number)
   variantId: number;
 }
 
 class ProductVariantDto {
   @IsNumber()
+  @Type(() => Number)
   variantId: number;
 
   @IsOptional()
@@ -41,9 +45,11 @@ class ProductVariantDto {
   barcode: string;
 
   @IsNumber()
+  @Type(() => Number)
   price: number;
 
   @IsNumber()
+  @Type(() => Number)
   sale_price: number;
 
   @ApiPropertyOptional({ type: 'string', format: 'binary' })
@@ -116,10 +122,12 @@ class ProductCategorizedDetailDto {
   @IsString()
   importer_fssai_no?: string;
 
+  @Transform(({ value }) => value === 'true' || value === true)
   @IsOptional()
   @IsBoolean()
   is_pre_packed?: boolean;
 
+  @Transform(({ value }) => value === 'true' || value === true)
   @IsOptional()
   @IsBoolean()
   is_veg?: boolean;
@@ -128,6 +136,7 @@ class ProductCategorizedDetailDto {
   @IsString()
   warranty?: string;
 
+  @Transform(({ value }) => value === 'true' || value === true)
   @IsOptional()
   @IsBoolean()
   refurbished?: boolean;
@@ -136,6 +145,7 @@ class ProductCategorizedDetailDto {
   @IsString()
   contact?: string;
 
+  @Transform(({ value }) => value === 'true' || value === true)
   @IsOptional()
   @IsBoolean()
   prescription_required?: boolean;
@@ -147,6 +157,7 @@ class ProductCategorizedDetailDto {
 
 export class CreateProductDto {
   @IsNumber()
+  @Type(() => Number)
   storeId: number;
 
   @IsString()
@@ -157,6 +168,7 @@ export class CreateProductDto {
   short_description?: string;
 
   @IsNumber()
+  @Type(() => Number)
   categoryId: number;
 
   @IsString()
@@ -164,41 +176,51 @@ export class CreateProductDto {
   barcode?: string;
 
   @IsNumber()
+  @Type(() => Number)
   @IsOptional()
   max_sale_quantity?: number;
 
   @IsNumber()
+  @Type(() => Number)
   original_price: number;
 
   @IsNumber()
+  @Type(() => Number)
   price: number;
 
   @IsOptional()
   @IsNumber()
+  @Type(() => Number)
   discount?: number;
 
   @IsOptional()
   @IsNumber()
+  @Type(() => Number)
   gst_percentage?: number;
 
   @IsOptional()
   @IsNumber()
+  @Type(() => Number)
   gst_price?: number;
 
+  @Transform(({ value }) => value === 'true' || value === true)
   @IsOptional()
   @IsBoolean()
   is_gst_inclusive?: boolean;
 
   @IsOptional()
   @IsNumber()
+  @Type(() => Number)
   length?: number;
 
   @IsOptional()
   @IsNumber()
+  @Type(() => Number)
   breadth?: number;
 
   @IsOptional()
   @IsNumber()
+  @Type(() => Number)
   height?: number;
 
   @IsOptional()
@@ -207,28 +229,34 @@ export class CreateProductDto {
 
   @IsOptional()
   @IsNumber()
+  @Type(() => Number)
   weight?: number;
 
   @IsOptional()
   @IsString()
   weight_uom?: string;
 
+  @Transform(({ value }) => value === 'true' || value === true)
   @IsOptional()
   @IsBoolean()
   is_cancellable?: boolean;
 
+  @Transform(({ value }) => value === 'true' || value === true)
   @IsOptional()
   @IsBoolean()
   is_returnable?: boolean;
 
   @IsOptional()
   @IsNumber()
+  @Type(() => Number)
   return_window?: number;
 
   @IsOptional()
   @IsNumber()
+  @Type(() => Number)
   shipment_buffer_window?: number;
 
+  @Transform(({ value }) => value === 'true' || value === true)
   @IsOptional()
   @IsBoolean()
   status?: boolean;
@@ -246,6 +274,7 @@ export class CreateProductDto {
   long_description?: string;
 
   @IsNumber()
+  @Type(() => Number)
   sequence: number;
 
   @ApiPropertyOptional({ type: 'string', format: 'binary', isArray: true })

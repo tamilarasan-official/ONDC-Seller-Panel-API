@@ -9,7 +9,7 @@ import {
   IsArray,
   ValidateNested,
 } from 'class-validator';
-import { Expose, Type } from 'class-transformer';
+import { Expose, Transform, Type } from 'class-transformer';
 
 export class FieldDto {
   @IsNotEmpty()
@@ -19,14 +19,17 @@ export class FieldDto {
   field_key: string;
 
   @IsInt()
+  @Type(() => Number)
   type: number;
 
   @IsOptional()
   options?: Record<string, any> | null;
 
+  @Transform(({ value }) => value === 'true' || value === true)
   @IsBoolean()
   is_mandatory: boolean;
 
+  @Transform(({ value }) => value === 'true' || value === true)
   @IsBoolean()
   status: boolean;
 }
@@ -39,5 +42,6 @@ export class CreateFieldAttributeDto {
 
   @IsInt()
   @Expose()
+  @Type(() => Number)
   category_id: number;
 }
