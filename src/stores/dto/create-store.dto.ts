@@ -63,12 +63,12 @@ export class StoreAddressDto {
   @IsNotEmpty()
   formatted_address: string;
 
+  @IsOptional()
   @IsLatitude()
-  @IsNotEmpty()
   latitude: number;
 
+  @IsOptional()
   @IsLongitude()
-  @IsNotEmpty()
   longitude: number;
 }
 
