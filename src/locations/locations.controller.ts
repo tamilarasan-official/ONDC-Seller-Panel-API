@@ -8,17 +8,17 @@ export class LocationsController {
   constructor(private readonly locationsService: LocationsService) {}
 
   @Get('states')
-  async listStates(): Promise<string[]> {
+  async listStates() {
     return this.locationsService.listStates();
   }
 
   @Get('cities')
-  async listCitiesByState(@Query('state') state: string): Promise<string[]> {
+  async listCitiesByState(@Query('state') state: string) {
     return this.locationsService.listCitiesByState(state);
   }
 
   @Get('pincodes')
-  async listPincodesByCity(@Query('city') city: string): Promise<string[]> {
+  async listPincodesByCity(@Query('city') city: string) {
     return this.locationsService.listPincodesByCity(city);
   }
 
