@@ -276,10 +276,6 @@ export class CreateStoreDto {
 
   @IsOptional()
   @IsString()
-  @Matches(/\.(jpg|png|webp)$/i, {
-    message: 'Logo must be a jpg, png, or webp file',
-  })
-  @MaxLength(5242880, { message: 'Logo must be less than 5MB' })
   logo?: string;
 
   @IsNotEmpty()
