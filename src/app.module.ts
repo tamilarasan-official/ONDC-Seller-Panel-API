@@ -12,6 +12,7 @@ import { ProductsModule } from './products/products.module';
 import { CustomizationCategoriesModule } from './customization-categories/customization-categories.module';
 import { MailerModule } from '@nestjs-modules/mailer';
 import { FieldAttributeModule } from './field-attribute/field-attribute.module';
+import { LocationsModule } from './locations/locations.module';
 
 @Module({
   imports: [
@@ -56,7 +57,8 @@ import { FieldAttributeModule } from './field-attribute/field-attribute.module';
     AttributesModule,
     ProductsModule,
     CustomizationCategoriesModule,
-    FieldAttributeModule
+    FieldAttributeModule,
+    LocationsModule,
   ],
   controllers: [AppController],
   providers: [AppService],
