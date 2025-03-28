@@ -130,11 +130,12 @@ export class ProductCategoriesService {
   
     await this.productCategoryRepository.update(id, {
       ...updateProductCategoryDto,
-      category,
+      category: category ?? undefined,
       parentCategory: parentCategoryEntity ?? undefined,
     });
 
     const updatedCategory = await this.findOne(id);
+    
     
     if (file && updatedCategory.data) {
       updatedCategory.data.icon = `icons/${file.filename}`;

@@ -45,11 +45,17 @@ export class ProductCategoriesController {
   }
 
   @Patch(':id')
+  @UseInterceptors(
+    FileInterceptor('icon', {
+      storage: new UploadService().getMulterOptions('icons').storage,
+    }),
+  )
   async update(
     @Param('id') id: string,
     @Body() updateProductCategoryDto: UpdateProductCategoryDto,
     @UploadedFile() file: Express.Multer.File,
   ) {
+    console.log('ss', updateProductCategoryDto, id);
     return this.productCategoriesService.update(+id, updateProductCategoryDto, file);
   }
 
