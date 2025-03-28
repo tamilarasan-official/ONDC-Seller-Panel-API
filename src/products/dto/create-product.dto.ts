@@ -62,12 +62,12 @@ class ProductCategorizedDetailDto {
   manufacture_name: string;
 
   @IsOptional()
-  @IsDate()
-  manufacture_date?: Date;
+  @IsString()
+  manufacture_date?: string;
 
   @IsOptional()
-  @IsDate()
-  expiry_date?: Date;
+  @IsString()
+  expiry_date?: string;
 
   @IsOptional()
   @IsString()
