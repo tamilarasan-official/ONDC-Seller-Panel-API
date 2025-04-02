@@ -89,6 +89,7 @@ class ProductCategorizedDetailDto {
   @IsString()
   binding?: string;
 
+  @Transform(({ value }) => value === 'true' || value === true)
   @IsOptional()
   @IsBoolean()
   is_isbn_synced?: boolean;
