@@ -230,6 +230,7 @@ export class ProductsService {
     const [results, total] = await this.productRepository.findAndCount({
       relations: [
         'store',
+        'store.category',
         'category',
         'images',
         'tags',
@@ -267,6 +268,7 @@ export class ProductsService {
       where: { id },
       relations: [
         'store',
+        'store.category',
         'category',
         'images',
         'tags',
