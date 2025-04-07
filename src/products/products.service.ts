@@ -107,6 +107,17 @@ export class ProductsService {
       );
     }
 
+      const metaImageFile = files.find(
+        (f) => f.fieldname === 'meta_image',
+      );
+      if (metaImageFile) {
+        product.meta_image = await this.uploadFile(
+          metaImageFile,
+          productDir,
+          'meta_image',
+        );
+      }
+
     if(createProductDto.categorizedDetail?.manufacture_name) {
       const manufacturer = await this.productManufacturerRepository.findOne({
         where: { name: createProductDto.categorizedDetail.manufacture_name },
@@ -173,30 +184,13 @@ export class ProductsService {
       }
     }
 
-    // if (createProductDto.inventory?.length) {
-    //   for (const inv of createProductDto.inventory) {
-    //     const variant = await this.variantRepository.findOne({
-    //       where: { id: inv.variantId },
-    //     });
-    //     if (!variant) {
-    //       throw new NotFoundException(
-    //         new ResponseDto(
-    //           false,
-    //           `Variant with ID ${inv.variantId} not found`,
-    //           400,
-    //           [],
-    //         ),
-    //       );
-    //     }
-
-    //     const productInventory = this.productInventoryRepository.create({
-    //       quantity: inv.quantity,
-    //       product,
-    //       product_inventory: variant,
-    //     });
-    //     await this.productInventoryRepository.save(productInventory);
-    //   }
-    // }
+    if(createProductDto.stock_quantity) {
+      const productInventory = this.productInventoryRepository.create({
+        quantity: createProductDto.stock_quantity,
+        product,
+      });
+      await this.productInventoryRepository.save(productInventory);
+    }
 
     if (createProductDto.categorizedDetail) {
       const backImageFile = files.find(

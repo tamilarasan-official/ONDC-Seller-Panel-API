@@ -52,6 +52,9 @@ export class Product {
   @Column({ type: 'int', default: 0 })
   max_sale_quantity: number;
 
+  @Column({ type: 'int', default: 0 })
+  stock_quantity: number;
+
   @Column({ type: 'decimal', precision: 10, scale: 2 })
   original_price: number;
 
@@ -113,7 +116,19 @@ export class Product {
   long_description: string;
 
   @Column({ type: 'int', nullable: false})
-    sequence: number;
+  sequence: number;
+
+  @Column({ type: 'jsonb', nullable: true })
+  custom_fields: object;
+
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  meta_title: string;
+
+  @Column({ type: 'text', nullable: true })
+  meta_description: string;
+
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  meta_image: string;
 
   @OneToMany(() => ProductImage, (image) => image.product, { cascade: true })
   images: ProductImage[];

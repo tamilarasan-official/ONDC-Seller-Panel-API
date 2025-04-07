@@ -8,6 +8,7 @@ import {
   IsArray,
   ValidateNested,
   IsDate,
+  IsObject,
 } from 'class-validator';
 
 class ProductImageDto {
@@ -183,6 +184,11 @@ export class CreateProductDto {
 
   @IsNumber()
   @Type(() => Number)
+  @IsOptional()
+  stock_quantity?: number;
+
+  @IsNumber()
+  @Type(() => Number)
   original_price: number;
 
   @IsNumber()
@@ -277,6 +283,22 @@ export class CreateProductDto {
   @IsNumber()
   @Type(() => Number)
   sequence: number;
+
+  @IsObject()
+  @IsOptional()
+  custom_fields?: object;
+
+  @IsOptional()
+  @IsString()
+  meta_title?: string;
+
+  @IsOptional()
+  @IsString()
+  meta_description?: string;
+
+  @IsOptional()
+  @IsString()
+  meta_image?: string;
 
   @ApiPropertyOptional({ type: 'string', format: 'binary', isArray: true })
   images?: string[];
