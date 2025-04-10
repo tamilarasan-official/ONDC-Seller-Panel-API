@@ -37,6 +37,12 @@ class ProductInventoryDto {
 }
 
 class ProductVariantDto {
+
+  @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  id: number;
+
   @IsNumber()
   @Type(() => Number)
   variantId: number;
