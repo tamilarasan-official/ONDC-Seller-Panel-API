@@ -90,6 +90,9 @@ export class ProductsService {
       images: undefined,
       tags: undefined,
       variants: undefined,
+      manufacturer: undefined,
+      inventory: undefined,
+      categorizedDetail: undefined,
     });
     await this.productRepository.save(product);
 
@@ -116,16 +119,11 @@ export class ProductsService {
     }
 
     if (createProductDto.categorizedDetail.manufacture_name) {
-      const manufacturer = await this.productManufacturerRepository.findOne({
-        where: { name: createProductDto.categorizedDetail.manufacture_name },
+      const newManufacturer = this.productManufacturerRepository.create({
+        name: createProductDto.categorizedDetail.manufacture_name,
+        product: product,
       });
-      if (!manufacturer) {
-        const newManufacturer = this.productManufacturerRepository.create({
-          name: createProductDto.categorizedDetail.manufacture_name,
-          product: product,
-        });
-        await this.productManufacturerRepository.save(newManufacturer);
-      }
+      await this.productManufacturerRepository.save(newManufacturer);
     }
 
     const imageFiles = files.filter((f) => f.fieldname.startsWith('images'));
@@ -149,7 +147,8 @@ export class ProductsService {
     }
 
     if (createProductDto.variants) {
-      for (const [index, aVariant] of createProductDto.variants.entries() || []) {
+      for (const [index, aVariant] of createProductDto.variants.entries() ||
+        []) {
         const variant = await this.variantRepository.findOne({
           where: { id: aVariant.variantId },
         });
@@ -165,7 +164,7 @@ export class ProductsService {
         }
 
         const variantFile = files.find(
-          (f) => f.fieldname === `variants[${index}].image`,
+          (f) => f.fieldname === `variants[${index}][image]`,
         );
         const variantImagePath = variantFile
           ? await this.uploadFile(variantFile, productDir, 'variants')
@@ -401,16 +400,17 @@ export class ProductsService {
     }
 
     if (updateProductDto.categorizedDetail?.manufacture_name) {
-      const manufacturer = await this.productManufacturerRepository.findOne({
-        where: { name: updateProductDto.categorizedDetail.manufacture_name },
-      });
-    
-      if (!manufacturer) {
+      if (product.manufacturer) {
+        product.manufacturer.name =
+          updateProductDto.categorizedDetail.manufacture_name;
+        await this.productManufacturerRepository.save(product.manufacturer);
+      } else {
         const newManufacturer = this.productManufacturerRepository.create({
           name: updateProductDto.categorizedDetail.manufacture_name,
           product: product,
         });
-        await this.productManufacturerRepository.save(newManufacturer);
+        product.manufacturer =
+          await this.productManufacturerRepository.save(newManufacturer);
       }
     }
 
@@ -456,7 +456,7 @@ export class ProductsService {
         }
 
         const variantFile = files.find(
-          (f) => f.fieldname === `variants[${index}].image`,
+          (f) => f.fieldname === `variants[${index}][image]`,
         );
 
         const variantImagePath = variantFile
