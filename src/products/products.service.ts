@@ -50,8 +50,7 @@ export class ProductsService {
     private readonly variantRepository: Repository<Variant>,
 
     @InjectRepository(ProductManufacturer)
-    private readonly productManufacturerRepository: Repository<ProductManufacturer>
-
+    private readonly productManufacturerRepository: Repository<ProductManufacturer>,
   ) {}
 
   async create(
@@ -90,7 +89,7 @@ export class ProductsService {
       category: { id: category.id } as DeepPartial<ProductCategory>,
       images: undefined,
       tags: undefined,
-      variants: undefined
+      variants: undefined,
     });
     await this.productRepository.save(product);
 
@@ -107,18 +106,16 @@ export class ProductsService {
       );
     }
 
-      const metaImageFile = files.find(
-        (f) => f.fieldname === 'meta_image',
+    const metaImageFile = files.find((f) => f.fieldname === 'meta_image');
+    if (metaImageFile) {
+      product.meta_image = await this.uploadFile(
+        metaImageFile,
+        productDir,
+        'meta_image',
       );
-      if (metaImageFile) {
-        product.meta_image = await this.uploadFile(
-          metaImageFile,
-          productDir,
-          'meta_image',
-        );
-      }
+    }
 
-    if(createProductDto.categorizedDetail?.manufacture_name) {
+    if (createProductDto.categorizedDetail.manufacture_name) {
       const manufacturer = await this.productManufacturerRepository.findOne({
         where: { name: createProductDto.categorizedDetail.manufacture_name },
       });
@@ -152,7 +149,7 @@ export class ProductsService {
     }
 
     if (createProductDto.variants) {
-      for (const aVariant of createProductDto.variants || []) {
+      for (const [index, aVariant] of createProductDto.variants.entries() || []) {
         const variant = await this.variantRepository.findOne({
           where: { id: aVariant.variantId },
         });
@@ -168,7 +165,7 @@ export class ProductsService {
         }
 
         const variantFile = files.find(
-          (f) => f.fieldname === `variants[${aVariant.variantId}].image`,
+          (f) => f.fieldname === `variants[${index}].image`,
         );
         const variantImagePath = variantFile
           ? await this.uploadFile(variantFile, productDir, 'variants')
@@ -184,7 +181,7 @@ export class ProductsService {
       }
     }
 
-    if(createProductDto.stock_quantity) {
+    if (createProductDto.stock_quantity) {
       const productInventory = this.productInventoryRepository.create({
         quantity: createProductDto.stock_quantity,
         product,
@@ -302,11 +299,14 @@ export class ProductsService {
     const product = await this.productRepository.findOne({
       where: { id },
       relations: [
+        'store',
+        'category',
         'images',
         'tags',
         'variants',
         'inventory',
         'categorizedDetail',
+        'manufacturer',
       ],
     });
 
@@ -316,6 +316,7 @@ export class ProductsService {
       );
     }
 
+    // Handle store update if provided
     if (updateProductDto.storeId) {
       const store = await this.storeRepository.findOne({
         where: { id: updateProductDto.storeId },
@@ -332,6 +333,7 @@ export class ProductsService {
       product.store = store;
     }
 
+    // Handle category update if provided
     if (updateProductDto.categoryId) {
       const category = await this.productCategoryRepository.findOne({
         where: { id: updateProductDto.categoryId },
@@ -348,98 +350,176 @@ export class ProductsService {
       product.category = category;
     }
 
-    Object.assign(product, updateProductDto);
+    const productDir = `uploads/products/${product.id}`;
+
+    // Handle thumbnail image update if provided
+    const thumbnailImageFile = files.find(
+      (f) => f.fieldname === 'thumbnail_image',
+    );
+    if (thumbnailImageFile) {
+      product.thumbnail_image = await this.uploadFile(
+        thumbnailImageFile,
+        productDir,
+        'thumbnail_image',
+      );
+    }
+
+    // Handle meta image update if provided
+    const metaImageFile = files.find((f) => f.fieldname === 'meta_image');
+    if (metaImageFile) {
+      product.meta_image = await this.uploadFile(
+        metaImageFile,
+        productDir,
+        'meta_image',
+      );
+    }
+
+    // update product details
     await this.productRepository.save(product);
 
-    // update images
-    if (files['images']) {
-      await this.productImageRepository.delete({ product: { id } });
-      const newImages = files['images'].map((file) =>
-        this.productImageRepository.create({
-          image: file.filename,
-          product: product,
-        }),
+    // Handle stock quantity update if provided
+    if (updateProductDto.stock_quantity) {
+      const newInventory = this.productInventoryRepository.create({
+        quantity: updateProductDto.stock_quantity,
+        product,
+      });
+      await this.productInventoryRepository.save(newInventory);
+    }
+
+    // Handle Image update if provided
+    const imageFiles = files.filter((f) => f.fieldname.startsWith('images'));
+    if (imageFiles.length) {
+      const newImages = await Promise.all(
+        imageFiles.map(async (file) =>
+          this.productImageRepository.create({
+            image: await this.uploadFile(file, productDir, 'images'),
+            product,
+          }),
+        ),
       );
       await this.productImageRepository.save(newImages);
     }
 
-    // update tags
-    if (updateProductDto.tags) {
-      await this.productTagRepository.delete({ product: { id } });
-      const newTags = updateProductDto.tags.map((tag) =>
-        this.productTagRepository.create({
-          name: tag,
+    if (updateProductDto.categorizedDetail?.manufacture_name) {
+      const manufacturer = await this.productManufacturerRepository.findOne({
+        where: { name: updateProductDto.categorizedDetail.manufacture_name },
+      });
+    
+      if (!manufacturer) {
+        const newManufacturer = this.productManufacturerRepository.create({
+          name: updateProductDto.categorizedDetail.manufacture_name,
           product: product,
-        }),
-      );
-      await this.productTagRepository.save(newTags);
+        });
+        await this.productManufacturerRepository.save(newManufacturer);
+      }
     }
 
-    // update variants
+    // Handle Tags update if provided
+    if (updateProductDto.tags?.length) {
+      await this.productTagRepository.delete({ product: { id: product.id } });
+
+      const productTags = updateProductDto.tags.map((tag) =>
+        this.productTagRepository.create({ name: tag, product }),
+      );
+      await this.productTagRepository.save(productTags);
+    }
+
+    // Handle Variants update if provided
     if (updateProductDto.variants) {
-      await this.productVariantRepository.delete({ product: { id } });
+      const existingVariants = await this.productVariantRepository.find({
+        where: { product: { id: product.id } },
+      });
+
+      const incomingVariantIds = updateProductDto.variants
+        .filter((v) => v.id)
+        .map((v) => v.id);
+
+      const variantsToDelete = existingVariants.filter(
+        (existing) => !incomingVariantIds.includes(existing.id),
+      );
+      if (variantsToDelete.length) {
+        await this.productVariantRepository.remove(variantsToDelete);
+      }
+
       for (const [index, aVariant] of updateProductDto.variants.entries()) {
         const variant = await this.variantRepository.findOne({
           where: { id: aVariant.variantId },
         });
         if (!variant) {
           throw new NotFoundException(
-            `Variant with ID ${aVariant.variantId} not found`,
+            new ResponseDto(
+              false,
+              `Variant ID ${aVariant.variantId} not found`,
+              400,
+            ),
           );
         }
-        const productVariant = this.productVariantRepository.create({
-          barcode: aVariant.barcode,
-          price: aVariant.price,
-          sale_price: aVariant.sale_price,
-          image: files[`variantImages_${index}`]
-            ? files[`variantImages_${index}`][0].filename
-            : null,
-          product: product,
-          product_variant: variant,
-        });
-        await this.productVariantRepository.save(productVariant);
-      }
 
-      const updatedProduct = await this.findOne(id);
-      return new ResponseDto(
-        true,
-        'Product updated successfully',
-        200,
-        updatedProduct,
-      );
-    }
+        const variantFile = files.find(
+          (f) => f.fieldname === `variants[${index}].image`,
+        );
 
-    // Update inventory
-    if (updateProductDto.inventory) {
-      await this.productInventoryRepository.delete({ product: { id } });
-      for (const inv of updateProductDto.inventory) {
-        const variant = await this.variantRepository.findOne({
-          where: { id: inv.variantId },
-        });
-        if (!variant) {
-          throw new NotFoundException(
-            `Variant with ID ${inv.variantId} not found`,
-          );
+        const variantImagePath = variantFile
+          ? await this.uploadFile(variantFile, productDir, 'variants')
+          : undefined;
+
+        if (aVariant.id) {
+          const existing = await this.productVariantRepository.findOne({
+            where: { id: aVariant.id },
+          });
+
+          if (existing) {
+            Object.assign(existing, {
+              ...aVariant,
+              image: variantImagePath ?? existing.image,
+              product,
+              product_variant: variant,
+            });
+            await this.productVariantRepository.save(existing);
+          }
+        } else {
+          const newVariant = this.productVariantRepository.create({
+            ...aVariant,
+            product,
+            product_variant: variant,
+            image: variantImagePath,
+          });
+          await this.productVariantRepository.save(newVariant);
         }
-        const productInventory = this.productInventoryRepository.create({
-          quantity: inv.quantity,
-          product: product,
-          product_inventory: variant,
-        });
-        await this.productInventoryRepository.save(productInventory);
       }
     }
 
-    // Update categorized details
+    // Handle Categorized Detail update if provided
     if (updateProductDto.categorizedDetail) {
-      await this.productCategorizedDetailRepository.delete({ product: { id } });
-      const newCategorizedDetail =
-        this.productCategorizedDetailRepository.create({
-          ...updateProductDto.categorizedDetail,
-          product: product,
+      const backImageFile = files.find(
+        (f) => f.fieldname === 'categorizedDetail[back_image]',
+      );
+      if (backImageFile) {
+        updateProductDto.categorizedDetail.back_image = await this.uploadFile(
+          backImageFile,
+          productDir,
+          'categorizedImages',
+        );
+      }
+
+      const existingDetail =
+        await this.productCategorizedDetailRepository.findOne({
+          where: { product: { id: product.id } },
         });
-      await this.productCategorizedDetailRepository.save(newCategorizedDetail);
+
+      if (existingDetail) {
+        Object.assign(existingDetail, updateProductDto.categorizedDetail);
+        await this.productCategorizedDetailRepository.save(existingDetail);
+      }
     }
+
+    const savedProduct = await this.findOne(product.id);
+    return new ResponseDto(
+      true,
+      'Product updated successfully',
+      200,
+      savedProduct,
+    );
   }
 
   async remove(id: number) {
