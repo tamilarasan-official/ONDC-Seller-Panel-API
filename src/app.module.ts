@@ -13,6 +13,10 @@ import { CustomizationCategoriesModule } from './customization-categories/custom
 import { MailerModule } from '@nestjs-modules/mailer';
 import { FieldAttributeModule } from './field-attribute/field-attribute.module';
 import { LocationsModule } from './locations/locations.module';
+import { OrderCancelReasonsModule } from './order-cancel-reasons/order-cancel-reasons.module';
+import { OrderReturnReasonsModule } from './order-return-reasons/order-return-reasons.module';
+import { AuditLogsModule } from './audit-logs/audit-logs.module';
+import { CustomersModule } from './customers/customers.module';
 
 @Module({
   imports: [
@@ -59,6 +63,10 @@ import { LocationsModule } from './locations/locations.module';
     CustomizationCategoriesModule,
     FieldAttributeModule,
     LocationsModule,
+    OrderCancelReasonsModule,
+    OrderReturnReasonsModule,
+    AuditLogsModule,
+    CustomersModule,
   ],
   controllers: [AppController],
   providers: [AppService],
