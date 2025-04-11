@@ -56,7 +56,7 @@ export class ProductCategorizedDetail {
   @Column({ type: 'varchar', length: 255, nullable: true })
   additive_information: string;
 
-  @Column({ type: 'varchar', length: 255, nullable: true })
+  @Column({ type: 'text', nullable: true })
   back_image: string;
 
   @Column({ type: 'varchar', length: 255, nullable: true })

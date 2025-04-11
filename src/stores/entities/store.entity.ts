@@ -27,7 +27,7 @@ export class Store {
   @Column({ type: 'varchar', length: 255, nullable: false })
   organization_code: string;
 
-  @Column({ type: 'varchar', length: 255, nullable: true })
+  @Column({ type: 'text', nullable: true })
   logo: string;
 
   @Column({ type: 'varchar', length: 255, nullable: false })

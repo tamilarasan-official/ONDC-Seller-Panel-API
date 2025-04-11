@@ -12,7 +12,7 @@ export class ProductImage {
   @PrimaryGeneratedColumn()
   id: number;
 
-  @Column({ type: 'varchar', length: 255 })
+  @Column({ type: 'text' })
   image: string;
 
   @Column({ type: 'boolean', nullable: true })

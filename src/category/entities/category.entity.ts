@@ -23,7 +23,7 @@ export class Category {
     description: string;
 
     @Column({
-        type: 'varchar', length: 255, nullable: true
+        type: 'text', nullable: true
     })
     @Expose()
     icon: string;

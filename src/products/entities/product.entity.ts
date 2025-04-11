@@ -109,7 +109,7 @@ export class Product {
   @Column({ type: 'varchar', length: 20, default: 'unit' })
   uom: string;
 
-  @Column({ type: 'varchar', length: 255, nullable: true })
+  @Column({ type: 'text', nullable: true })
   thumbnail_image: string;
 
   @Column({ type: 'text', nullable: true })
@@ -127,7 +127,7 @@ export class Product {
   @Column({ type: 'text', nullable: true })
   meta_description: string;
 
-  @Column({ type: 'varchar', length: 255, nullable: true })
+  @Column({ type: 'text',  nullable: true })
   meta_image: string;
 
   @OneToMany(() => ProductImage, (image) => image.product, { cascade: true })
