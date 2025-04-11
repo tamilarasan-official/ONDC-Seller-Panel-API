@@ -49,7 +49,7 @@ export class UploadService {
     await this.s3
       .putObject({
         Bucket: this.bucketName || '',
-        Key: `${this.envName}/key`,
+        Key: `${this.envName}/${key}`,
         Body: buffer,
         ContentType: mimetype,
         ACL: 'public-read',
