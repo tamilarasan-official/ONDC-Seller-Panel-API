@@ -10,6 +10,9 @@ import { CreateProductCategoryDto } from './dto/create-product-category.dto';
 import { UpdateProductCategoryDto } from './dto/update-product-category.dto';
 import { ResponseDto } from 'src/shared/response.dto';
 import { Category } from 'src/category/entities/category.entity';
+import { v4 as uuidv4 } from 'uuid';
+import path from 'path';
+import { UploadService } from 'src/shared/upload.service';
 @Injectable()
 export class ProductCategoriesService {
   constructor(
@@ -18,6 +21,8 @@ export class ProductCategoriesService {
 
     @InjectRepository(Category)
     private readonly categoryRepository: Repository<Category>,
+
+    private readonly uploadService: UploadService,
   ) {}
 
   async create(
@@ -52,7 +57,9 @@ export class ProductCategoriesService {
     });
   
     if (file) {
-      productCategory.icon = `icons/${file.filename}`;
+      const s3Key = `categories/${categoryId}/sub-categories/${Date.now()}-${uuidv4()}${path.extname(file.originalname)}`;
+      const fileUrl = await this.uploadService.uploadFile(file.buffer, file.mimetype, s3Key);
+      productCategory.icon = fileUrl;
     }
   
     const savedCategory = await this.productCategoryRepository.save(productCategory);
@@ -138,7 +145,9 @@ export class ProductCategoriesService {
     
     
     if (file && updatedCategory.data) {
-      updatedCategory.data.icon = `icons/${file.filename}`;
+      const s3Key = `categories/${categoryId}/sub-categories/${Date.now()}-${uuidv4()}${path.extname(file.originalname)}`;
+      const fileUrl = await this.uploadService.uploadFile(file.buffer, file.mimetype, s3Key);
+      updatedCategory.data.icon = fileUrl;
     }
 
     if (updatedCategory.data) {
