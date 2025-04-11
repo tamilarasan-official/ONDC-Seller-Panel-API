@@ -11,6 +11,7 @@ export class UploadService {
   private s3: AWS.S3;
   private readonly bucketName = process.env.AWS_BUCKET_NAME;
   private readonly bucketUrl = process.env.AWS_BUCKET_URL;
+  private readonly envName = process.env.AWS_ENV_NAME;
 
   constructor() {
     this.s3 = new AWS.S3({
@@ -55,7 +56,7 @@ export class UploadService {
       })
       .promise();
   
-    return `${this.bucketUrl}/${this.bucketName}/${key}`;
+    return `${this.bucketUrl}/${this.bucketName}/${this.envName}/${key}`;
   }
 }
 
