@@ -94,7 +94,6 @@ export class ProductsService {
       inventory: undefined,
       categorizedDetail: undefined,
     });
-    await this.productRepository.save(product);
 
     const productDir = `uploads/products/${product.id}`;
 
@@ -117,6 +116,7 @@ export class ProductsService {
         'meta_image',
       );
     }
+    await this.productRepository.save(product);
 
     if (createProductDto.categorizedDetail.manufacture_name) {
       const newManufacturer = this.productManufacturerRepository.create({
