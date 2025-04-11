@@ -16,11 +16,12 @@ import { MailService } from 'src/shared/mail.service';
 import { DataSource } from 'typeorm';
 import { StoreDeliveryCharge } from './entities/store-delivery-charge.entity';
 import { StoreDeliveryChargeType } from './entities/store-delivery-charge-type.entity';
+import { UploadService } from 'src/shared/upload.service';
 
 @Module({
   imports: [TypeOrmModule.forFeature([Category, Store, StoreKYCDocument, StoreTiming, StoreHoliday, StoreAvailableDay, StoreConfig, StoreConfigPincode, StoreAddress, StoreBankDetail, StoreDeliveryCharge, StoreDeliveryChargeType])],
   controllers: [StoresController],
-  providers: [StoresService, MailService],
+  providers: [StoresService, MailService, UploadService],
   exports: [StoresService]
 })
 export class StoresModule {}
