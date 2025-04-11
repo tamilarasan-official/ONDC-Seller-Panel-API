@@ -94,12 +94,14 @@ export class ProductsService {
       inventory: undefined,
       categorizedDetail: undefined,
     });
+    await this.productRepository.save(product);
 
     const productDir = `uploads/products/${product.id}`;
 
     const thumbnailImageFile = files.find(
       (f) => f.fieldname === 'thumbnail_image',
     );
+    
     if (thumbnailImageFile) {
       product.thumbnail_image = await this.uploadFile(
         thumbnailImageFile,
