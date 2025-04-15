@@ -36,7 +36,7 @@ export class ProductCustomization {
   @Column({ type: 'boolean', default: false})
   is_veg: boolean;
 
-  @Column({ type: 'varchar', length: 255, nullable: true})
+  @Column({ type: 'text', nullable: true})
   image?: string;
 
   @Column({ type: 'boolean', default: false})

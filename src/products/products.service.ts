@@ -14,10 +14,11 @@ import { Store } from 'src/stores/entities/store.entity';
 import { ProductCategory } from 'src/product-categories/entities/product-category.entity';
 import { Variant } from 'src/attributes/entities/variant.entity';
 import { mkdirSync, existsSync, writeFileSync } from 'fs';
-import { join } from 'path';
+import path, { join } from 'path';
 import { randomUUID } from 'crypto';
 import { promises as fs } from 'fs';
 import { ProductManufacturer } from './entities/product-manufacturer.entity';
+import { UploadService } from 'src/shared/upload.service';
 
 @Injectable()
 export class ProductsService {
@@ -51,6 +52,8 @@ export class ProductsService {
 
     @InjectRepository(ProductManufacturer)
     private readonly productManufacturerRepository: Repository<ProductManufacturer>,
+
+    private readonly uploadService: UploadService,
   ) {}
 
   async create(
@@ -96,11 +99,12 @@ export class ProductsService {
     });
     await this.productRepository.save(product);
 
-    const productDir = `uploads/products/${product.id}`;
+    const productDir = `stores/${createProductDto.storeId}/products/${product.id}`;
 
     const thumbnailImageFile = files.find(
       (f) => f.fieldname === 'thumbnail_image',
     );
+
     if (thumbnailImageFile) {
       product.thumbnail_image = await this.uploadFile(
         thumbnailImageFile,
@@ -117,6 +121,7 @@ export class ProductsService {
         'meta_image',
       );
     }
+    await this.productRepository.save(product);
 
     if (createProductDto.categorizedDetail.manufacture_name) {
       const newManufacturer = this.productManufacturerRepository.create({
@@ -349,7 +354,7 @@ export class ProductsService {
       product.category = category;
     }
 
-    const productDir = `uploads/products/${product.id}`;
+    const productDir = `stores/${product.store.id}/products/${product.id}`;
 
     // Handle thumbnail image update if provided
     const thumbnailImageFile = files.find(
@@ -544,14 +549,12 @@ export class ProductsService {
     baseDir: string,
     subDir: string,
   ): Promise<string> {
-    const uploadPath = join(baseDir, subDir);
-    await fs.mkdir(uploadPath, { recursive: true });
+    const folder = `${baseDir}/${subDir}`;
+    const fileExt = path.extname(file.originalname);
+    const uniqueId = randomUUID();
+    const fileName = `${Date.now()}-${uniqueId}${fileExt}`;
+    const s3Key = `${folder}/${fileName}`;
 
-    const fileExtension = file.originalname.split('.').pop();
-    const fileName = `${Date.now()}-${randomUUID()}.${fileExtension}`;
-    const filePath = join(uploadPath, fileName);
-
-    await fs.writeFile(filePath, file.buffer);
-    return `${baseDir}/${subDir}/${fileName}`;
+    return this.uploadService.uploadFile(file.buffer, file.mimetype, s3Key);
   }
 }

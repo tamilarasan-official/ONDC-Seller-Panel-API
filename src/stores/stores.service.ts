@@ -25,6 +25,7 @@ import { MailService } from 'src/shared/mail.service';
 import { randomUUID } from 'crypto';
 import { StoreDeliveryCharge } from './entities/store-delivery-charge.entity';
 import { StoreDeliveryChargeType } from './entities/store-delivery-charge-type.entity';
+import { UploadService } from 'src/shared/upload.service';
 
 
 @Injectable()
@@ -55,7 +56,8 @@ export class StoresService {
     @InjectRepository(StoreDeliveryCharge)
     private storeDeliveryChargeRepository: Repository<StoreDeliveryCharge>,
     @InjectRepository(StoreDeliveryChargeType)
-    private storeDeliveryChargeTypeRepository: Repository<StoreDeliveryChargeType>
+    private storeDeliveryChargeTypeRepository: Repository<StoreDeliveryChargeType>,
+    private readonly uploadService: UploadService,
     
   ) {}
 
@@ -108,6 +110,8 @@ export class StoresService {
         }
         store.category = category;
       }
+
+      store.organization_code = 'Valar';
   
       await queryRunner.manager.save(store); 
   
@@ -501,26 +505,18 @@ export class StoresService {
     }
   }
   
-  
-  
-
   private async saveFile(
     file: Express.Multer.File,
     storeId: number,
     subPath: string,
   ): Promise<string> {
-    const uploadDir = path.join(
-      process.cwd(),
-      'uploads',
-      'stores',
-      storeId.toString(),
-      subPath,
-    );
-    await mkdir(uploadDir, { recursive: true });
+    const folder = `stores/${storeId}/${subPath}`;
+    const fileExt = path.extname(file.originalname);
     const uniqueId = randomUUID();
-    const fileName = `${Date.now()}-${uniqueId}${path.extname(file.originalname)}`;
-    const filePath = path.join(uploadDir, fileName);
-    await writeFile(filePath, file.buffer);
-    return `uploads/stores/${storeId}/${subPath}/${fileName}`;
+    const fileName = `${Date.now()}-${uniqueId}${fileExt}`;
+    const s3Key = `${folder}/${fileName}`;  
+
+    return this.uploadService.uploadFile(file.buffer, file.mimetype, s3Key);
+
   }
 }

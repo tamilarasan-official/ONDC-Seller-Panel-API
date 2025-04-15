@@ -28,7 +28,7 @@ export class ProductVariant {
     @Column({ type: 'decimal', precision: 10, scale: 2 })
     sale_price: number;
 
-    @Column({ type: 'varchar', length: 255, nullable: true })
+    @Column({ type: 'text', nullable: true })
     image: string|null;
 
 }

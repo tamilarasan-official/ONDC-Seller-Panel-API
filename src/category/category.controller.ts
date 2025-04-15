@@ -13,9 +13,7 @@ export class CategoryController {
 
   
   @Post()
-  @UseInterceptors(FileInterceptor('icon', { 
-    storage: new UploadService().getMulterOptions('icons').storage 
-  }))
+  @UseInterceptors(FileInterceptor('icon'))
   async create(
     @UploadedFile() file: Express.Multer.File,
     @Body() createCategoryDto: CreateCategoryDto
@@ -34,7 +32,7 @@ export class CategoryController {
   }
 
   @Patch(':id')
-  @UseInterceptors(FileInterceptor('icon', { storage: new UploadService().getMulterOptions('icons').storage }))
+  @UseInterceptors(FileInterceptor('icon'))
   async update(
     @Param('id') id: string,
     @UploadedFile() file: Express.Multer.File,
