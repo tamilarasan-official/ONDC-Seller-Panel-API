@@ -30,6 +30,9 @@ export class Order {
   })
   store: Store;
 
+  @Column({ type: 'jsonb', nullable: false })
+  store_data: object;
+
   @ManyToOne(() => Customer, (customer) => customer.orders, {
     nullable: false,
     onDelete: 'CASCADE',

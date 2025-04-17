@@ -30,7 +30,7 @@ export class CustomerShippingAddress {
   @Column({ type: 'varchar', length: 255, nullable: false })
   state: string;
 
-  @Column({ type: 'number', nullable: false })
+  @Column({ type: 'integer', nullable: false })
   pincode: string;
 
   @ManyToOne(() => Customer, (customer) => customer.shipping_address, {

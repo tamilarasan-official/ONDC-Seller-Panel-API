@@ -20,7 +20,10 @@ export class OrderDetail {
   })
   product: Product;
 
-  @Column({ type: 'number', nullable: false })
+  @Column({ type: 'varchar', length: 255 })
+  product_name: string;
+
+  @Column({ type: 'integer', nullable: false })
   quantity: number;
 
   @Column({ type: 'decimal', precision: 10, scale: 2, nullable: false })

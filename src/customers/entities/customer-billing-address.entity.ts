@@ -28,7 +28,7 @@ export class CustomerBillingAddress {
   @Column({ type: 'varchar', length: 255, nullable: false })
   state: string;
 
-  @Column({ type: 'number', nullable: false })
+  @Column({ type: 'integer', nullable: false })
   pincode: string;
 
   @OneToOne(() => Customer, (customer) => customer.billing_address, {
