@@ -17,6 +17,8 @@ import { OrderCancelReasonsModule } from './order-cancel-reasons/order-cancel-re
 import { OrderReturnReasonsModule } from './order-return-reasons/order-return-reasons.module';
 import { AuditLogsModule } from './audit-logs/audit-logs.module';
 import { CustomersModule } from './customers/customers.module';
+import { OrdersModule } from './orders/orders.module';
+import { CustomerAddressesModule } from './customer-addresses/customer-addresses.module';
 
 @Module({
   imports: [
@@ -67,6 +69,8 @@ import { CustomersModule } from './customers/customers.module';
     OrderReturnReasonsModule,
     AuditLogsModule,
     CustomersModule,
+    OrdersModule,
+    CustomerAddressesModule,
   ],
   controllers: [AppController],
   providers: [AppService],

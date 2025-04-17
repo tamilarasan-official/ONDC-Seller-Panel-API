@@ -1,0 +1,43 @@
+import { Column, Entity, ManyToOne, PrimaryGeneratedColumn } from 'typeorm';
+import { Order } from './order.entity';
+import { Product } from 'src/products/entities/product.entity';
+
+@Entity()
+export class OrderDetail {
+  @PrimaryGeneratedColumn()
+  id: number;
+
+  @ManyToOne(() => Order, (order) => order.order_details, {
+    nullable: false,
+    onDelete: 'CASCADE',
+  })
+  order: Order;
+
+  @ManyToOne(() => Product, {
+    nullable: false,
+    onDelete: 'CASCADE',
+    eager: false,
+  })
+  product: Product;
+
+  @Column({ type: 'number', nullable: false })
+  quantity: number;
+
+  @Column({ type: 'decimal', precision: 10, scale: 2, nullable: false })
+  original_price: number;
+
+  @Column({ type: 'decimal', precision: 10, scale: 2, nullable: false })
+  price: number;
+
+  @Column({ type: 'decimal', precision: 10, scale: 2, nullable: false })
+  discount: number;
+
+  @Column({ type: 'decimal', precision: 10, scale: 2, nullable: false })
+  gst_price: number;
+
+  @Column({ type: 'decimal', precision: 10, scale: 2, nullable: false })
+  gst_percentage: number;
+
+  @Column({ type: 'boolean', default: false })
+  is_gst_inclusive: boolean;
+}
