@@ -1,0 +1,106 @@
+import { Store } from 'src/stores/entities/store.entity';
+import {
+  Column,
+  CreateDateColumn,
+  Entity,
+  Generated,
+  JoinColumn,
+  ManyToOne,
+  OneToMany,
+  OneToOne,
+  PrimaryGeneratedColumn,
+  UpdateDateColumn,
+} from 'typeorm';
+import { OrderDetail } from './order-detail.entity';
+import { CustomerShippingAddress } from 'src/customers/entities/customer-shipping-address.entity';
+import { Customer } from 'src/customers/entities/customer.entity';
+
+@Entity()
+export class Order {
+  @PrimaryGeneratedColumn()
+  id: number;
+
+  @Column({ type: 'varchar' })
+  @Generated('uuid')
+  order_code: string;
+
+  @ManyToOne(() => Store, (store) => store.orders, {
+    nullable: false,
+    onDelete: 'CASCADE',
+  })
+  store: Store;
+
+  @Column({ type: 'jsonb', nullable: false })
+  store_data: object;
+
+  @ManyToOne(() => Customer, (customer) => customer.orders, {
+    nullable: false,
+    onDelete: 'CASCADE',
+  })
+  customer: Customer;
+
+  @OneToMany(() => OrderDetail, (orderDetail) => orderDetail.order, {
+    cascade: true,
+    eager: true,
+  })
+  order_details: OrderDetail[];
+
+  @Column({ type: 'varchar', length: 255, nullable: false })
+  order_through: string;
+
+  @Column({ type: 'varchar', length: 255, nullable: false })
+  delivery_type: string;
+
+  @Column({ type: 'varchar', length: 255, nullable: false })
+  payment_method: string;
+
+  @Column({ type: 'varchar', length: 255, nullable: false })
+  payment_status: string;
+
+  @Column({ type: 'varchar', length: 255, nullable: false })
+  status: string;
+
+  @Column({ type: 'varchar', length: 255, nullable: false })
+  external_order_id: string;
+
+  @Column({ type: 'decimal', precision: 10, scale: 2, nullable: false })
+  tax_amount: number;
+
+  @Column({ type: 'decimal', precision: 10, scale: 2, nullable: false })
+  discount_amount: number;
+
+  @Column({ type: 'decimal', precision: 10, scale: 2, nullable: false })
+  sub_total: number;
+
+  @Column({ type: 'decimal', precision: 10, scale: 2, nullable: false })
+  shipping_charge: number;
+
+  @Column({ type: 'decimal', precision: 10, scale: 2, nullable: false })
+  cgst: number;
+
+  @Column({ type: 'decimal', precision: 10, scale: 2, nullable: false })
+  sgst: number;
+
+  @Column({ type: 'decimal', precision: 10, scale: 2, nullable: false })
+  igst: number;
+
+  @Column({ type: 'decimal', precision: 10, scale: 2, nullable: false })
+  total_amount: number;
+
+  @OneToOne(
+    () => CustomerShippingAddress,
+    (shippingAddress) => shippingAddress.order,
+    {
+      cascade: true,
+      eager: true,
+    },
+  )
+  @JoinColumn({ name: 'shipping_address_id' })
+  shipping_address: CustomerShippingAddress;
+
+  @CreateDateColumn({ type: 'timestamp' })
+  created_at: Date;
+
+  @UpdateDateColumn({ type: 'timestamp' })
+  updated_at: Date;
+}

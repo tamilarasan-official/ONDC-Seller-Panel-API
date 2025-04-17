@@ -12,6 +12,7 @@ import { StoreOnlinePaymentMethod } from './store-online-payment-methods.entity'
 import { StoreConfig } from './store-config.entity';
 import { Product } from 'src/products/entities/product.entity';
 import { StoreDeliveryChargeType } from './store-delivery-charge-type.entity';
+import { Order } from 'src/orders/entities/order.entity';
 
 @Entity()
 export class Store {
@@ -133,5 +134,11 @@ export class Store {
   })
   @JoinColumn({ name: 'store_delivery_charge_type_id' })
   deliveryType: StoreDeliveryChargeType;
+
+  @OneToMany(() => Order, (order) => order.store, {
+    cascade: true,
+    eager: true,
+  })
+  orders: Order[];
 
 }
