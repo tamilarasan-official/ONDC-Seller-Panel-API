@@ -8,27 +8,27 @@ export class OrderReturnReasonsController {
   constructor(private readonly orderReturnReasonsService: OrderReturnReasonsService) {}
 
   @Post()
-  create(@Body() createOrderReturnReasonDto: CreateOrderReturnReasonDto) {
+  async create(@Body() createOrderReturnReasonDto: CreateOrderReturnReasonDto) {
     return this.orderReturnReasonsService.create(createOrderReturnReasonDto);
   }
 
   @Get()
-  findAll() {
+  async findAll() {
     return this.orderReturnReasonsService.findAll();
   }
 
   @Get(':id')
-  findOne(@Param('id') id: string) {
+  async findOne(@Param('id') id: string) {
     return this.orderReturnReasonsService.findOne(+id);
   }
 
   @Patch(':id')
-  update(@Param('id') id: string, @Body() updateOrderReturnReasonDto: UpdateOrderReturnReasonDto) {
+  async update(@Param('id') id: string, @Body() updateOrderReturnReasonDto: UpdateOrderReturnReasonDto) {
     return this.orderReturnReasonsService.update(+id, updateOrderReturnReasonDto);
   }
 
   @Delete(':id')
-  remove(@Param('id') id: string) {
+  async remove(@Param('id') id: string) {
     return this.orderReturnReasonsService.remove(+id);
   }
 }

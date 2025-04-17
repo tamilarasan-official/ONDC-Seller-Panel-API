@@ -34,7 +34,6 @@ export class CustomerBillingAddress {
   @OneToOne(() => Customer, (customer) => customer.billing_address, {
     nullable: false,
     onDelete: 'CASCADE',
-    eager: true,
   })
   customer: Customer;
 

@@ -36,14 +36,12 @@ export class CustomerShippingAddress {
   @ManyToOne(() => Customer, (customer) => customer.shipping_address, {
     nullable: false,
     onDelete: 'CASCADE',
-    eager: true,
   })
   customer: Customer;
 
   @OneToOne(() => Order, (order) => order.shipping_address, {
     nullable: false,
     onDelete: 'CASCADE',
-    eager: true,
   })
   order: Order;
 
