@@ -2,6 +2,7 @@ import { Controller, Get, Post, Body, Patch, Param, Delete } from '@nestjs/commo
 import { OrdersService } from './orders.service';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { UpdateOrderDto } from './dto/update-order.dto';
+import { CartDto } from './dto/cart.dto';
 
 @Controller('orders')
 export class OrdersController {
@@ -30,5 +31,10 @@ export class OrdersController {
   @Delete(':id')
   remove(@Param('id') id: string) {
     return this.ordersService.remove(+id);
+  }
+
+  @Post('cart')
+  cartSummary(@Body() cartDto: CartDto) {
+    return this.ordersService.cartSummary(cartDto);
   }
 }
