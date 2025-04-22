@@ -18,6 +18,7 @@ import { OrderReturnReasonsModule } from './order-return-reasons/order-return-re
 import { AuditLogsModule } from './audit-logs/audit-logs.module';
 import { CustomersModule } from './customers/customers.module';
 import { OrdersModule } from './orders/orders.module';
+import { OrganizationModule } from './organization/organization.module';
 
 @Module({
   imports: [
@@ -69,6 +70,7 @@ import { OrdersModule } from './orders/orders.module';
     AuditLogsModule,
     CustomersModule,
     OrdersModule,
+    OrganizationModule,
   ],
   controllers: [AppController],
   providers: [AppService],
