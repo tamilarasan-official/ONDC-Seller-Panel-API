@@ -17,8 +17,6 @@ export class OrganizationService {
       where: { id: 1 }, 
     });
 
-    console.log(organization);
-
     if (!organization) {
       return new ResponseDto(false, 'Organization detail not found', 404);
     }
