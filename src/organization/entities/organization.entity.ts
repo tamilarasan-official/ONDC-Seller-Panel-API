@@ -1,4 +1,4 @@
-import { Column, Entity, PrimaryGeneratedColumn } from "typeorm";
+import { Column, CreateDateColumn, Entity, PrimaryGeneratedColumn, UpdateDateColumn } from "typeorm";
 
 @Entity()
 export class Organization {
@@ -14,6 +14,9 @@ export class Organization {
 
     @Column({ type: 'text', nullable: false })
     logo: string;
+
+    @Column({ type: 'jsonb', nullable: false })
+    subscriber_details: object;
 
     @Column({ type: 'text', nullable: false })
     short_description: string;
@@ -71,5 +74,11 @@ export class Organization {
 
     @Column({ type: 'boolean', default: true })
     status: boolean;
+
+    @CreateDateColumn({ type: 'timestamp' })
+    created_at: Date;
+
+    @UpdateDateColumn({ type: 'timestamp' })
+    updated_at: Date;
 
 }
