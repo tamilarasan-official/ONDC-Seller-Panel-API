@@ -1,5 +1,5 @@
 import { Category } from 'src/category/entities/category.entity';
-import { Entity, JoinColumn, ManyToOne, OneToMany, OneToOne } from 'typeorm';
+import { CreateDateColumn, Entity, JoinColumn, ManyToOne, OneToMany, OneToOne, UpdateDateColumn } from 'typeorm';
 import { Column, PrimaryGeneratedColumn } from 'typeorm';
 import { StoreAddress } from './store-address.entity';
 import { StoreBankDetail } from './store-bank-detail.entity';
@@ -140,5 +140,11 @@ export class Store {
     eager: true,
   })
   orders: Order[];
+
+  @CreateDateColumn({ type: 'timestamp', default: () => 'CURRENT_TIMESTAMP' })
+  created_at: Date;
+
+  @UpdateDateColumn({ type: 'timestamp', default: () => 'CURRENT_TIMESTAMP' })
+  updated_at: Date;
 
 }
