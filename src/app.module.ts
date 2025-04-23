@@ -19,6 +19,8 @@ import { AuditLogsModule } from './audit-logs/audit-logs.module';
 import { CustomersModule } from './customers/customers.module';
 import { OrdersModule } from './orders/orders.module';
 import { OrganizationModule } from './organization/organization.module';
+import { HandlebarsAdapter } from '@nestjs-modules/mailer/dist/adapters/handlebars.adapter';
+
 
 @Module({
   imports: [
@@ -40,6 +42,13 @@ import { OrganizationModule } from './organization/organization.module';
         },
         defaults: {
           from: `"No Reply" <${configService.get<string>('MAILER_FROM')}>`,
+        },
+        template: {
+          dir: join(__dirname, 'templates'),
+          adapter: new HandlebarsAdapter(),
+          options: {
+            strict: true,
+          },
         },
       }),
     }),

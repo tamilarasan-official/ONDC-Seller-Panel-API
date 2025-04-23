@@ -5,16 +5,15 @@ import { MailerService } from '@nestjs-modules/mailer';
 export class MailService {
   constructor(private readonly mailerService: MailerService) {}
 
-  async storeCreation(to: string, storeName: string) {
+  async storeCreation(to: string, storeDetails: any) {
     try {
       await this.mailerService.sendMail({
         to,
         subject: 'Your Store has been created!',
-        template: '',
+        template: 'store-registration',
         context: {
-          storeName,
+          store: storeDetails,
         },
-        text: `Congratulations! Your store "${storeName}" has been successfully created.`,
       });
 
       console.log('Email sent successfully');
