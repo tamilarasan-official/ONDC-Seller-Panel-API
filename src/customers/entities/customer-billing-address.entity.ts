@@ -17,10 +17,10 @@ export class CustomerBillingAddress {
   address1: string;
 
   @Column({ type: 'text', nullable: true })
-  address2: string;
+  address2?: string;
 
   @Column({ type: 'text', nullable: true })
-  address3: string;
+  address3?: string;
 
   @Column({ type: 'varchar', length: 255, nullable: false })
   city: string;
