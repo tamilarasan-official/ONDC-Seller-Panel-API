@@ -37,4 +37,9 @@ export class OrdersController {
   cartSummary(@Body() cartDto: CartDto) {
     return this.ordersService.cartSummary(cartDto);
   }
+
+  @Post(':id/cancel')
+  cancelOrder(@Param('id') id: string) {
+    return this.ordersService.cancelOrder(+id);
+  }
 }
