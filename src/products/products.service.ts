@@ -389,7 +389,18 @@ export class ProductsService {
       );
     }
 
-    Object.assign(product, updateProductDto);
+    const {
+      categoryId,
+      storeId,
+      tags,
+      variants,
+      meta_image,
+      thumbnail_image,
+      categorizedDetail,
+      ...shallowProductFields
+    } = updateProductDto;
+  
+    Object.assign(product, shallowProductFields);
 
     // update product details
     await this.productRepository.save(product);
