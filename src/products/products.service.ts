@@ -230,6 +230,8 @@ export class ProductsService {
         'images',
         'tags',
         'variants',
+        'variants.product_variant',
+        'variants.product_variant.attribute',
         'inventory',
         'inventory.product_inventory',
         'categorizedDetail',
@@ -241,6 +243,7 @@ export class ProductsService {
         id: 'DESC',
       },
     });
+
 
     const transformedResults = results.map((product) => ({
       ...product,
@@ -268,6 +271,8 @@ export class ProductsService {
         'images',
         'tags',
         'variants',
+        'variants.product_variant',
+        'variants.product_variant.attribute',
         'inventory',
         'inventory.product_inventory',
         'categorizedDetail',
@@ -277,6 +282,10 @@ export class ProductsService {
 
     if (!product) {
       throw new NotFoundException(`Product with ID ${id} not found`);
+    }
+
+    if (product.variants.length) {
+      (product as any).is_variant = true;
     }
 
     const transformedProduct = {
