@@ -317,6 +317,8 @@ export class ProductsService {
         'images',
         'tags',
         'variants',
+        'variants.product_variant',
+        'variants.product_variant.attribute',
         'inventory',
         'categorizedDetail',
         'manufacturer',
@@ -386,6 +388,8 @@ export class ProductsService {
         'meta_image',
       );
     }
+
+    Object.assign(product, updateProductDto);
 
     // update product details
     await this.productRepository.save(product);
