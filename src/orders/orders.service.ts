@@ -207,8 +207,9 @@ export class OrdersService {
     return new ResponseDto(true, `Order created successfully`, 201, order);
   }
 
-  async findAll(page: number = 1, limit: number = 10) {
+  async findAll(page: number = 1, limit: number = 10, storeId?: number) {
     const [orders, total] = await this.orderRepository.findAndCount({
+      where: storeId ? { store: { id: storeId } } : {},
       relations: {
         store: {
           category: true,
