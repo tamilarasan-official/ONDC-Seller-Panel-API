@@ -221,8 +221,9 @@ export class ProductsService {
     );
   }
 
-  async findAll(page: number = 1, limit: number = 10) {
+  async findAll(page: number = 1, limit: number = 10, storeId?: number) {
     const [results, total] = await this.productRepository.findAndCount({
+      where: storeId ? { store: { id: storeId } } : {},
       relations: [
         'store',
         'store.category',
@@ -230,6 +231,8 @@ export class ProductsService {
         'images',
         'tags',
         'variants',
+        'variants.product_variant',
+        'variants.product_variant.attribute',
         'inventory',
         'inventory.product_inventory',
         'categorizedDetail',
@@ -241,6 +244,7 @@ export class ProductsService {
         id: 'DESC',
       },
     });
+
 
     const transformedResults = results.map((product) => ({
       ...product,
@@ -268,6 +272,8 @@ export class ProductsService {
         'images',
         'tags',
         'variants',
+        'variants.product_variant',
+        'variants.product_variant.attribute',
         'inventory',
         'inventory.product_inventory',
         'categorizedDetail',
@@ -277,6 +283,10 @@ export class ProductsService {
 
     if (!product) {
       throw new NotFoundException(`Product with ID ${id} not found`);
+    }
+
+    if (product.variants.length) {
+      (product as any).is_variant = true;
     }
 
     const transformedProduct = {
@@ -308,6 +318,8 @@ export class ProductsService {
         'images',
         'tags',
         'variants',
+        'variants.product_variant',
+        'variants.product_variant.attribute',
         'inventory',
         'categorizedDetail',
         'manufacturer',
@@ -377,6 +389,19 @@ export class ProductsService {
         'meta_image',
       );
     }
+
+    const {
+      categoryId,
+      storeId,
+      tags,
+      variants,
+      meta_image,
+      thumbnail_image,
+      categorizedDetail,
+      ...shallowProductFields
+    } = updateProductDto;
+  
+    Object.assign(product, shallowProductFields);
 
     // update product details
     await this.productRepository.save(product);
@@ -518,7 +543,24 @@ export class ProductsService {
       }
     }
 
-    const savedProduct = await this.findOne(product.id);
+    const savedProduct = await await this.productRepository.findOne({
+      where: { id: product.id },
+      relations: [
+        'store',
+        'store.category',
+        'category',
+        'images',
+        'tags',
+        'variants',
+        'variants.product_variant',
+        'variants.product_variant.attribute',
+        'inventory',
+        'inventory.product_inventory',
+        'categorizedDetail',
+        'manufacturer',
+      ],
+    });
+    
     return new ResponseDto(
       true,
       'Product updated successfully',

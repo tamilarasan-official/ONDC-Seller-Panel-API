@@ -346,7 +346,10 @@ export class StoresService {
         (type) => type.id === store.config.delivery_type,
       )?.name as unknown as number;
     }
-    return new ResponseDto(true, 'Store retrieved successfully', 200, store);
+
+    const {products, orders, ...storeDetails} = store;
+
+    return new ResponseDto(true, 'Store retrieved successfully', 200, storeDetails);
   }
 
   async updateStore(
