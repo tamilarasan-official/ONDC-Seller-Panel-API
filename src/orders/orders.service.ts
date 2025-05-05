@@ -207,17 +207,14 @@ export class OrdersService {
     return new ResponseDto(true, `Order created successfully`, 201, order);
   }
 
-  async findAll(
-    page: number = 1,
-    limit: number = 10,
-  ) {
+  async findAll(page: number = 1, limit: number = 10) {
     const [orders, total] = await this.orderRepository.findAndCount({
       relations: {
         store: {
           category: true,
         },
         order_details: {
-          product: true
+          product: true,
         },
         customer: true,
         shipping_address: true,
@@ -242,10 +239,9 @@ export class OrdersService {
           shipping_address: ___,
           ...cleanedCustomer
         } = order.customer;
-  
+
         const formattedDetails = await Promise.all(
           order.order_details.map(async (detail) => {
-  
             return {
               product_id: detail.product.id,
               name: detail.product_name,
@@ -259,30 +255,47 @@ export class OrdersService {
                 is_gst_inclusive: detail.is_gst_inclusive,
               },
               rate_with_gst: detail.is_gst_inclusive
-                ? (detail.price - (detail.discount / 100) * detail.price) * detail.quantity
-                : (detail.price - (detail.discount / 100) * (detail.price + detail.gst_price) + detail.gst_price) * detail.quantity,
+                ? (detail.price - (detail.discount / 100) * detail.price) *
+                  detail.quantity
+                : (detail.price -
+                    (detail.discount / 100) *
+                      (detail.price + detail.gst_price) +
+                    detail.gst_price) *
+                  detail.quantity,
               rate_without_gst: detail.is_gst_inclusive
-                ? (detail.price - (detail.discount / 100) * detail.price) * detail.quantity
-                : (detail.price - (detail.discount / 100) * (detail.price + detail.gst_price) + detail.gst_price) * detail.quantity,
+                ? (detail.price - (detail.discount / 100) * detail.price) *
+                  detail.quantity
+                : (detail.price -
+                    (detail.discount / 100) *
+                      (detail.price + detail.gst_price) +
+                    detail.gst_price) *
+                  detail.quantity,
               gst_amount: detail.is_gst_inclusive
                 ? 0
                 : detail.gst_price * detail.quantity,
               discount_amount: detail.is_gst_inclusive
                 ? (detail.discount / 100) * detail.price * detail.quantity
-                : (detail.discount / 100) * (detail.price + detail.gst_price) * detail.quantity,
+                : (detail.discount / 100) *
+                  (detail.price + detail.gst_price) *
+                  detail.quantity,
               total_amount: detail.is_gst_inclusive
-                ? (detail.price - (detail.discount / 100) * detail.price) * detail.quantity
-                : (detail.price - (detail.discount / 100) * (detail.price + detail.gst_price) + detail.gst_price) * detail.quantity,
+                ? (detail.price - (detail.discount / 100) * detail.price) *
+                  detail.quantity
+                : (detail.price -
+                    (detail.discount / 100) *
+                      (detail.price + detail.gst_price) +
+                    detail.gst_price) *
+                  detail.quantity,
             };
-          })
+          }),
         );
-  
+
         return {
           ...order,
           customer: cleanedCustomer,
           order_details: formattedDetails,
         };
-      })
+      }),
     );
 
     return new ResponseDto(true, `Orders retrieved successfully`, 200, {
@@ -299,14 +312,13 @@ export class OrdersService {
       where: { id },
       relations: {
         store: {
-          category: true
+          category: true,
         },
         order_details: {
-          product: true
+          product: true,
         },
         customer: true,
         shipping_address: true,
-        
       },
       loadRelationIds: {
         relations: ['store'],
@@ -322,22 +334,22 @@ export class OrdersService {
       const discountRate = detail.discount / 100;
       const basePrice = detail.price;
       const gstPrice = detail.gst_price;
-  
+
       const isGstInclusive = detail.is_gst_inclusive;
-  
-      const discountedPrice = basePrice - (discountRate * basePrice);
+
+      const discountedPrice = basePrice - discountRate * basePrice;
       const discountedWithGst = isGstInclusive
         ? discountedPrice
         : discountedPrice + gstPrice;
-  
+
       const totalAmount = discountedWithGst * quantity;
-  
+
       const discountAmount = isGstInclusive
         ? discountRate * basePrice * quantity
         : discountRate * (basePrice + gstPrice) * quantity;
-  
+
       const gstAmount = isGstInclusive ? 0 : gstPrice * quantity;
-  
+
       return {
         product_id: detail.product.id,
         name: detail.product_name,
@@ -373,7 +385,12 @@ export class OrdersService {
       order_details: orderItems,
     };
 
-    return new ResponseDto(true, `Order retrieved successfully`, 200, orderResponse);
+    return new ResponseDto(
+      true,
+      `Order retrieved successfully`,
+      200,
+      orderResponse,
+    );
   }
 
   update(id: number, updateOrderDto: UpdateOrderDto) {
@@ -417,47 +434,46 @@ export class OrdersService {
           );
         }
 
+        const originalPrice = Number(product.original_price);
+        const basePrice = Number(product.price);
+        const discount = Number(product.discount);
+        const gstPercentage = Number(product.gst_percentage);
+        const isGstInclusive = product.is_gst_inclusive;
+
+        const discountAmountPerUnit = (discount / 100) * basePrice;
+        const discountedPrice = basePrice - discountAmountPerUnit;
+
+        let rateWithGst: number, rateWithoutGst: number, gstAmount: number;
+
+        if (isGstInclusive) {
+          const priceExcludingGst = discountedPrice / (1 + gstPercentage / 100);
+          gstAmount = discountedPrice - priceExcludingGst;
+          rateWithoutGst = priceExcludingGst * item.quantity;
+          rateWithGst = discountedPrice * item.quantity;
+        } else {
+          gstAmount = (gstPercentage / 100) * discountedPrice;
+          rateWithoutGst = discountedPrice * item.quantity;
+          rateWithGst = (discountedPrice + gstAmount) * item.quantity;
+        }
+
+        const totalDiscount = discountAmountPerUnit * item.quantity;
+
         return {
           product_id: product.id,
           name: product.name,
           quantity: item.quantity,
           prices: {
-            original_price: product.original_price,
-            price: product.price,
-            discount: product.discount,
-            gst_percentage: product.gst_percentage,
-            gst_price: product.gst_price,
-            is_gst_inclusive: product.is_gst_inclusive,
+            original_price: originalPrice,
+            price: basePrice,
+            discount,
+            gst_percentage: gstPercentage,
+            is_gst_inclusive: isGstInclusive,
           },
-          rate_with_gst: product.is_gst_inclusive
-            ? (product.price - (product.discount / 100) * product.price) *
-              item.quantity
-            : (product.price -
-                (product.discount / 100) * (product.price + product.gst_price) +
-                product.gst_price) *
-              item.quantity,
-          rate_without_gst: product.is_gst_inclusive
-            ? (product.price - (product.discount / 100) * product.price) *
-              item.quantity
-            : (product.price -
-                (product.discount / 100) * (product.price + product.gst_price) +
-                product.gst_price) *
-              item.quantity,
-          gst_amount: product.is_gst_inclusive
-            ? 0
-            : product.gst_price * item.quantity,
-          discount_amount: product.is_gst_inclusive
-            ? (product.discount / 100) * product.price * item.quantity
-            : (product.discount / 100) *
-              (product.price + product.gst_price) *
-              item.quantity,
-          total_amount: product.is_gst_inclusive
-            ? (product.price - (product.discount / 100) * product.price) *
-              item.quantity
-            : (product.price -
-                (product.discount / 100) * (product.price + product.gst_price) +
-                product.gst_price) *
-              item.quantity,
+          rate_with_gst: rateWithGst,
+          rate_without_gst: rateWithoutGst,
+          gst_amount: gstAmount * item.quantity,
+          discount_amount: totalDiscount,
+          total_amount: rateWithGst,
         };
       }),
     );
@@ -482,7 +498,7 @@ export class OrdersService {
     return new ResponseDto(true, `Cart summary retrieved successfully`, 200, {
       store_id: store.id,
       items: cartItems,
-      summary: summary,
+      summary,
     });
   }
 }
