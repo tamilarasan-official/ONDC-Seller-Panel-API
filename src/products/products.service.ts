@@ -542,7 +542,24 @@ export class ProductsService {
       }
     }
 
-    const savedProduct = await this.findOne(product.id);
+    const savedProduct = await await this.productRepository.findOne({
+      where: { id: product.id },
+      relations: [
+        'store',
+        'store.category',
+        'category',
+        'images',
+        'tags',
+        'variants',
+        'variants.product_variant',
+        'variants.product_variant.attribute',
+        'inventory',
+        'inventory.product_inventory',
+        'categorizedDetail',
+        'manufacturer',
+      ],
+    });
+    
     return new ResponseDto(
       true,
       'Product updated successfully',
