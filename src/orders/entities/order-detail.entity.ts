@@ -1,6 +1,7 @@
-import { Column, Entity, JoinColumn, ManyToOne, PrimaryGeneratedColumn } from 'typeorm';
+import { Column, Entity, JoinColumn, ManyToOne, OneToMany, PrimaryGeneratedColumn } from 'typeorm';
 import { Order } from './order.entity';
 import { Product } from 'src/products/entities/product.entity';
+import { InvoiceItem } from 'src/invoices/entities/invoice-item.entity';
 
 @Entity()
 export class OrderDetail {
@@ -45,4 +46,10 @@ export class OrderDetail {
 
   @Column({ type: 'boolean', default: false })
   is_gst_inclusive: boolean;
+
+  @OneToMany(() => InvoiceItem, (invoiceItem) => invoiceItem.order_item, {
+    cascade: true,
+    eager: true,
+  })
+  invoice_items: InvoiceItem[];
 }
