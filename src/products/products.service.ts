@@ -289,12 +289,21 @@ export class ProductsService {
       (product as any).is_variant = true;
     }
 
+    const attributeIds = [
+      ...new Set(
+        product.variants
+          .map((variant) => variant.product_variant?.attribute?.id)
+          .filter((id) => id !== undefined),
+      ),
+    ];
+
     const transformedProduct = {
       ...product,
       inventory: product.inventory.map((inv) => ({
         ...inv,
         variant: inv.product_inventory,
       })),
+      selected_attributes: attributeIds,
     };
 
     return new ResponseDto(
