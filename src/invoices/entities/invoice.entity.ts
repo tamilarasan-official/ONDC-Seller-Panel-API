@@ -14,8 +14,8 @@ export class Invoice {
     @Generated('uuid')
     code: string;
 
-    @Column({ type: 'enum', enum: ['billed', 'cancelled', 'returned'], default: 'billed' })
-    type: 'billed' | 'cancelled' | 'returned';
+    @Column({ type: 'enum', enum: ['bill', 'cancel', 'return'], default: 'bill' })
+    type: 'bill' | 'cancel' | 'return';
 
     @Column({ type: 'varchar', length: 255, nullable: false })
     status: string;

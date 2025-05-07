@@ -3,7 +3,7 @@ import { OrdersService } from './orders.service';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { UpdateOrderDto } from './dto/update-order.dto';
 import { CartDto } from './dto/cart.dto';
-import { OrderCancelDto } from './dto/order-cancel.dto';
+import { GenerateInvoiceDto } from './dto/generate-invoice.dto';
 
 @Controller('orders')
 export class OrdersController {
@@ -39,8 +39,8 @@ export class OrdersController {
     return this.ordersService.cartSummary(cartDto);
   }
 
-  @Patch(':id/cancel')
-  cancelOrder(@Param('id') id: string, @Body() orderCancelDto: OrderCancelDto) {
-    return this.ordersService.cancelOrder(+id, orderCancelDto);
+  @Post('generate-invoice')
+  generateInvoice(@Body() generateInvoiceDto: GenerateInvoiceDto) {
+    return this.ordersService.generateInvoice(generateInvoiceDto);
   }
 }

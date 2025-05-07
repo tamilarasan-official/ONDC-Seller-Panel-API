@@ -12,11 +12,11 @@ import { Customer } from 'src/customers/entities/customer.entity';
 import { CustomerBillingAddress } from 'src/customers/entities/customer-billing-address.entity';
 import { CustomerShippingAddress } from 'src/customers/entities/customer-shipping-address.entity';
 import { OrderDetail } from './entities/order-detail.entity';
-import { OrderCancelDto } from './dto/order-cancel.dto';
 import { OrderCancelReason } from 'src/order-cancel-reasons/entities/order-cancel-reason.entity';
 import { Invoice } from 'src/invoices/entities/invoice.entity';
 import { InvoiceItem } from 'src/invoices/entities/invoice-item.entity';
 import { InvoicesService } from 'src/invoices/invoices.service';
+import { GenerateInvoiceDto } from './dto/generate-invoice.dto';
 
 @Injectable()
 export class OrdersService {
@@ -292,6 +292,7 @@ export class OrdersService {
             const totalDiscount = discountAmountPerUnit * detail.quantity;
 
             return {
+              id: detail.id,
               product_id: detail.product.id,
               name: detail.product_name,
               quantity: detail.quantity,
@@ -339,7 +340,7 @@ export class OrdersService {
           product: true,
         },
         customer: true,
-        shipping_address: true
+        shipping_address: true,
       },
       loadRelationIds: {
         relations: ['store'],
@@ -376,6 +377,7 @@ export class OrdersService {
       const totalDiscount = discountAmountPerUnit * detail.quantity;
 
       return {
+        id: detail.id,
         product_id: detail.product.id,
         name: detail.product_name,
         quantity: detail.quantity,
@@ -526,14 +528,32 @@ export class OrdersService {
     });
   }
 
-  async cancelOrder(id: number, orderCancelDto: OrderCancelDto) {
-    
-    const invoice = await this.invoiceService.generate({
-      order_id: id,
-      type: 'cancelled',
-      reason_id: orderCancelDto.cancel_reason_id,
+  async generateInvoice(generateInvoiceDto: GenerateInvoiceDto) {
+    const order = await this.orderRepository.findOneBy({
+      id: generateInvoiceDto.order_id,
     });
+    if (!order) {
+      throw new ResponseDto(
+        false,
+        `Order with id ${generateInvoiceDto.order_id} not found`,
+        404,
+      );
+    }
 
-    return new ResponseDto(true, 'Order Cancelled Successfully', 200);
+    const invoice = await this.invoiceService.generate(generateInvoiceDto);
+
+    if (!invoice.success) {
+      return new ResponseDto(false, invoice.message, invoice.statusCode);
+    }
+
+    order.status = 'billed';
+
+    if (generateInvoiceDto.cancel_entire_order) {
+      order.status = 'cancelled';
+    }
+
+    this.orderRepository.save(order);
+
+    return new ResponseDto(true, 'Invoice Generated Successfully', 200);
   }
 }
