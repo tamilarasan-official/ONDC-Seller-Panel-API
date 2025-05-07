@@ -3,6 +3,7 @@ import { OrdersService } from './orders.service';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { UpdateOrderDto } from './dto/update-order.dto';
 import { CartDto } from './dto/cart.dto';
+import { GenerateInvoiceDto } from './dto/generate-invoice.dto';
 
 @Controller('orders')
 export class OrdersController {
@@ -36,5 +37,10 @@ export class OrdersController {
   @Post('cart')
   cartSummary(@Body() cartDto: CartDto) {
     return this.ordersService.cartSummary(cartDto);
+  }
+
+  @Post('create-invoice')
+  generateInvoice(@Body() generateInvoiceDto: GenerateInvoiceDto) {
+    return this.ordersService.generateInvoice(generateInvoiceDto);
   }
 }

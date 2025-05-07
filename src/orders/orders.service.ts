@@ -12,6 +12,11 @@ import { Customer } from 'src/customers/entities/customer.entity';
 import { CustomerBillingAddress } from 'src/customers/entities/customer-billing-address.entity';
 import { CustomerShippingAddress } from 'src/customers/entities/customer-shipping-address.entity';
 import { OrderDetail } from './entities/order-detail.entity';
+import { OrderCancelReason } from 'src/order-cancel-reasons/entities/order-cancel-reason.entity';
+import { Invoice } from 'src/invoices/entities/invoice.entity';
+import { InvoiceItem } from 'src/invoices/entities/invoice-item.entity';
+import { InvoicesService } from 'src/invoices/invoices.service';
+import { GenerateInvoiceDto } from './dto/generate-invoice.dto';
 
 @Injectable()
 export class OrdersService {
@@ -36,6 +41,17 @@ export class OrdersService {
 
     @InjectRepository(OrderDetail)
     private readonly orderDetailRepository: Repository<OrderDetail>,
+
+    @InjectRepository(OrderCancelReason)
+    private readonly orderCancelReasonRepository: Repository<OrderCancelReason>,
+
+    @InjectRepository(Invoice)
+    private readonly invoiceRepository: Repository<Invoice>,
+
+    @InjectRepository(InvoiceItem)
+    private readonly invoiceItemRepository: Repository<InvoiceItem>,
+
+    private readonly invoiceService: InvoicesService,
   ) {}
 
   async create(createOrderDto: CreateOrderDto) {
@@ -167,40 +183,47 @@ export class OrdersService {
       }),
     );
 
-    order.tax_amount = orderItems.reduce(
-      (total, item) => total + item.gst_price * item.quantity,
-      0,
-    );
-    order.discount_amount = orderItems.reduce(
-      (total, item) =>
-        total + (item.discount / 100) * item.price * item.quantity,
-      0,
-    );
-    order.sub_total = orderItems.reduce(
-      (total, item) => total + item.price * item.quantity,
-      0,
-    );
-    order.shipping_charge = createOrderDto.delivery_charge;
-    order.cgst = orderItems.reduce(
-      (total, item) =>
-        total +
-        (item.gst_percentage / 2 / 100) *
-          (item.price - (item.discount / 100) * item.price) *
-          item.quantity,
-      0,
+    const shippingCharge = createOrderDto.delivery_charge || 0;
+    order.shipping_charge = shippingCharge;
+
+    const summary = orderItems.reduce(
+      (acc, item) => {
+        const quantity = item.quantity;
+        const price = item.price;
+        const discountAmount = (item.discount / 100) * price;
+        const discountedPrice = price - discountAmount;
+        const gstRate = item.gst_percentage / 100;
+        const cgstRate = gstRate / 2;
+        const sgstRate = gstRate / 2;
+
+        acc.sub_total += price * quantity;
+        acc.discount_amount += discountAmount * quantity;
+        acc.tax_amount += item.gst_price * quantity;
+        acc.cgst += discountedPrice * cgstRate * quantity;
+        acc.sgst += discountedPrice * sgstRate * quantity;
+        acc.total_amount +=
+          discountedPrice * quantity + discountedPrice * gstRate * quantity;
+
+        return acc;
+      },
+      {
+        sub_total: 0,
+        discount_amount: 0,
+        tax_amount: 0,
+        cgst: 0,
+        sgst: 0,
+        total_amount: 0,
+      },
     );
 
-    order.sgst = order.cgst;
+    summary.total_amount += shippingCharge;
 
-    order.total_amount = orderItems.reduce(
-      (total, item) =>
-        total +
-        (item.price - (item.discount / 100) * item.price) * item.quantity +
-        (item.gst_percentage / 100) *
-          (item.price - (item.discount / 100) * item.price) *
-          item.quantity,
-      order.shipping_charge || 0,
-    );
+    order.sub_total = summary.sub_total;
+    order.discount_amount = summary.discount_amount;
+    order.tax_amount = summary.tax_amount;
+    order.cgst = summary.cgst;
+    order.sgst = summary.sgst;
+    order.total_amount = summary.total_amount;
 
     await this.orderRepository.save(order);
 
@@ -243,50 +266,48 @@ export class OrdersService {
 
         const formattedDetails = await Promise.all(
           order.order_details.map(async (detail) => {
+            const originalPrice = Number(detail.original_price);
+            const basePrice = Number(detail.price);
+            const discount = Number(detail.discount);
+            const gstPercentage = Number(detail.gst_percentage);
+            const isGstInclusive = detail.is_gst_inclusive;
+
+            const discountAmountPerUnit = (discount / 100) * basePrice;
+            const discountedPrice = basePrice - discountAmountPerUnit;
+
+            let rateWithGst: number, rateWithoutGst: number, gstAmount: number;
+
+            if (isGstInclusive) {
+              const priceExcludingGst =
+                discountedPrice / (1 + gstPercentage / 100);
+              gstAmount = discountedPrice - priceExcludingGst;
+              rateWithoutGst = priceExcludingGst * detail.quantity;
+              rateWithGst = discountedPrice * detail.quantity;
+            } else {
+              gstAmount = (gstPercentage / 100) * discountedPrice;
+              rateWithoutGst = discountedPrice * detail.quantity;
+              rateWithGst = (discountedPrice + gstAmount) * detail.quantity;
+            }
+
+            const totalDiscount = discountAmountPerUnit * detail.quantity;
+
             return {
+              id: detail.id,
               product_id: detail.product.id,
               name: detail.product_name,
               quantity: detail.quantity,
               prices: {
-                original_price: detail.original_price,
-                price: detail.price,
-                discount: detail.discount,
-                gst_percentage: detail.gst_percentage,
-                gst_price: detail.gst_price,
-                is_gst_inclusive: detail.is_gst_inclusive,
+                original_price: originalPrice,
+                price: basePrice,
+                discount,
+                gst_percentage: gstPercentage,
+                is_gst_inclusive: isGstInclusive,
               },
-              rate_with_gst: detail.is_gst_inclusive
-                ? (detail.price - (detail.discount / 100) * detail.price) *
-                  detail.quantity
-                : (detail.price -
-                    (detail.discount / 100) *
-                      (detail.price + detail.gst_price) +
-                    detail.gst_price) *
-                  detail.quantity,
-              rate_without_gst: detail.is_gst_inclusive
-                ? (detail.price - (detail.discount / 100) * detail.price) *
-                  detail.quantity
-                : (detail.price -
-                    (detail.discount / 100) *
-                      (detail.price + detail.gst_price) +
-                    detail.gst_price) *
-                  detail.quantity,
-              gst_amount: detail.is_gst_inclusive
-                ? 0
-                : detail.gst_price * detail.quantity,
-              discount_amount: detail.is_gst_inclusive
-                ? (detail.discount / 100) * detail.price * detail.quantity
-                : (detail.discount / 100) *
-                  (detail.price + detail.gst_price) *
-                  detail.quantity,
-              total_amount: detail.is_gst_inclusive
-                ? (detail.price - (detail.discount / 100) * detail.price) *
-                  detail.quantity
-                : (detail.price -
-                    (detail.discount / 100) *
-                      (detail.price + detail.gst_price) +
-                    detail.gst_price) *
-                  detail.quantity,
+              rate_with_gst: rateWithGst,
+              rate_without_gst: rateWithoutGst,
+              gst_amount: gstAmount * detail.quantity,
+              discount_amount: totalDiscount,
+              total_amount: rateWithGst,
             };
           }),
         );
@@ -331,43 +352,47 @@ export class OrdersService {
     }
 
     const orderItems = order.order_details.map((detail) => {
-      const quantity = detail.quantity;
-      const discountRate = detail.discount / 100;
-      const basePrice = detail.price;
-      const gstPrice = detail.gst_price;
-
+      const originalPrice = Number(detail.original_price);
+      const basePrice = Number(detail.price);
+      const discount = Number(detail.discount);
+      const gstPercentage = Number(detail.gst_percentage);
       const isGstInclusive = detail.is_gst_inclusive;
 
-      const discountedPrice = basePrice - discountRate * basePrice;
-      const discountedWithGst = isGstInclusive
-        ? discountedPrice
-        : discountedPrice + gstPrice;
+      const discountAmountPerUnit = (discount / 100) * basePrice;
+      const discountedPrice = basePrice - discountAmountPerUnit;
 
-      const totalAmount = discountedWithGst * quantity;
+      let rateWithGst: number, rateWithoutGst: number, gstAmount: number;
 
-      const discountAmount = isGstInclusive
-        ? discountRate * basePrice * quantity
-        : discountRate * (basePrice + gstPrice) * quantity;
+      if (isGstInclusive) {
+        const priceExcludingGst = discountedPrice / (1 + gstPercentage / 100);
+        gstAmount = discountedPrice - priceExcludingGst;
+        rateWithoutGst = priceExcludingGst * detail.quantity;
+        rateWithGst = discountedPrice * detail.quantity;
+      } else {
+        gstAmount = (gstPercentage / 100) * discountedPrice;
+        rateWithoutGst = discountedPrice * detail.quantity;
+        rateWithGst = (discountedPrice + gstAmount) * detail.quantity;
+      }
 
-      const gstAmount = isGstInclusive ? 0 : gstPrice * quantity;
+      const totalDiscount = discountAmountPerUnit * detail.quantity;
 
       return {
+        id: detail.id,
         product_id: detail.product.id,
         name: detail.product_name,
-        quantity,
+        quantity: detail.quantity,
         prices: {
-          original_price: detail.original_price,
-          price: detail.price,
-          discount: detail.discount,
-          gst_percentage: detail.gst_percentage,
-          gst_price: detail.gst_price,
-          is_gst_inclusive: detail.is_gst_inclusive,
+          original_price: originalPrice,
+          price: basePrice,
+          discount,
+          gst_percentage: gstPercentage,
+          is_gst_inclusive: isGstInclusive,
         },
-        rate_with_gst: discountedWithGst * quantity,
-        rate_without_gst: discountedPrice * quantity,
-        gst_amount: gstAmount,
-        discount_amount: discountAmount,
-        total_amount: totalAmount,
+        rate_with_gst: rateWithGst,
+        rate_without_gst: rateWithoutGst,
+        gst_amount: gstAmount * detail.quantity,
+        discount_amount: totalDiscount,
+        total_amount: rateWithGst,
       };
     });
 
@@ -501,5 +526,42 @@ export class OrdersService {
       items: cartItems,
       summary,
     });
+  }
+
+  async generateInvoice(generateInvoiceDto: GenerateInvoiceDto) {
+    const order = await this.orderRepository.findOneBy({
+      id: generateInvoiceDto.order_id,
+    });
+    if (!order) {
+      throw new ResponseDto(
+        false,
+        `Order with id ${generateInvoiceDto.order_id} not found`,
+        404,
+      );
+    }
+
+    if(generateInvoiceDto.type === 'cancel' && !generateInvoiceDto.cancel_reason_id) {
+      return new ResponseDto(
+        false,
+        `Cancel reason is required for canceling the order`,
+        400,
+      );
+    }
+
+    const invoice = await this.invoiceService.generate(generateInvoiceDto);
+
+    if (!invoice.success) {
+      return new ResponseDto(false, invoice.message, invoice.statusCode);
+    }
+
+    order.status = 'billed';
+
+    if (generateInvoiceDto.type === 'cancel') {
+      order.status = 'cancelled';
+    }
+
+    this.orderRepository.save(order);
+
+    return new ResponseDto(true, 'Invoice Created Successfully', 200);
   }
 }

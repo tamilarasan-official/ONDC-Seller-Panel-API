@@ -20,6 +20,7 @@ import { CustomersModule } from './customers/customers.module';
 import { OrdersModule } from './orders/orders.module';
 import { OrganizationModule } from './organization/organization.module';
 import { HandlebarsAdapter } from '@nestjs-modules/mailer/dist/adapters/handlebars.adapter';
+import { InvoicesModule } from './invoices/invoices.module';
 
 
 @Module({
@@ -80,6 +81,7 @@ import { HandlebarsAdapter } from '@nestjs-modules/mailer/dist/adapters/handleba
     CustomersModule,
     OrdersModule,
     OrganizationModule,
+    InvoicesModule,
   ],
   controllers: [AppController],
   providers: [AppService],

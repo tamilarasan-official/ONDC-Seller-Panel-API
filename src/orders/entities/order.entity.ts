@@ -14,6 +14,7 @@ import {
 import { OrderDetail } from './order-detail.entity';
 import { CustomerShippingAddress } from 'src/customers/entities/customer-shipping-address.entity';
 import { Customer } from 'src/customers/entities/customer.entity';
+import { Invoice } from 'src/invoices/entities/invoice.entity';
 
 @Entity()
 export class Order {
@@ -97,6 +98,12 @@ export class Order {
   )
   @JoinColumn({ name: 'shipping_address_id' })
   shipping_address: CustomerShippingAddress;
+
+  @OneToMany(() => Invoice, (invoice) => invoice.order, {
+    cascade: true,
+    eager: true,
+  })
+  invoices: Invoice[];
 
   @CreateDateColumn({ type: 'timestamp' })
   created_at: Date;

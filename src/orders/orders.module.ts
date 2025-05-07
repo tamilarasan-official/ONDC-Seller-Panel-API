@@ -9,11 +9,32 @@ import { CustomerBillingAddress } from 'src/customers/entities/customer-billing-
 import { Order } from './entities/order.entity';
 import { OrderDetail } from './entities/order-detail.entity';
 import { Customer } from 'src/customers/entities/customer.entity';
+import { OrderCancelReason } from 'src/order-cancel-reasons/entities/order-cancel-reason.entity';
+import { InvoicesService } from 'src/invoices/invoices.service';
+import { Invoice } from 'src/invoices/entities/invoice.entity';
+import { InvoiceItem } from 'src/invoices/entities/invoice-item.entity';
+import { InvoicesModule } from 'src/invoices/invoices.module';
+import { OrderReturnReason } from 'src/order-return-reasons/entities/order-return-reason.entity';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([CustomerShippingAddress, Product, Store, CustomerBillingAddress, Order, OrderDetail, Customer])], 
+  imports: [
+    TypeOrmModule.forFeature([
+      CustomerShippingAddress,
+      Product,
+      Store,
+      CustomerBillingAddress,
+      Order,
+      OrderDetail,
+      Customer,
+      OrderCancelReason,
+      Invoice,
+      InvoiceItem,
+      OrderReturnReason
+    ]),
+    InvoicesModule,
+  ],
   controllers: [OrdersController],
-  providers: [OrdersService],
+  providers: [OrdersService, InvoicesService],
   exports: [OrdersService],
 })
 export class OrdersModule {}
