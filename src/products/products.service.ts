@@ -569,12 +569,32 @@ export class ProductsService {
         'manufacturer',
       ],
     });
+
+    if (savedProduct?.variants?.length) {
+      (savedProduct as any).is_variant = true;
+    }
+
+    const attributeIds = savedProduct
+      ? [
+          ...new Set(
+            savedProduct.variants
+              .map((variant) => variant.product_variant?.attribute?.id)
+              .filter((id) => id !== undefined),
+          ),
+        ]
+      : [];
+
+    const transformedProduct = {
+      ...savedProduct,
+      selected_attributes: attributeIds,
+    };
+
     
     return new ResponseDto(
       true,
       'Product updated successfully',
       200,
-      savedProduct,
+      transformedProduct,
     );
   }
 
