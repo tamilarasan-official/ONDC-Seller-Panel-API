@@ -540,6 +540,14 @@ export class OrdersService {
       );
     }
 
+    if(generateInvoiceDto.type === 'cancel' && !generateInvoiceDto.cancel_reason_id) {
+      return new ResponseDto(
+        false,
+        `Cancel reason is required for canceling the order`,
+        400,
+      );
+    }
+
     const invoice = await this.invoiceService.generate(generateInvoiceDto);
 
     if (!invoice.success) {
@@ -548,7 +556,7 @@ export class OrdersService {
 
     order.status = 'billed';
 
-    if (generateInvoiceDto.cancel_entire_order) {
+    if (generateInvoiceDto.type === 'cancel') {
       order.status = 'cancelled';
     }
 

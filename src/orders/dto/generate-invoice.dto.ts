@@ -46,4 +46,7 @@ export class GenerateInvoiceDto {
   @IsOptional()
   @IsBoolean()
   cancel_entire_order?: boolean;
+
+  @IsNotEmpty()
+  type: 'bill' | 'cancel' | 'return';
 }

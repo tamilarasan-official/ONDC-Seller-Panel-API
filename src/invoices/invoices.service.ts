@@ -35,7 +35,7 @@ export class InvoicesService {
   ) {}
 
   async generate(generateInvoiceDto: GenerateInvoiceDto) {
-    const { order_id, items, cancel_reason_id, cancel_entire_order } =
+    const { order_id, items, cancel_reason_id, cancel_entire_order, type } =
       generateInvoiceDto;
 
     const order = await this.orderRepository.findOne({
@@ -81,9 +81,9 @@ export class InvoicesService {
 
     const invoice = this.invoiceRepository.create();
 
-    if (cancel_reason_id) {
+    if (type === 'cancel') {
       invoice.status = 'cancelled';
-      invoice.type = 'cancel';
+      invoice.type = type;
 
       const cancelReason = await this.orderCancelReasonRepository.findOne({
         where: { id: cancel_reason_id },
@@ -95,8 +95,10 @@ export class InvoicesService {
 
       invoice.cancel_reason = cancelReason;
     } else {
+
       invoice.status = 'billed';
-      invoice.type = 'bill';
+      invoice.type = type;
+      
     }
 
     invoice.order = order;
