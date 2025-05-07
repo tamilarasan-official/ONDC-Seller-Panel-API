@@ -166,17 +166,33 @@ export class OrdersService {
           );
         }
 
+        const basePrice = Number(product.price);
+        const discount = Number(product.discount) || 0;
+        const gstPercentage = Number(product.gst_percentage) || 0;
+
+        const discountedPrice = basePrice - (basePrice * discount) / 100;
+
+        let totalPrice: number;
+
+        if (product.is_gst_inclusive) {
+          totalPrice = discountedPrice * item.quantity;
+        } else {
+          const gstAmount = (discountedPrice * gstPercentage) / 100;
+          totalPrice = (discountedPrice + gstAmount) * item.quantity;
+        }
+
         const orderDetail = this.orderDetailRepository.create({
           product: product,
           order: order,
           product_name: product.name,
           quantity: item.quantity,
           original_price: product.original_price,
-          price: product.price,
-          discount: product.discount,
+          price: basePrice,
+          discount: discount,
           gst_price: product.gst_price,
-          gst_percentage: product.gst_percentage,
+          gst_percentage: gstPercentage,
           is_gst_inclusive: product.is_gst_inclusive,
+          total_price: totalPrice,
         });
 
         return this.orderDetailRepository.save(orderDetail);
@@ -239,12 +255,17 @@ export class OrdersService {
         },
         order_details: {
           product: true,
+          invoice_items: false,
         },
-        customer: true,
+        customer: {
+          billing_address: true,
+          shipping_address: false,
+          orders: false,
+        },
         shipping_address: true,
       },
       loadRelationIds: {
-        relations: ['store'],
+        relations: ['store', 'order_details.product'],
       },
       skip: (page - 1) * limit,
       take: limit,
@@ -255,68 +276,21 @@ export class OrdersService {
       throw new ResponseDto(false, `No orders found`, 404);
     }
 
-    const formattedOrders = orders.map((order) => {
+    const cleanedOrders = orders.map((order) => {
       const {
-        orders: _,
-        billing_address: __,
-        shipping_address: ___,
+        orders,
+        shipping_address: __,
         ...cleanedCustomer
-      } = order.customer;
-
-      const formattedDetails = order.order_details.map((detail) => {
-        const originalPrice = Number(detail.original_price);
-        const basePrice = Number(detail.price);
-        const discount = Number(detail.discount);
-        const gstPercentage = Number(detail.gst_percentage);
-        const isGstInclusive = detail.is_gst_inclusive;
-
-        const discountAmountPerUnit = (discount / 100) * basePrice;
-        const discountedPrice = basePrice - discountAmountPerUnit;
-
-        let rateWithGst: number, rateWithoutGst: number, gstAmount: number;
-
-        if (isGstInclusive) {
-          const priceExcludingGst = discountedPrice / (1 + gstPercentage / 100);
-          gstAmount = discountedPrice - priceExcludingGst;
-          rateWithoutGst = priceExcludingGst * detail.quantity;
-          rateWithGst = discountedPrice * detail.quantity;
-        } else {
-          gstAmount = (gstPercentage / 100) * discountedPrice;
-          rateWithoutGst = discountedPrice * detail.quantity;
-          rateWithGst = (discountedPrice + gstAmount) * detail.quantity;
-        }
-
-        const totalDiscount = discountAmountPerUnit * detail.quantity;
-
-        return {
-          id: detail.id,
-          product_id: detail.product.id,
-          name: detail.product_name,
-          quantity: detail.quantity,
-          prices: {
-            original_price: originalPrice,
-            price: basePrice,
-            discount,
-            gst_percentage: gstPercentage,
-            is_gst_inclusive: isGstInclusive,
-          },
-          rate_with_gst: rateWithGst,
-          rate_without_gst: rateWithoutGst,
-          gst_amount: gstAmount * detail.quantity,
-          discount_amount: totalDiscount,
-          total_amount: rateWithGst,
-        };
-      });
+      } = order.customer || {};
 
       return {
         ...order,
         customer: cleanedCustomer,
-        order_details: formattedDetails,
       };
     });
 
     return new ResponseDto(true, `Orders retrieved successfully`, 200, {
-      orders: formattedOrders,
+      orders: cleanedOrders,
       total,
       page,
       limit,
@@ -333,12 +307,17 @@ export class OrdersService {
         },
         order_details: {
           product: true,
+          invoice_items: false,
         },
-        customer: true,
+        customer: {
+          billing_address: true,
+          shipping_address: false,
+          orders: false,
+        },
         shipping_address: true,
       },
       loadRelationIds: {
-        relations: ['store'],
+        relations: ['store', 'order_details.product'],
       },
     });
 
@@ -346,64 +325,13 @@ export class OrdersService {
       throw new ResponseDto(false, `Order with id ${id} not found`, 404);
     }
 
-    const orderItems = order.order_details.map((detail) => {
-      const originalPrice = Number(detail.original_price);
-      const basePrice = Number(detail.price);
-      const discount = Number(detail.discount);
-      const gstPercentage = Number(detail.gst_percentage);
-      const isGstInclusive = detail.is_gst_inclusive;
+    const { customer, ...restOrder } = order;
 
-      const discountAmountPerUnit = (discount / 100) * basePrice;
-      const discountedPrice = basePrice - discountAmountPerUnit;
-
-      let rateWithGst: number, rateWithoutGst: number, gstAmount: number;
-
-      if (isGstInclusive) {
-        const priceExcludingGst = discountedPrice / (1 + gstPercentage / 100);
-        gstAmount = discountedPrice - priceExcludingGst;
-        rateWithoutGst = priceExcludingGst * detail.quantity;
-        rateWithGst = discountedPrice * detail.quantity;
-      } else {
-        gstAmount = (gstPercentage / 100) * discountedPrice;
-        rateWithoutGst = discountedPrice * detail.quantity;
-        rateWithGst = (discountedPrice + gstAmount) * detail.quantity;
-      }
-
-      const totalDiscount = discountAmountPerUnit * detail.quantity;
-
-      return {
-        id: detail.id,
-        product_id: detail.product.id,
-        name: detail.product_name,
-        quantity: detail.quantity,
-        prices: {
-          original_price: originalPrice,
-          price: basePrice,
-          discount,
-          gst_percentage: gstPercentage,
-          is_gst_inclusive: isGstInclusive,
-        },
-        rate_with_gst: rateWithGst,
-        rate_without_gst: rateWithoutGst,
-        gst_amount: gstAmount * detail.quantity,
-        discount_amount: totalDiscount,
-        total_amount: rateWithGst,
-      };
-    });
-
-    const { order_details, customer, ...restOrder } = order;
-
-    const {
-      orders: _,
-      billing_address: __,
-      shipping_address: ___,
-      ...cleanedCustomer
-    } = customer;
+    const { orders, shipping_address: __, ...cleanedCustomer } = customer;
 
     const orderResponse = {
       ...restOrder,
       customer: cleanedCustomer,
-      order_details: orderItems,
     };
 
     return new ResponseDto(
