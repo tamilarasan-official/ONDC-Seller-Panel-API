@@ -554,6 +554,6 @@ export class OrdersService {
 
     this.orderRepository.save(order);
 
-    return new ResponseDto(true, 'Invoice Generated Successfully', 200);
+    return new ResponseDto(true, 'Invoice Created Successfully', 200);
   }
 }
