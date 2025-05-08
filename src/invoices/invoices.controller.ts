@@ -6,7 +6,7 @@ import { GenerateInvoiceDto } from 'src/orders/dto/generate-invoice.dto';
 export class InvoicesController {
   constructor(private readonly invoicesService: InvoicesService) {}
 
-  // @Post('generate')
+  @Post('generate')
   generate(@Body() generateInvoiceDto: GenerateInvoiceDto) {
     return this.invoicesService.generate(generateInvoiceDto);
   }

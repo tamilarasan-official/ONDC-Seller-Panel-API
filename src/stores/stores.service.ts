@@ -276,6 +276,7 @@ export class StoresService {
     page: number = 1,
     limit: number = 10,
   ): Promise<ResponseDto<any>> {
+    console.log('Fetching all stores...', new Date());
     const [stores, total] = await this.storeRepository.findAndCount({
       relations: [
         'category',
@@ -295,6 +296,8 @@ export class StoresService {
       order: { id: 'DESC' },
     });
 
+    console.log('Stores fetched:', new Date());
+
     const updatedStores = stores.map((store) => ({
       ...store,
       availableDays: store.availableDays.map((availableDay) => ({
@@ -302,6 +305,8 @@ export class StoresService {
         day: DAYS.find((day) => day.id === availableDay.day)?.name,
       })),
     }));
+
+    console.log('stores formatted:', new Date());
 
     return new ResponseDto(true, 'Stores retrieved successfully', 200, {
       stores: updatedStores,
