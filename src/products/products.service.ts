@@ -254,12 +254,15 @@ export class ProductsService {
       })),
     }));
 
-    return new ResponseDto(
-      true,
-      'Products retrieved successfully',
-      201,
-      transformedResults,
-    );
+    return new ResponseDto(true, 'products retrieved successfully', 200, {
+      products: transformedResults,
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+    });
+
+    
   }
 
   async findOne(id: number) {
