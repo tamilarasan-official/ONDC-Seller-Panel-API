@@ -17,10 +17,10 @@ import { OrderCancelReasonsModule } from './order-cancel-reasons/order-cancel-re
 import { OrderReturnReasonsModule } from './order-return-reasons/order-return-reasons.module';
 import { AuditLogsModule } from './audit-logs/audit-logs.module';
 import { CustomersModule } from './customers/customers.module';
-import { OrdersModule } from './orders/orders.module';
+// import { OrdersModule } from './orders/orders.module';
 import { OrganizationModule } from './organization/organization.module';
 import { HandlebarsAdapter } from '@nestjs-modules/mailer/dist/adapters/handlebars.adapter';
-import { InvoicesModule } from './invoices/invoices.module';
+// import { InvoicesModule } from './invoices/invoices.module';
 
 
 @Module({
@@ -79,9 +79,9 @@ import { InvoicesModule } from './invoices/invoices.module';
     OrderReturnReasonsModule,
     AuditLogsModule,
     CustomersModule,
-    OrdersModule,
+    // OrdersModule,
     OrganizationModule,
-    InvoicesModule,
+    // InvoicesModule,
   ],
   controllers: [AppController],
   providers: [AppService],
