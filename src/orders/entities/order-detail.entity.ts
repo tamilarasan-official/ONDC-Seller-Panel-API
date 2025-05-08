@@ -47,6 +47,18 @@ export class OrderDetail {
   @Column({ type: 'boolean', default: false })
   is_gst_inclusive: boolean;
 
+  @Column({ type: 'decimal', precision: 10, scale: 2, default: 0 })
+  total_price: number;
+
+  @Column({ type: 'integer', default: 0 })
+  billed_quantity: number;
+
+  @Column({ type: 'integer', default: 0 })
+  cancelled_quantity: number;
+
+  @Column({ type: 'integer', default: 0 })
+  returned_quantity: number;
+
   @OneToMany(() => InvoiceItem, (invoiceItem) => invoiceItem.order_item, {
     cascade: true,
     eager: true,
