@@ -39,7 +39,7 @@ export class OrdersController {
     return this.ordersService.cartSummary(cartDto);
   }
 
-  @Post('create-invoice')
+  // @Post('create-invoice')
   generateInvoice(@Body() generateInvoiceDto: GenerateInvoiceDto) {
     return this.ordersService.generateInvoice(generateInvoiceDto);
   }
