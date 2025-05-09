@@ -58,8 +58,9 @@ export class OrdersService {
   async create(createOrderDto: CreateOrderDto) {
     const order = this.orderRepository.create(createOrderDto);
 
-    const store = await this.storeRepository.findOneBy({
-      id: createOrderDto.store_id,
+    const store = await this.storeRepository.findOne({
+      where: { id: createOrderDto.store_id },
+      relations: ['config'],
     });
 
     if (!store) {
