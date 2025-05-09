@@ -28,7 +28,7 @@ export class Attribute {
 
   @OneToMany(() => CategoryAttribute, (categoryAttribute) => categoryAttribute.attribute, {
     cascade: true,
-    lazy: true,
+    eager: true,
   })
   categoryAttributes: CategoryAttribute[];
   

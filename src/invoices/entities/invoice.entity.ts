@@ -29,7 +29,7 @@ export class Invoice {
 
     @OneToMany(() => InvoiceItem, (invoiceItem) => invoiceItem.invoice, {
         cascade: true,
-        lazy: true,
+        eager: true,
     })
     invoice_items: InvoiceItem[];
 

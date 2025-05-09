@@ -3,6 +3,7 @@ import { ProductCategory } from "src/product-categories/entities/product-categor
 import {FieldAttribute} from "../../field-attribute/entities/field-attribute.entity"
 import { Column, Entity, Index, OneToMany, PrimaryGeneratedColumn } from "typeorm";
 import { CategoryAttribute } from "./category-attribute.entity";
+import { Store } from "src/stores/entities/store.entity";
 
 @Entity()
 export class Category {
@@ -29,9 +30,12 @@ export class Category {
     @Expose()
     icon: string;
 
-    @OneToMany(() => ProductCategory, productCategory => productCategory.category, { cascade: true, lazy: true})
+    @OneToMany(() => ProductCategory, productCategory => productCategory.category, { cascade: true, eager: true})
     productCategories: ProductCategory[];
 
-    @OneToMany(() => CategoryAttribute, categoryAttribute => categoryAttribute.category, { cascade: true, lazy: true})
+    @OneToMany(() => CategoryAttribute, categoryAttribute => categoryAttribute.category, { cascade: true, eager: true})
     attributes: CategoryAttribute[];
+
+    @OneToMany(() => Store, store => store.category, { cascade: true })
+    stores: Store[];
 }

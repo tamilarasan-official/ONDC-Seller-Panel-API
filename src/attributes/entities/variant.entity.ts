@@ -14,20 +14,20 @@ export class Variant {
 
   @ManyToOne(() => Attribute, (attribute) => attribute.variants, {
     onDelete: 'CASCADE',
-    lazy: true,
+    eager: true,
   })
   attribute: Attribute;
 
   @OneToMany(() => ProductVariant, (variant) => variant.product_variant, {
     cascade: true,
-    lazy: true,
+    eager: true,
   })
   product_variants: ProductVariant[];
 
   @OneToMany(
     () => ProductInventory,
     (inventory) => inventory.product_inventory,
-    { cascade: true, lazy: true },
+    { cascade: true, eager: true },
   )
   product_inventories: ProductInventory;
 }

@@ -57,54 +57,47 @@ export class Store {
   @Column({ type: 'varchar', nullable: true, length: 255 })
   website?: string;
 
-  @ManyToOne(() => Category, (category) => category.productCategories, {
+  @ManyToOne(() => Category, (category) => category.stores, {
     onDelete: 'CASCADE',
   })
   category: Category;
 
   @OneToOne(() => StoreAddress, (address) => address.store, {
     cascade: true,
-    lazy: true,
   })
   @JoinColumn({ name: 'store_address_id' })
   address: StoreAddress;
 
   @OneToOne(() => StoreBankDetail, (bankDetail) => bankDetail.store, {
     cascade: true,
-    lazy: true,
   })
   @JoinColumn({ name: 'store_bank_detail_id' })
   bankDetail: StoreBankDetail;
 
   @OneToOne(() => StoreKYCDocument, (kycDocument) => kycDocument.store, {
     cascade: true,
-    lazy: true,
   })
   @JoinColumn({ name: 'store_kyc_document_id' })
   kycDocument: StoreKYCDocument;
 
   @OneToOne(() => StoreTiming, (timing) => timing.store, {
     cascade: true,
-    lazy: true,
   })
   @JoinColumn({ name: 'store_timing_id' })
   timing: StoreTiming;
 
   @OneToMany(() => StoreAvailableDay, (availableDay) => availableDay.store, {
     cascade: true,
-    lazy: true,
   })
   availableDays: StoreAvailableDay[];
 
   @OneToMany(() => StoreHoliday, (holiday) => holiday.store, {
     cascade: true,
-    lazy: true,
   })
   holidays: StoreHoliday[];
 
   @OneToOne(() => StorePaymentMethod, (paymentMethod) => paymentMethod.store, {
     cascade: true,
-    lazy: true,
   })
   @JoinColumn({ name: 'store_payment_method_id' })
   paymentMethod: StorePaymentMethod;
@@ -114,34 +107,29 @@ export class Store {
     (onlinePaymentMethod) => onlinePaymentMethod.store,
     {
       cascade: true,
-      lazy: true,
     },
   )
   onlinePaymentMethods: StoreOnlinePaymentMethod[];
 
   @OneToOne(() => StoreConfig, (config) => config.store, {
     cascade: true,
-    lazy: true,
   })
   @JoinColumn({ name: 'store_config_id' })
   config: StoreConfig;
 
   @OneToMany(() => Product, (product) => product.store, {
     cascade: true,
-    lazy: true,
   })
   products: Product[];
 
   @OneToOne(() => StoreDeliveryChargeType, (deliveryChargeType) => deliveryChargeType.store, {
     cascade: true,
-    lazy: true,
   })
   @JoinColumn({ name: 'store_delivery_charge_type_id' })
   deliveryType: StoreDeliveryChargeType;
 
   @OneToMany(() => Order, (order) => order.store, {
     cascade: true,
-    lazy: true,
   })
   orders: Order[];
 

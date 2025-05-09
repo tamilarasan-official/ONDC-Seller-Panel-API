@@ -39,7 +39,6 @@ export class Product {
   short_description: string;
 
   @ManyToOne(() => ProductCategory, (category) => category.products, {
-    lazy: true,
     nullable: false,
   })
   category: ProductCategory;
@@ -132,15 +131,15 @@ export class Product {
   @Column({ type: 'text',  nullable: true })
   meta_image: string;
 
-  @OneToMany(() => ProductImage, (image) => image.product, { cascade: true, lazy: true })
+  @OneToMany(() => ProductImage, (image) => image.product, { cascade: true, eager: true })
   images: ProductImage[];
 
-  @OneToMany(() => ProductTag, (tag) => tag.product, { cascade: true, lazy: true })
+  @OneToMany(() => ProductTag, (tag) => tag.product, { cascade: true, eager: true })
   tags: ProductTag[];
 
   @OneToOne(() => ProductManufacturer, (manufacturer) => manufacturer.product, {
     cascade: true,
-    lazy: true,
+    eager: true,
   })
   @JoinColumn({ name: 'product_manufacturer_id' })
   manufacturer: ProductManufacturer;
@@ -149,7 +148,7 @@ export class Product {
     () => ProductCategorizedDetail,
     (categorizedDetail) => categorizedDetail.product,
     { cascade: true,
-      lazy: true,
+      eager: true,
       onDelete: 'CASCADE',
      },
   )
@@ -158,19 +157,19 @@ export class Product {
 
   @OneToMany(() => ProductVariant, (variant) => variant.product, {
     cascade: true,
-    lazy: true,
+    eager: true,
   })
   variants: ProductVariant[];
 
   @OneToMany(() => ProductInventory, (inventory) => inventory.product, {
     cascade: true,
-    lazy: true,
+    eager: true,
   })
   inventory: ProductInventory[];
 
   @OneToMany(() => ProductCustomization, (customization) => customization.product, {
     cascade: true,
-    lazy: true,
+    eager: true,
   })
   customizations: ProductCustomization[];
 }

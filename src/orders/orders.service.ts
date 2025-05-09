@@ -17,6 +17,7 @@ import { Invoice } from 'src/invoices/entities/invoice.entity';
 import { InvoiceItem } from 'src/invoices/entities/invoice-item.entity';
 import { InvoicesService } from 'src/invoices/invoices.service';
 import { GenerateInvoiceDto } from './dto/generate-invoice.dto';
+import { DtoFactory } from 'src/shared/mappers/factory.util';
 
 @Injectable()
 export class OrdersService {
@@ -249,24 +250,7 @@ export class OrdersService {
   async findAll(page: number = 1, limit: number = 10, storeId?: number) {
     const [orders, total] = await this.orderRepository.findAndCount({
       where: storeId ? { store: { id: storeId } } : {},
-      relations: {
-        store: {
-          category: true,
-        },
-        order_details: {
-          product: true,
-          invoice_items: false,
-        },
-        customer: {
-          billing_address: true,
-          shipping_address: false,
-          orders: false,
-        },
-        shipping_address: true,
-      },
-      loadRelationIds: {
-        relations: ['store', 'order_details.product'],
-      },
+      relations: ["customer"],
       skip: (page - 1) * limit,
       take: limit,
       order: { id: 'DESC' },
@@ -276,21 +260,10 @@ export class OrdersService {
       throw new ResponseDto(false, `No orders found`, 404);
     }
 
-    const cleanedOrders = orders.map((order) => {
-      const {
-        orders,
-        shipping_address: __,
-        ...cleanedCustomer
-      } = order.customer || {};
-
-      return {
-        ...order,
-        customer: cleanedCustomer,
-      };
-    });
+    const orderList = DtoFactory.orderListDtoArray(orders);
 
     return new ResponseDto(true, `Orders retrieved successfully`, 200, {
-      orders: cleanedOrders,
+      orders: orderList,
       total,
       page,
       limit,

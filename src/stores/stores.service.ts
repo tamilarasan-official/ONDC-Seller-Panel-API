@@ -26,6 +26,9 @@ import { randomUUID } from 'crypto';
 import { StoreDeliveryCharge } from './entities/store-delivery-charge.entity';
 import { StoreDeliveryChargeType } from './entities/store-delivery-charge-type.entity';
 import { UploadService } from 'src/shared/upload.service';
+import { plainToClass, plainToInstance } from 'class-transformer';
+import { StoreListResponseDto } from './dto/response/store-response.dto';
+import { DtoFactory } from 'src/shared/mappers/factory.util';
 
 @Injectable()
 export class StoresService {
@@ -276,39 +279,21 @@ export class StoresService {
     page: number = 1,
     limit: number = 10,
   ): Promise<ResponseDto<any>> {
-    console.log('Fetching all stores...');
     const [stores, total] = await this.storeRepository.findAndCount({
-      relations: [
-        'category',
-        'address',
-        'config',
-        'config.pincodes',
-        'bankDetail',
-        'kycDocument',
-        'availableDays',
-        'timing',
-        'holidays',
-        'deliveryType',
-        'deliveryType.deliveryCharges',
-      ],
+      relations: ['category', 'address'],
       skip: (page - 1) * limit,
       take: limit,
       order: { id: 'DESC' },
     });
 
-    console.log('Stores fetched:', stores.length);
+    if (!stores || stores.length === 0) {
+      return new ResponseDto(false, 'No stores found', 404, null);
+    }
 
-    const updatedStores = stores.map((store) => ({
-      ...store,
-      availableDays: store.availableDays.map((availableDay) => ({
-        id: availableDay.id,
-        day: DAYS.find((day) => day.id === availableDay.day)?.name,
-      })),
-    }));
+    const storeList=  DtoFactory.storeListDtoArray(stores);
     
-
     return new ResponseDto(true, 'Stores retrieved successfully', 200, {
-      stores: updatedStores,
+      stores: storeList,
       total,
       page,
       limit,

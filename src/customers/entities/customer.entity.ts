@@ -30,7 +30,7 @@ export class Customer {
 
   @OneToMany(() => Order, (order) => order.customer, {
     cascade: true,
-    lazy: true,
+    eager: true,
   })
   orders: Order[];
 
@@ -39,7 +39,7 @@ export class Customer {
     (billingAddress) => billingAddress.customer,
     {
       cascade: true,
-      lazy: true,
+      eager: true,
     },
   )
   @JoinColumn({ name: 'billing_address_id' })
@@ -50,7 +50,7 @@ export class Customer {
     (shippingAddress) => shippingAddress.customer,
     {
       cascade: true,
-      lazy: true,
+      eager: true,
     },
   )
   shipping_address: CustomerShippingAddress[];

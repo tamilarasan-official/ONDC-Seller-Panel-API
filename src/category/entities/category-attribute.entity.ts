@@ -9,13 +9,11 @@ export class CategoryAttribute {
 
   @ManyToOne(() => Category, (category) => category.attributes, {
     onDelete: 'CASCADE',
-    lazy: true,
   })
   category: Category;
 
   @ManyToOne(() => Attribute, (attribute) => attribute.categoryAttributes, {
     onDelete: 'CASCADE',
-    lazy: true,
   })
   attribute: Attribute;
 }
