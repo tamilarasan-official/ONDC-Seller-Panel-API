@@ -3,4 +3,15 @@ export class CustomerResponseDto {
     name: string;
     email: string;
     phone: string;
+    billing_address: CustomerBillingAddressResponseDto;
+}
+
+export class CustomerBillingAddressResponseDto {
+    id: number;
+    address1: string;
+    address2: string;
+    address3: string;
+    city: string;
+    state: string;
+    pincode: string;
 }

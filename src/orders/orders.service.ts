@@ -274,44 +274,21 @@ export class OrdersService {
   async findOne(id: number) {
     const order = await this.orderRepository.findOne({
       where: { id },
-      relations: {
-        store: {
-          category: true,
-        },
-        order_details: {
-          product: true,
-          invoice_items: false,
-        },
-        customer: {
-          billing_address: true,
-          shipping_address: false,
-          orders: false,
-        },
-        shipping_address: true,
-      },
-      loadRelationIds: {
-        relations: ['store', 'order_details.product'],
-      },
+      relations: ["customer", "order_details", "shipping_address"],
+      order: { id: 'DESC' },
     });
 
     if (!order) {
       throw new ResponseDto(false, `Order with id ${id} not found`, 404);
     }
 
-    const { customer, ...restOrder } = order;
-
-    const { orders, shipping_address: __, ...cleanedCustomer } = customer;
-
-    const orderResponse = {
-      ...restOrder,
-      customer: cleanedCustomer,
-    };
+    const orderData = DtoFactory.orderDto(order);
 
     return new ResponseDto(
       true,
       `Order retrieved successfully`,
       200,
-      orderResponse,
+      orderData,
     );
   }
 
