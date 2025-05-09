@@ -14,7 +14,6 @@ export class Variant {
 
   @ManyToOne(() => Attribute, (attribute) => attribute.variants, {
     onDelete: 'CASCADE',
-    eager: true,
   })
   attribute: Attribute;
 
