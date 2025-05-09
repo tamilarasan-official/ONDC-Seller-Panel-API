@@ -7,5 +7,6 @@ export class StoreListResponseDto {
   city: string;
   phone_number: string;
   email: string;
+  status: string;
   category: CategoryViewResponseDto
 }

@@ -19,6 +19,7 @@ export class DtoFactory {
     dto.city = store.address?.city;
     dto.phone_number = store.address?.phone_number;
     dto.email = store.address?.email;
+    dto.status = store.status;
     dto.category = this.categoryListDto(store.category);
 
     return dto;
