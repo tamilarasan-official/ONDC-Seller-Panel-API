@@ -19,6 +19,7 @@ import { randomUUID } from 'crypto';
 import { promises as fs } from 'fs';
 import { ProductManufacturer } from './entities/product-manufacturer.entity';
 import { UploadService } from 'src/shared/upload.service';
+import { DtoFactory } from 'src/shared/mappers/factory.util';
 
 @Injectable()
 export class ProductsService {
@@ -225,18 +226,7 @@ export class ProductsService {
     const [results, total] = await this.productRepository.findAndCount({
       where: storeId ? { store: { id: storeId } } : {},
       relations: [
-        'store',
-        'store.category',
         'category',
-        'images',
-        'tags',
-        'variants',
-        'variants.product_variant',
-        'variants.product_variant.attribute',
-        'inventory',
-        'inventory.product_inventory',
-        'categorizedDetail',
-        'manufacturer',
       ],
       skip: (page - 1) * limit,
       take: limit,
@@ -245,24 +235,18 @@ export class ProductsService {
       },
     });
 
+    if (!results.length) {
+      return new ResponseDto(true, 'No products found', 200, []);
+    }
 
-    const transformedResults = results.map((product) => ({
-      ...product,
-      inventory: product.inventory.map((inv) => ({
-        ...inv,
-        variant: inv.product_inventory,
-      })),
-    }));
-
+    const productList = DtoFactory.productListDtoArray(results);
     return new ResponseDto(true, 'products retrieved successfully', 200, {
-      products: transformedResults,
+      products: productList,
       total,
       page,
       limit,
       totalPages: Math.ceil(total / limit),
     });
-
-    
   }
 
   async findOne(id: number) {

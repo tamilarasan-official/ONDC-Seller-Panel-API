@@ -1,4 +1,5 @@
 import { CustomerResponseDto } from "src/customers/dto/response/customer-response.dto";
+import { ProductListResponseDto } from "src/products/dto/response/product-response.dto";
 
 export class OrderListResponseDto {
     id: number;
@@ -21,7 +22,7 @@ export class ShippingAddressResponseDto {
 
 export class OrderItemResponseDto {
     id: number;
-    product: object
+    product: number;
     product_name: string;
     quantity: number;
     original_price: number;

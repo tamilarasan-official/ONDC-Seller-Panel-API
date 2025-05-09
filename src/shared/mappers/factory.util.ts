@@ -17,6 +17,10 @@ import {
 import { OrderDetail } from 'src/orders/entities/order-detail.entity';
 import { CustomerBillingAddress } from 'src/customers/entities/customer-billing-address.entity';
 import { CustomerShippingAddress } from 'src/customers/entities/customer-shipping-address.entity';
+import { Product } from 'src/products/entities/product.entity';
+import { ProductCategory } from 'src/product-categories/entities/product-category.entity';
+import { SubCategoryResponseDto } from 'src/product-categories/dto/response/subcategory-response.dto';
+import { ProductIdResponseDto, ProductListResponseDto } from 'src/products/dto/response/product-response.dto';
 
 export class DtoFactory {
   static storeListDto(store: Store): StoreListResponseDto {
@@ -35,6 +39,39 @@ export class DtoFactory {
 
   static storeListDtoArray(stores: Store[]): StoreListResponseDto[] {
     return stores.map((store) => this.storeListDto(store));
+  }
+
+  static productListDto(product: Product): ProductListResponseDto {
+    return {
+      id: product.id,
+      name: product.name,
+      thumbnail_image: product.thumbnail_image,
+      original_price: product.original_price,
+      price: product.price,
+      category: this.subCategoryListDto(product.category),
+      stock: 1,
+      status: product.status,
+    };
+  }
+
+  static productListDtoArray(products: Product[]): ProductListResponseDto[] {
+    return products.map((product) => this.productListDto(product));
+  }
+
+  static productIdDto(product: Product): ProductIdResponseDto {
+    return {
+      id: product.id,
+    };
+  }
+
+  static subCategoryListDto(subCategory: ProductCategory): SubCategoryResponseDto {
+    return {
+      id: subCategory.id,
+      name: subCategory.name,
+      description: subCategory.description ?? '',
+      icon: subCategory.icon,
+      status: subCategory.status,
+    };
   }
 
   static categoryListDto(category: Category): CategoryViewResponseDto {
@@ -101,9 +138,12 @@ export class DtoFactory {
   }
 
   static orderItemDto(orderItem: OrderDetail): OrderItemResponseDto {
+
+    const productDto = this.productIdDto(orderItem.product);
+
     return {
       id: orderItem.id,
-      product: orderItem.product,
+      product: productDto.id,
       product_name: orderItem.product_name,
       quantity: orderItem.quantity,
       original_price: orderItem.original_price,

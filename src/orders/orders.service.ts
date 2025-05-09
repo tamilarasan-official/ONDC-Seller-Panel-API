@@ -274,7 +274,7 @@ export class OrdersService {
   async findOne(id: number) {
     const order = await this.orderRepository.findOne({
       where: { id },
-      relations: ["customer", "order_details", "shipping_address"],
+      relations: ["customer", "order_details", "order_details.product", "shipping_address"],
       order: { id: 'DESC' },
     });
 
