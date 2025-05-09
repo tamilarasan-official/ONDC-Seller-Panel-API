@@ -18,13 +18,14 @@ export class ProductCategory {
 
   @ManyToOne(() => Category, (category) => category.productCategories, {
     onDelete: 'CASCADE',
+    lazy: true,
   })
   category: Category;
 
   @ManyToOne(
     () => ProductCategory,
     (productCategory) => productCategory.children,
-    { onDelete: 'CASCADE' },
+    { onDelete: 'CASCADE', lazy: true },
   )
   parentCategory: ProductCategory;
 
@@ -50,11 +51,13 @@ export class ProductCategory {
 
   @OneToMany(() => Product, (product) => product.category, {
     cascade: true,
+    lazy: true,
   })
   products: Product[];
 
   @OneToMany(() => FieldAttribute, (fieldAttribute) => fieldAttribute.productCategory, {
     cascade: true,
+    lazy: true,
   })
   fieldAttributes: FieldAttribute[];
 }

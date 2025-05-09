@@ -1,4 +1,4 @@
-import { Column, Entity, OneToMany, PrimaryGeneratedColumn } from 'typeorm';
+import { Column, Entity, Index, OneToMany, PrimaryGeneratedColumn } from 'typeorm';
 import { Variant } from './variant.entity';
 import { CategoryAttribute } from 'src/category/entities/category-attribute.entity';
 
@@ -8,6 +8,7 @@ export class Attribute {
   id: number;
 
   @Column({ type: 'varchar', length: 255, nullable: false })
+  @Index()
   name: string;
 
   @Column({ type: 'varchar', length: 255, nullable: false })
@@ -21,11 +22,13 @@ export class Attribute {
 
   @OneToMany(() => Variant, (variant) => variant.attribute, {
     cascade: true,
+    lazy: true,
   })
   variants: Variant[];
 
   @OneToMany(() => CategoryAttribute, (categoryAttribute) => categoryAttribute.attribute, {
     cascade: true,
+    lazy: true,
   })
   categoryAttributes: CategoryAttribute[];
   

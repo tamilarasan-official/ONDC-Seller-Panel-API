@@ -18,7 +18,7 @@ export class OrderDetail {
   @ManyToOne(() => Product, {
     nullable: false,
     onDelete: 'CASCADE',
-    eager: false,
+    lazy: false,
   })
   @JoinColumn({ name: 'product_id' })
   product: Product;
@@ -61,7 +61,7 @@ export class OrderDetail {
 
   @OneToMany(() => InvoiceItem, (invoiceItem) => invoiceItem.order_item, {
     cascade: true,
-    eager: true,
+    lazy: true,
   })
   invoice_items: InvoiceItem[];
 }

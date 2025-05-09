@@ -1,7 +1,7 @@
 import { Expose } from "class-transformer";
 import { ProductCategory } from "src/product-categories/entities/product-category.entity";
 import {FieldAttribute} from "../../field-attribute/entities/field-attribute.entity"
-import { Column, Entity, OneToMany, PrimaryGeneratedColumn } from "typeorm";
+import { Column, Entity, Index, OneToMany, PrimaryGeneratedColumn } from "typeorm";
 import { CategoryAttribute } from "./category-attribute.entity";
 
 @Entity()
@@ -14,6 +14,7 @@ export class Category {
         type: 'varchar', length: 255
     })
     @Expose()
+    @Index()
     name: string;
 
     @Column({
@@ -28,9 +29,9 @@ export class Category {
     @Expose()
     icon: string;
 
-    @OneToMany(() => ProductCategory, productCategory => productCategory.category, { cascade: true, eager: true})
+    @OneToMany(() => ProductCategory, productCategory => productCategory.category, { cascade: true, lazy: true})
     productCategories: ProductCategory[];
 
-    @OneToMany(() => CategoryAttribute, categoryAttribute => categoryAttribute.category, { cascade: true, eager: true})
+    @OneToMany(() => CategoryAttribute, categoryAttribute => categoryAttribute.category, { cascade: true, lazy: true})
     attributes: CategoryAttribute[];
 }

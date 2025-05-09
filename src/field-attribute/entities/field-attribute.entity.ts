@@ -1,7 +1,7 @@
 import { Category } from 'src/category/entities/category.entity';
 import { ProductCategory } from 'src/product-categories/entities/product-category.entity';
 import { Product } from 'src/products/entities/product.entity';
-import { Column, Entity, ManyToOne, PrimaryGeneratedColumn } from 'typeorm';
+import { Column, Entity, Index, ManyToOne, PrimaryGeneratedColumn } from 'typeorm';
 
 @Entity()
 export class FieldAttribute {
@@ -24,6 +24,7 @@ export class FieldAttribute {
   is_mandatory: boolean;
 
   @Column({ type: 'boolean', nullable: false, default: true })
+  @Index()
   status: boolean;
 
   @ManyToOne(

@@ -7,6 +7,7 @@ import {
   OneToMany,
   JoinColumn,
   Generated,
+  Index,
 } from 'typeorm';
 
 import { Store } from 'src/stores/entities/store.entity';
@@ -31,13 +32,14 @@ export class Product {
   store: Store;
 
   @Column({ type: 'varchar', length: 255 })
+  @Index()
   name: string;
 
   @Column({ type: 'text', nullable: true })
   short_description: string;
 
   @ManyToOne(() => ProductCategory, (category) => category.products, {
-    eager: true,
+    lazy: true,
     nullable: false,
   })
   category: ProductCategory;
@@ -130,14 +132,15 @@ export class Product {
   @Column({ type: 'text',  nullable: true })
   meta_image: string;
 
-  @OneToMany(() => ProductImage, (image) => image.product, { cascade: true })
+  @OneToMany(() => ProductImage, (image) => image.product, { cascade: true, lazy: true })
   images: ProductImage[];
 
-  @OneToMany(() => ProductTag, (tag) => tag.product, { cascade: true })
+  @OneToMany(() => ProductTag, (tag) => tag.product, { cascade: true, lazy: true })
   tags: ProductTag[];
 
   @OneToOne(() => ProductManufacturer, (manufacturer) => manufacturer.product, {
     cascade: true,
+    lazy: true,
   })
   @JoinColumn({ name: 'product_manufacturer_id' })
   manufacturer: ProductManufacturer;
@@ -145,23 +148,29 @@ export class Product {
   @OneToOne(
     () => ProductCategorizedDetail,
     (categorizedDetail) => categorizedDetail.product,
-    { cascade: true },
+    { cascade: true,
+      lazy: true,
+      onDelete: 'CASCADE',
+     },
   )
   @JoinColumn({ name: 'product_categorized_detail_id'})
   categorizedDetail: ProductCategorizedDetail;
 
   @OneToMany(() => ProductVariant, (variant) => variant.product, {
     cascade: true,
+    lazy: true,
   })
   variants: ProductVariant[];
 
   @OneToMany(() => ProductInventory, (inventory) => inventory.product, {
     cascade: true,
+    lazy: true,
   })
   inventory: ProductInventory[];
 
   @OneToMany(() => ProductCustomization, (customization) => customization.product, {
     cascade: true,
+    lazy: true,
   })
   customizations: ProductCustomization[];
 }
