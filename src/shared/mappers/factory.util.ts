@@ -143,7 +143,7 @@ export class DtoFactory {
 
     return {
       id: orderItem.id,
-      product: productDto.id,
+      product_id: productDto.id,
       product_name: orderItem.product_name,
       quantity: orderItem.quantity,
       original_price: orderItem.original_price,
