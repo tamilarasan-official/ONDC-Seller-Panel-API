@@ -60,7 +60,7 @@ export class OrdersService {
 
     const store = await this.storeRepository.findOne({
       where: { id: createOrderDto.store_id },
-      relations: ['config'],
+      relations: ['config', 'address'],
     });
 
     if (!store) {
