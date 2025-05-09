@@ -255,6 +255,7 @@ export class ProductsService {
       relations: [
         'store',
         'store.category',
+        'store.deliveryType',
         'category',
         'images',
         'tags',
