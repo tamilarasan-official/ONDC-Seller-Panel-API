@@ -22,7 +22,7 @@ export class Attribute {
 
   @OneToMany(() => Variant, (variant) => variant.attribute, {
     cascade: true,
-    lazy: true,
+    eager: true,
   })
   variants: Variant[];
 
