@@ -50,7 +50,6 @@ export class ProductCategory {
 
   @OneToMany(() => Product, (product) => product.category, {
     cascade: true,
-    eager: true,
   })
   products: Product[];
 
