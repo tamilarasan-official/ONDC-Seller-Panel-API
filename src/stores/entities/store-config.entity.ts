@@ -42,6 +42,7 @@ export class StoreConfig {
     (storeConfigPincode) => storeConfigPincode.config,
     {
       cascade: true,
+      eager: true,
     },
   )
   pincodes: StoreConfigPincode[];

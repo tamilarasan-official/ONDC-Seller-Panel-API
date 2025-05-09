@@ -42,7 +42,6 @@ export class Order {
 
   @OneToMany(() => OrderDetail, (orderDetail) => orderDetail.order, {
     cascade: true,
-    eager: true,
   })
   order_details: OrderDetail[];
 
@@ -93,7 +92,6 @@ export class Order {
     (shippingAddress) => shippingAddress.order,
     {
       cascade: true,
-      eager: true,
     },
   )
   @JoinColumn({ name: 'shipping_address_id' })
@@ -101,7 +99,6 @@ export class Order {
 
   @OneToMany(() => Invoice, (invoice) => invoice.order, {
     cascade: true,
-    eager: true,
   })
   invoices: Invoice[];
 

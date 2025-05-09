@@ -1,5 +1,5 @@
 import { Category } from 'src/category/entities/category.entity';
-import { CreateDateColumn, Entity, JoinColumn, ManyToOne, OneToMany, OneToOne, UpdateDateColumn } from 'typeorm';
+import { CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, OneToMany, OneToOne, UpdateDateColumn } from 'typeorm';
 import { Column, PrimaryGeneratedColumn } from 'typeorm';
 import { StoreAddress } from './store-address.entity';
 import { StoreBankDetail } from './store-bank-detail.entity';
@@ -20,6 +20,7 @@ export class Store {
   id: number;
 
   @Column({ type: 'varchar', length: 255, nullable: false })
+  @Index()
   name: string;
 
   @Column({ type: 'varchar', length: 255, nullable: false })
@@ -56,35 +57,31 @@ export class Store {
   @Column({ type: 'varchar', nullable: true, length: 255 })
   website?: string;
 
-  @ManyToOne(() => Category, (category) => category.productCategories, {
+  @ManyToOne(() => Category, (category) => category.stores, {
     onDelete: 'CASCADE',
   })
   category: Category;
 
   @OneToOne(() => StoreAddress, (address) => address.store, {
     cascade: true,
-    eager: true,
   })
   @JoinColumn({ name: 'store_address_id' })
   address: StoreAddress;
 
   @OneToOne(() => StoreBankDetail, (bankDetail) => bankDetail.store, {
     cascade: true,
-    eager: true,
   })
   @JoinColumn({ name: 'store_bank_detail_id' })
   bankDetail: StoreBankDetail;
 
   @OneToOne(() => StoreKYCDocument, (kycDocument) => kycDocument.store, {
     cascade: true,
-    eager: true,
   })
   @JoinColumn({ name: 'store_kyc_document_id' })
   kycDocument: StoreKYCDocument;
 
   @OneToOne(() => StoreTiming, (timing) => timing.store, {
     cascade: true,
-    eager: true,
   })
   @JoinColumn({ name: 'store_timing_id' })
   timing: StoreTiming;
@@ -101,7 +98,6 @@ export class Store {
 
   @OneToOne(() => StorePaymentMethod, (paymentMethod) => paymentMethod.store, {
     cascade: true,
-    eager: true,
   })
   @JoinColumn({ name: 'store_payment_method_id' })
   paymentMethod: StorePaymentMethod;
@@ -117,27 +113,23 @@ export class Store {
 
   @OneToOne(() => StoreConfig, (config) => config.store, {
     cascade: true,
-    eager: true,
   })
   @JoinColumn({ name: 'store_config_id' })
   config: StoreConfig;
 
   @OneToMany(() => Product, (product) => product.store, {
     cascade: true,
-    eager: true,
   })
   products: Product[];
 
   @OneToOne(() => StoreDeliveryChargeType, (deliveryChargeType) => deliveryChargeType.store, {
     cascade: true,
-    eager: true,
   })
   @JoinColumn({ name: 'store_delivery_charge_type_id' })
   deliveryType: StoreDeliveryChargeType;
 
   @OneToMany(() => Order, (order) => order.store, {
     cascade: true,
-    eager: true,
   })
   orders: Order[];
 

@@ -17,8 +17,7 @@ export class OrderDetail {
 
   @ManyToOne(() => Product, {
     nullable: false,
-    onDelete: 'CASCADE',
-    eager: false,
+    onDelete: 'CASCADE'
   })
   @JoinColumn({ name: 'product_id' })
   product: Product;

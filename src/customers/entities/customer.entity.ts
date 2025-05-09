@@ -2,6 +2,7 @@ import {
   Column,
   CreateDateColumn,
   Entity,
+  Index,
   JoinColumn,
   OneToMany,
   OneToOne,
@@ -18,6 +19,7 @@ export class Customer {
   id: number;
 
   @Column({ type: 'varchar', length: 255, nullable: false })
+  @Index()
   name: string;
 
   @Column({ type: 'varchar', length: 255, nullable: false })
