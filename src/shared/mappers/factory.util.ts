@@ -196,7 +196,7 @@ export class DtoFactory {
   {
     return {
       id: customizationCategoryConfig.id,
-      field_type: Number(customizationCategoryConfig.field_type),
+      field_type: customizationCategoryConfig.field_type,
       minimum: customizationCategoryConfig.minimum,
       maximum: customizationCategoryConfig.maximum,
       sequence: customizationCategoryConfig.sequence,

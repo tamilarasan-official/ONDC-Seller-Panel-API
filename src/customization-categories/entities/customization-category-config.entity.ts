@@ -13,8 +13,8 @@ export class CustomizationCategoryConfig {
   @JoinColumn({ name: 'customization_category_id' })
   customization_category: CustomizationCategory;
 
-  @Column({ type: 'varchar', length: 255, nullable: false })
-  field_type: string;
+  @Column({ type: 'int', nullable: false })
+  field_type: number;
 
   @Column({ type: 'int', nullable: false })
   minimum: number;

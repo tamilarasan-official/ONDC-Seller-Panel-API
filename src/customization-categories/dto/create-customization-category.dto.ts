@@ -17,7 +17,7 @@ export class CreateCustomizationCategoryDto {
 
     @IsNumber()
     @Type(() => Number)
-    field_type: string;
+    field_type: number;
 
     @IsNumber()
     @Type(() => Number)
