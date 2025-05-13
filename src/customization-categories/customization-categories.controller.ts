@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete } from '@nestjs/common';
+import { Controller, Get, Post, Body, Patch, Param, Delete, Query, Put } from '@nestjs/common';
 import { CustomizationCategoriesService } from './customization-categories.service';
 import { CreateCustomizationCategoryDto } from './dto/create-customization-category.dto';
 import { UpdateCustomizationCategoryDto } from './dto/update-customization-category.dto';
@@ -13,8 +13,8 @@ export class CustomizationCategoriesController {
   }
 
   @Get()
-  findAll() {
-    return this.customizationCategoriesService.findAll();
+  findAll(@Query('page') page: number = 1, @Query('limit') limit: number = 10) {
+    return this.customizationCategoriesService.findAll(page, limit);
   }
 
   @Get(':id')
@@ -22,7 +22,7 @@ export class CustomizationCategoriesController {
     return this.customizationCategoriesService.findOne(+id);
   }
 
-  @Patch(':id')
+  @Put(':id')
   update(@Param('id') id: string, @Body() updateCustomizationCategoryDto: UpdateCustomizationCategoryDto) {
     return this.customizationCategoriesService.update(+id, updateCustomizationCategoryDto);
   }

@@ -21,6 +21,9 @@ import { Product } from 'src/products/entities/product.entity';
 import { ProductCategory } from 'src/product-categories/entities/product-category.entity';
 import { SubCategoryResponseDto } from 'src/product-categories/dto/response/subcategory-response.dto';
 import { ProductIdResponseDto, ProductListResponseDto } from 'src/products/dto/response/product-response.dto';
+import { CustomizationCategory } from 'src/customization-categories/entities/customization-category.entity';
+import { CustomizationCategoryConfigResponseDto, CustomizationCategoryResponseDto } from 'src/customization-categories/dto/response/customization-category-response.dto';
+import { CustomizationCategoryConfig } from 'src/customization-categories/entities/customization-category-config.entity';
 
 export class DtoFactory {
   static storeListDto(store: Store): StoreListResponseDto {
@@ -187,5 +190,33 @@ export class DtoFactory {
       order_items: this.orderItemDtoArray(order.order_details),
       shipping_address: this.customerShippingAddressDto(order.shipping_address),
     };
+  }
+
+  static customizationCategoryConfigDto(customizationCategoryConfig: CustomizationCategoryConfig): CustomizationCategoryConfigResponseDto
+  {
+    return {
+      id: customizationCategoryConfig.id,
+      field_type: customizationCategoryConfig.field_type,
+      minimum: customizationCategoryConfig.minimum,
+      maximum: customizationCategoryConfig.maximum,
+      sequence: customizationCategoryConfig.sequence,
+    };
+  }
+
+  static customizationCategoryListDto(customizationCategory: CustomizationCategory): CustomizationCategoryResponseDto {
+    const customizationCategoryConfig = this.customizationCategoryConfigDto(customizationCategory.config);
+    return {
+      id: customizationCategory.id,
+      name: customizationCategory.name,
+      default: customizationCategory.default,
+      field_type: customizationCategoryConfig.field_type,
+      minimum: customizationCategoryConfig.minimum,
+      maximum: customizationCategoryConfig.maximum,
+      sequence: customizationCategoryConfig.sequence,
+    };
+  }
+
+  static customizationCategoryListDtoArray(customizationCategories: CustomizationCategory[]): CustomizationCategoryResponseDto[] {
+    return customizationCategories.map((customizationCategory) => this.customizationCategoryListDto(customizationCategory));
   }
 }
