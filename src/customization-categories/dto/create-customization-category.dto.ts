@@ -1,1 +1,35 @@
-export class CreateCustomizationCategoryDto {}
+import { Transform, Type } from "class-transformer";
+import { IsBoolean, IsNotEmpty, IsNumber, IsOptional, IsString } from "class-validator";
+
+export class CreateCustomizationCategoryDto {
+    
+    @IsString()
+    @IsNotEmpty()
+    name: string;
+
+    @IsOptional()
+    @IsString()
+    description: string;
+
+    @Transform(({ value }) => value === 'true' || value === true)
+    @IsBoolean()
+    default: boolean;
+
+    @IsNumber()
+    @Type(() => Number)
+    field_type: string;
+
+    @IsNumber()
+    @Type(() => Number)
+    minimum: number;
+
+    @IsNumber()
+    @Type(() => Number)
+    maximum: number;
+    
+    @IsOptional()
+    @IsNumber()
+    @Type(() => Number)
+    sequence: number;
+
+}
