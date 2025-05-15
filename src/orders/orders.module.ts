@@ -7,7 +7,7 @@ import { Product } from 'src/products/entities/product.entity';
 import { Store } from 'src/stores/entities/store.entity';
 import { CustomerBillingAddress } from 'src/customers/entities/customer-billing-address.entity';
 import { Order } from './entities/order.entity';
-import { OrderDetail } from './entities/order-detail.entity';
+import { OrderItem } from './entities/order-item.entity';
 import { Customer } from 'src/customers/entities/customer.entity';
 import { OrderCancelReason } from 'src/order-cancel-reasons/entities/order-cancel-reason.entity';
 import { InvoicesService } from 'src/invoices/invoices.service';
@@ -24,7 +24,7 @@ import { OrderReturnReason } from 'src/order-return-reasons/entities/order-retur
       Store,
       CustomerBillingAddress,
       Order,
-      OrderDetail,
+      OrderItem,
       Customer,
       OrderCancelReason,
       Invoice,

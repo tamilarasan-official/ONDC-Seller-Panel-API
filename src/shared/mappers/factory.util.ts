@@ -14,7 +14,7 @@ import {
   OrderResponseDto,
   ShippingAddressResponseDto,
 } from 'src/orders/dto/response/order-response.dto';
-import { OrderDetail } from 'src/orders/entities/order-detail.entity';
+import { OrderItem } from 'src/orders/entities/order-item.entity';
 import { CustomerBillingAddress } from 'src/customers/entities/customer-billing-address.entity';
 import { CustomerShippingAddress } from 'src/customers/entities/customer-shipping-address.entity';
 import { Product } from 'src/products/entities/product.entity';
@@ -140,7 +140,7 @@ export class DtoFactory {
     return orders.map((order) => this.orderListDto(order));
   }
 
-  static orderItemDto(orderItem: OrderDetail): OrderItemResponseDto {
+  static orderItemDto(orderItem: OrderItem): OrderItemResponseDto {
 
     const productDto = this.productIdDto(orderItem.product);
 
@@ -162,7 +162,7 @@ export class DtoFactory {
     };
   }
 
-  static orderItemDtoArray(orderItems: OrderDetail[]): OrderItemResponseDto[] {
+  static orderItemDtoArray(orderItems: OrderItem[]): OrderItemResponseDto[] {
     return orderItems.map((orderItem) => this.orderItemDto(orderItem));
   }
 
@@ -187,7 +187,7 @@ export class DtoFactory {
       sgst: order.sgst,
       igst: order.igst,
       total_amount: order.total_amount,
-      order_items: this.orderItemDtoArray(order.order_details),
+      order_items: this.orderItemDtoArray(order.order_items),
       shipping_address: this.customerShippingAddressDto(order.shipping_address),
     };
   }
