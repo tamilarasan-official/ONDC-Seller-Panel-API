@@ -11,7 +11,7 @@ import { Order } from './entities/order.entity';
 import { Customer } from 'src/customers/entities/customer.entity';
 import { CustomerBillingAddress } from 'src/customers/entities/customer-billing-address.entity';
 import { CustomerShippingAddress } from 'src/customers/entities/customer-shipping-address.entity';
-import { OrderDetail } from './entities/order-detail.entity';
+import { OrderItem } from './entities/order-item.entity';
 import { OrderCancelReason } from 'src/order-cancel-reasons/entities/order-cancel-reason.entity';
 import { Invoice } from 'src/invoices/entities/invoice.entity';
 import { InvoiceItem } from 'src/invoices/entities/invoice-item.entity';
@@ -40,8 +40,8 @@ export class OrdersService {
     @InjectRepository(CustomerShippingAddress)
     private readonly customerShippingAddressRepository: Repository<CustomerShippingAddress>,
 
-    @InjectRepository(OrderDetail)
-    private readonly orderDetailRepository: Repository<OrderDetail>,
+    @InjectRepository(OrderItem)
+    private readonly orderItemRepository: Repository<OrderItem>,
 
     @InjectRepository(OrderCancelReason)
     private readonly orderCancelReasonRepository: Repository<OrderCancelReason>,
@@ -62,7 +62,6 @@ export class OrdersService {
       where: { id: createOrderDto.store_id },
       relations: ['config', 'address'],
     });
-
     if (!store) {
       throw new ResponseDto(
         false,
@@ -71,7 +70,6 @@ export class OrdersService {
       );
     }
     order.store = store;
-
     order.store_data = {
       name: store.name,
       logo: store.logo,
@@ -81,65 +79,49 @@ export class OrdersService {
       gst_inclusive: store.config.is_gst_inclusive,
     };
 
-    const customer = await this.customerRepository.findOneBy({
+    let customer = await this.customerRepository.findOneBy({
       phone: createOrderDto.contact_number,
     });
-
     if (!customer) {
-      const customer = this.customerRepository.create({
+      customer = this.customerRepository.create({
         name: createOrderDto.contact_number,
         phone: createOrderDto.billing.phone,
         email: createOrderDto.billing.email,
       });
       await this.customerRepository.save(customer);
-      order.customer = customer;
     }
-
-    if (customer) {
-      order.customer = customer;
-    }
+    order.customer = customer;
 
     const billingAddress = this.customerBillingAddressRepository.create({
-      address1: createOrderDto.billing.address.address1,
-      address2: createOrderDto.billing.address.address2,
-      address3: createOrderDto.billing.address.address3,
-      city: createOrderDto.billing.address.city,
-      state: createOrderDto.billing.address.state,
-      pincode: createOrderDto.billing.address.pincode,
-      customer: order.customer,
+      ...createOrderDto.billing.address,
+      customer,
     });
-
     await this.customerBillingAddressRepository.save(billingAddress);
 
     const shippingAddress = this.customerShippingAddressRepository.create({
-      address1: createOrderDto.shipping.address.address1,
-      address2: createOrderDto.shipping.address.address2,
-      address3: createOrderDto.shipping.address.address3,
-      city: createOrderDto.shipping.address.city,
-      state: createOrderDto.shipping.address.state,
-      pincode: createOrderDto.shipping.address.pincode,
-      customer: order.customer,
-      order: order,
+      ...createOrderDto.shipping.address,
+      customer,
+      order,
     });
-
     await this.customerShippingAddressRepository.save(shippingAddress);
     order.shipping_address = shippingAddress;
 
-    order.order_through = createOrderDto.order_through;
-    order.delivery_type = createOrderDto.delivery_type;
-    order.payment_method = createOrderDto.payment_method;
-    order.payment_status = createOrderDto.payment_status;
-    order.status = 'pending';
-    order.external_order_id = createOrderDto.external_order_no;
-
-    order.tax_amount = 0;
-    order.discount_amount = 0;
-    order.sub_total = 0;
-    order.shipping_charge = createOrderDto.delivery_charge || 0;
-    order.cgst = 0;
-    order.sgst = 0;
-    order.igst = 0;
-    order.total_amount = 0;
+    Object.assign(order, {
+      order_through: createOrderDto.order_through,
+      delivery_type: createOrderDto.delivery_type,
+      payment_method: createOrderDto.payment_method,
+      payment_status: createOrderDto.payment_status,
+      status: 'pending',
+      external_order_id: createOrderDto.external_order_no,
+      tax_amount: 0,
+      discount_amount: 0,
+      sub_total: 0,
+      shipping_charge: createOrderDto.delivery_charge || 0,
+      cgst: 0,
+      sgst: 0,
+      igst: 0,
+      total_amount: 0,
+    });
 
     await this.orderRepository.save(order);
 
@@ -147,11 +129,8 @@ export class OrdersService {
       createOrderDto.items.map(async (item) => {
         const product = await this.productRepository.findOneBy({
           id: item.product_id,
-          store: {
-            id: store.id,
-          },
+          store: { id: store.id },
         });
-
         if (!product) {
           throw new ResponseDto(
             false,
@@ -159,7 +138,6 @@ export class OrdersService {
             404,
           );
         }
-
         if (product.stock_quantity < item.quantity) {
           throw new ResponseDto(
             false,
@@ -171,11 +149,9 @@ export class OrdersService {
         const basePrice = Number(product.price);
         const discount = Number(product.discount) || 0;
         const gstPercentage = Number(product.gst_percentage) || 0;
-
         const discountedPrice = basePrice - (basePrice * discount) / 100;
 
         let totalPrice: number;
-
         if (product.is_gst_inclusive) {
           totalPrice = discountedPrice * item.quantity;
         } else {
@@ -183,44 +159,41 @@ export class OrdersService {
           totalPrice = (discountedPrice + gstAmount) * item.quantity;
         }
 
-        const orderDetail = this.orderDetailRepository.create({
-          product: product,
-          order: order,
+        const orderItem = this.orderItemRepository.create({
+          product,
+          order,
           product_name: product.name,
           quantity: item.quantity,
           original_price: product.original_price,
           price: basePrice,
-          discount: discount,
+          discount,
           gst_price: product.gst_price,
           gst_percentage: gstPercentage,
           is_gst_inclusive: product.is_gst_inclusive,
           total_price: totalPrice,
         });
 
-        return this.orderDetailRepository.save(orderDetail);
+        return this.orderItemRepository.save(orderItem);
       }),
     );
 
+    // Calculate summary
     const shippingCharge = createOrderDto.delivery_charge || 0;
-    order.shipping_charge = shippingCharge;
-
     const summary = orderItems.reduce(
       (acc, item) => {
-        const quantity = item.quantity;
-        const price = item.price;
-        const discountAmount = (item.discount / 100) * price;
+        const { quantity, price, discount, gst_percentage, gst_price } = item;
+        const discountAmount = (discount / 100) * price;
         const discountedPrice = price - discountAmount;
-        const gstRate = item.gst_percentage / 100;
+        const gstRate = gst_percentage / 100;
         const cgstRate = gstRate / 2;
         const sgstRate = gstRate / 2;
 
         acc.sub_total += price * quantity;
         acc.discount_amount += discountAmount * quantity;
-        acc.tax_amount += item.gst_price * quantity;
+        acc.tax_amount += gst_price * quantity;
         acc.cgst += discountedPrice * cgstRate * quantity;
         acc.sgst += discountedPrice * sgstRate * quantity;
-        acc.total_amount +=
-          discountedPrice * quantity + discountedPrice * gstRate * quantity;
+        acc.total_amount += discountedPrice * quantity + discountedPrice * gstRate * quantity;
 
         return acc;
       },
@@ -233,15 +206,18 @@ export class OrdersService {
         total_amount: 0,
       },
     );
-
     summary.total_amount += shippingCharge;
 
-    order.sub_total = summary.sub_total;
-    order.discount_amount = summary.discount_amount;
-    order.tax_amount = summary.tax_amount;
-    order.cgst = summary.cgst;
-    order.sgst = summary.sgst;
-    order.total_amount = summary.total_amount;
+    // Update order with summary
+    Object.assign(order, {
+      sub_total: summary.sub_total,
+      discount_amount: summary.discount_amount,
+      tax_amount: summary.tax_amount,
+      cgst: summary.cgst,
+      sgst: summary.sgst,
+      total_amount: summary.total_amount,
+      shipping_charge: shippingCharge,
+    });
 
     await this.orderRepository.save(order);
 
@@ -275,7 +251,7 @@ export class OrdersService {
   async findOne(id: number) {
     const order = await this.orderRepository.findOne({
       where: { id },
-      relations: ["customer", "order_details", "order_details.product", "shipping_address"],
+      relations: ["customer", "order_items", "order_items.product", "shipping_address"],
       order: { id: 'DESC' },
     });
 
@@ -403,8 +379,9 @@ export class OrdersService {
   }
 
   async generateInvoice(generateInvoiceDto: GenerateInvoiceDto) {
-    const order = await this.orderRepository.findOneBy({
-      id: generateInvoiceDto.order_id,
+    const order = await this.orderRepository.findOne({
+      where: { id: generateInvoiceDto.order_id },
+      relations: ['order_items'],
     });
     if (!order) {
       throw new ResponseDto(
@@ -437,7 +414,25 @@ export class OrdersService {
       order.status = 'cancelled';
     }
 
-    this.orderRepository.save(order);
+    await this.orderRepository.save(order);
+
+    await Promise.all(
+      generateInvoiceDto.items.map(async (item) => {
+      const orderItem = order.order_items.find(
+        (detail) => detail.id === item.item_id,
+      );
+
+      if (orderItem) {
+        orderItem.billed_quantity = item.quantity;
+
+        if (generateInvoiceDto.type === 'cancel') {
+        orderItem.cancelled_quantity = item.quantity;
+        }
+
+        await this.orderItemRepository.save(orderItem);
+      }
+      })
+    );
 
     return new ResponseDto(true, 'Invoice Created Successfully', 200);
   }

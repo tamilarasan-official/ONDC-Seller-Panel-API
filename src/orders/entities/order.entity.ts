@@ -11,7 +11,7 @@ import {
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
-import { OrderDetail } from './order-detail.entity';
+import { OrderItem } from './order-item.entity';
 import { CustomerShippingAddress } from 'src/customers/entities/customer-shipping-address.entity';
 import { Customer } from 'src/customers/entities/customer.entity';
 import { Invoice } from 'src/invoices/entities/invoice.entity';
@@ -40,10 +40,10 @@ export class Order {
   })
   customer: Customer;
 
-  @OneToMany(() => OrderDetail, (orderDetail) => orderDetail.order, {
+  @OneToMany(() => OrderItem, (orderItem) => orderItem.order, {
     cascade: true,
   })
-  order_details: OrderDetail[];
+  order_items: OrderItem[];
 
   @Column({ type: 'varchar', length: 255, nullable: false })
   order_through: string;

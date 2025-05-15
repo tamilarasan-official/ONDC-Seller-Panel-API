@@ -1,6 +1,6 @@
 import { Column, Entity, JoinColumn, ManyToOne, PrimaryGeneratedColumn } from "typeorm";
 import { Invoice } from "./invoice.entity";
-import { OrderDetail } from "src/orders/entities/order-detail.entity";
+import { OrderItem } from "src/orders/entities/order-item.entity";
 
 @Entity()
 export class InvoiceItem {
@@ -15,12 +15,10 @@ export class InvoiceItem {
     @JoinColumn({ name: 'invoice_id' })
     invoice: Invoice;
 
-    @ManyToOne(() => OrderDetail, (OrderDetail) => OrderDetail.invoice_items, {
+    @ManyToOne(() => OrderItem, {
         nullable: false,
-        onDelete: 'CASCADE',
     })
-    @JoinColumn({ name: 'order_item_id' })
-    order_item: OrderDetail;
+    order_item: OrderItem;
 
     @Column({ type: 'int', nullable: false })
     quantity: number;

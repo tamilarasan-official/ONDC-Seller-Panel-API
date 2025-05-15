@@ -4,11 +4,11 @@ import { Product } from 'src/products/entities/product.entity';
 import { InvoiceItem } from 'src/invoices/entities/invoice-item.entity';
 
 @Entity()
-export class OrderDetail {
+export class OrderItem {
   @PrimaryGeneratedColumn()
   id: number;
 
-  @ManyToOne(() => Order, (order) => order.order_details, {
+  @ManyToOne(() => Order, (order) => order.order_items, {
     nullable: false,
     onDelete: 'CASCADE',
   })
@@ -58,9 +58,4 @@ export class OrderDetail {
   @Column({ type: 'integer', default: 0 })
   returned_quantity: number;
 
-  @OneToMany(() => InvoiceItem, (invoiceItem) => invoiceItem.order_item, {
-    cascade: true,
-    eager: true,
-  })
-  invoice_items: InvoiceItem[];
 }
