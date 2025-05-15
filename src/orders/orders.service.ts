@@ -84,7 +84,7 @@ export class OrdersService {
     });
     if (!customer) {
       customer = this.customerRepository.create({
-        name: createOrderDto.contact_number,
+        name: createOrderDto.billing.name,
         phone: createOrderDto.billing.phone,
         email: createOrderDto.billing.email,
       });
