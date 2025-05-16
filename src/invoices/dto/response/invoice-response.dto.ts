@@ -1,7 +1,15 @@
+import { CustomerResponseDto } from "src/customers/dto/response/customer-response.dto";
+import { OrderCancelReasonResponseDto } from "src/order-cancel-reasons/dto/response/order-cancel-reason-response.dto";
+import { OrderReturnReasonResponseDto } from "src/order-return-reasons/dto/response/order-return-reason-response.dto";
+import { ShippingAddressResponseDto } from "src/orders/dto/response/order-response.dto";
+
 export class InvoiceResponseDto {
     id: number;
     order_id: number;
     code: string;
+    customer: CustomerResponseDto;
+    shipping: ShippingAddressResponseDto;
+    payment_method: string;
     invoice_date: Date;
     type: string;
     status: string;
@@ -11,8 +19,8 @@ export class InvoiceResponseDto {
     cgst: number;
     sgst: number;
     total_amount: number;
-    return_reason?: string;
-    cancel_reason?: string;
+    return_reason?: OrderReturnReasonResponseDto | null;
+    cancel_reason?: OrderCancelReasonResponseDto | null;
     items: InvoiceItemResponseDto[];
 }
 

@@ -154,7 +154,7 @@ export class InvoicesService {
 
     const [invoices, total] = await this.invoiceRepository.findAndCount({
       where: whereCondition,
-      relations: ['order', 'invoice_items', 'invoice_items.order_item', 'invoice_items.order_item.product'],
+      relations: ['order', 'invoice_items', 'invoice_items.order_item', 'invoice_items.order_item.product', 'cancel_reason', 'return_reason', 'order.customer', 'order.shipping_address'],
       order: { id: 'DESC' },
       skip: (page - 1) * limit,
       take: limit,
@@ -179,7 +179,7 @@ export class InvoicesService {
   async findOne(id: number) {
     const invoice = await this.invoiceRepository.findOne({
       where: { id },
-      relations: ['order', 'invoice_items', 'invoice_items.order_item', 'invoice_items.order_item.product'],
+      relations: ['order', 'invoice_items', 'invoice_items.order_item', 'invoice_items.order_item.product', 'cancel_reason', 'return_reason', 'order.customer', 'order.shipping_address'],
     });
 
     if(!invoice) {

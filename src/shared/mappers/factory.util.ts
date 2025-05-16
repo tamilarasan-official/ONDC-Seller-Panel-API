@@ -248,9 +248,10 @@ export class DtoFactory {
   }
 
   static orderCancelReasonDto(
-    orderCancelReason: OrderCancelReason,
-  ): OrderCancelReasonResponseDto {
-    return {
+    orderCancelReason: OrderCancelReason | null,
+  ): OrderCancelReasonResponseDto | null {
+    if(!orderCancelReason) return null;
+    return { 
       id: orderCancelReason.id,
       code: orderCancelReason.code,
       reason: orderCancelReason.reason,
@@ -261,8 +262,9 @@ export class DtoFactory {
   }
 
   static orderReturnReasonDto(
-    orderReturnReason: OrderReturnReason,
-  ): OrderReturnReasonResponseDto {
+    orderReturnReason: OrderReturnReason | null,
+  ): OrderReturnReasonResponseDto | null {
+    if(!orderReturnReason) return null;
     return {
       id: orderReturnReason.id,
       code: orderReturnReason.code,
@@ -277,6 +279,9 @@ export class DtoFactory {
       id: invoice.id,
       order_id: invoice.order.id,
       code: invoice.code,
+      customer: await this.customerListDto(invoice.order.customer),
+      shipping: await this.customerShippingAddressDto(invoice.order.shipping_address),
+      payment_method: invoice.order.payment_method,
       invoice_date: invoice.created_at,
       type: invoice.type,
       status: invoice.status,
@@ -286,8 +291,8 @@ export class DtoFactory {
       cgst: summary.cgst,
       sgst: summary.sgst,
       total_amount: summary.total,
-      return_reason: invoice.return_reason?.reason ?? '',
-      cancel_reason: invoice.cancel_reason?.reason ?? '',
+      return_reason: await this.orderReturnReasonDto(invoice.return_reason),
+      cancel_reason: await this.orderCancelReasonDto(invoice.cancel_reason),
       items: await Promise.all(invoiceItems.map((item) => this.invoiceItemDto(item))),
     };
   }
