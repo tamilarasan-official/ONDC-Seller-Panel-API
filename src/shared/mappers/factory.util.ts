@@ -285,6 +285,7 @@ export class DtoFactory {
       shipping: await this.customerShippingAddressDto(
         invoice.order.shipping_address,
       ),
+      store: invoice.order.store_data,
       payment_method: invoice.order.payment_method,
       invoice_date: invoice.created_at,
       type: invoice.type,

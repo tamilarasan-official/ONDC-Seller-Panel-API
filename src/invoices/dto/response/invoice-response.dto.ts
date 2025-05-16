@@ -9,6 +9,7 @@ export class InvoiceResponseDto {
     code: string;
     customer: CustomerResponseDto;
     shipping: ShippingAddressResponseDto;
+    store: object;
     payment_method: string;
     invoice_date: Date;
     type: string;
