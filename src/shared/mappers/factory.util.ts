@@ -41,6 +41,8 @@ import {
   InvoiceResponseDto,
 } from 'src/invoices/dto/response/invoice-response.dto';
 import { InvoiceItem } from 'src/invoices/entities/invoice-item.entity';
+import { Role } from 'src/roles/entities/role.entity';
+import { RoleResponseDto } from 'src/roles/dto/response/role-response.dto';
 
 export class DtoFactory {
   static storeListDto(store: Store): StoreListResponseDto {
@@ -250,8 +252,8 @@ export class DtoFactory {
   static orderCancelReasonDto(
     orderCancelReason: OrderCancelReason | null,
   ): OrderCancelReasonResponseDto | null {
-    if(!orderCancelReason) return null;
-    return { 
+    if (!orderCancelReason) return null;
+    return {
       id: orderCancelReason.id,
       code: orderCancelReason.code,
       reason: orderCancelReason.reason,
@@ -264,7 +266,7 @@ export class DtoFactory {
   static orderReturnReasonDto(
     orderReturnReason: OrderReturnReason | null,
   ): OrderReturnReasonResponseDto | null {
-    if(!orderReturnReason) return null;
+    if (!orderReturnReason) return null;
     return {
       id: orderReturnReason.id,
       code: orderReturnReason.code,
@@ -280,7 +282,9 @@ export class DtoFactory {
       order_id: invoice.order.id,
       code: invoice.code,
       customer: await this.customerListDto(invoice.order.customer),
-      shipping: await this.customerShippingAddressDto(invoice.order.shipping_address),
+      shipping: await this.customerShippingAddressDto(
+        invoice.order.shipping_address,
+      ),
       payment_method: invoice.order.payment_method,
       invoice_date: invoice.created_at,
       type: invoice.type,
@@ -293,11 +297,15 @@ export class DtoFactory {
       total_amount: summary.total,
       return_reason: await this.orderReturnReasonDto(invoice.return_reason),
       cancel_reason: await this.orderCancelReasonDto(invoice.cancel_reason),
-      items: await Promise.all(invoiceItems.map((item) => this.invoiceItemDto(item))),
+      items: await Promise.all(
+        invoiceItems.map((item) => this.invoiceItemDto(item)),
+      ),
     };
   }
 
-  static async invoiceDtoArray(invoices: Invoice[]): Promise<InvoiceResponseDto[]> {
+  static async invoiceDtoArray(
+    invoices: Invoice[],
+  ): Promise<InvoiceResponseDto[]> {
     return Promise.all(invoices.map((invoice) => this.invoiceDto(invoice)));
   }
 
@@ -314,7 +322,9 @@ export class DtoFactory {
     };
   }
 
-  static async invoiceItemDto(invoiceItem: InvoiceItem): Promise<InvoiceItemResponseDto> {
+  static async invoiceItemDto(
+    invoiceItem: InvoiceItem,
+  ): Promise<InvoiceItemResponseDto> {
     const orderItemDto = this.orderItemDto(invoiceItem.order_item);
     const productIdDto = this.productIdDto(invoiceItem.order_item.product);
 
@@ -337,9 +347,7 @@ export class DtoFactory {
     };
   }
 
-  static async itemPriceCalculation(
-    itemsOrItem: InvoiceItem[] | InvoiceItem,
-  ) {
+  static async itemPriceCalculation(itemsOrItem: InvoiceItem[] | InvoiceItem) {
     const itemsArray = Array.isArray(itemsOrItem) ? itemsOrItem : [itemsOrItem];
 
     const invoiceItems = itemsArray.map((item) => {
@@ -411,5 +419,19 @@ export class DtoFactory {
       items: invoiceItems,
       summary,
     };
+  }
+
+  static roleDto(role: Role): RoleResponseDto {
+    return {
+      id: role.id,
+      name: role.name,
+      description: role.description ?? '',
+      status: role.status,
+      permissions: role.permissions ?? {},
+    };
+  }
+
+  static roleDtoArray(roles: Role[]): RoleResponseDto[] {
+    return roles.map((role) => this.roleDto(role));
   }
 }
