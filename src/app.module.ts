@@ -21,6 +21,7 @@ import { OrdersModule } from './orders/orders.module';
 import { OrganizationModule } from './organization/organization.module';
 import { HandlebarsAdapter } from '@nestjs-modules/mailer/dist/adapters/handlebars.adapter';
 import { InvoicesModule } from './invoices/invoices.module';
+import { RolesModule } from './roles/roles.module';
 
 
 @Module({
@@ -82,6 +83,7 @@ import { InvoicesModule } from './invoices/invoices.module';
     OrdersModule,
     OrganizationModule,
     InvoicesModule,
+    RolesModule,
   ],
   controllers: [AppController],
   providers: [AppService],
