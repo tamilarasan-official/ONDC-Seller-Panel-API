@@ -14,3 +14,14 @@ export class ProductListResponseDto {
 export class ProductIdResponseDto {
     id: number;
 }
+
+export class productPriceResponseDto {
+    id: number;
+    name: string;
+    original_price: number;
+    price: number;
+    discount: number;
+    gst_percentage: number;
+    gst_price: number;
+    is_gst_inclusive: boolean;
+}

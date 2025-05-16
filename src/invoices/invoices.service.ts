@@ -2,13 +2,14 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Order } from 'src/orders/entities/order.entity';
 import { Invoice } from './entities/invoice.entity';
-import { Repository, DataSource } from 'typeorm';
+import { Repository, DataSource, In } from 'typeorm';
 import { InvoiceItem } from './entities/invoice-item.entity';
 import { OrderItem } from 'src/orders/entities/order-item.entity';
 import { OrderCancelReason } from 'src/order-cancel-reasons/entities/order-cancel-reason.entity';
 import { OrderReturnReason } from 'src/order-return-reasons/entities/order-return-reason.entity';
 import { ResponseDto } from 'src/shared/response.dto';
 import { GenerateInvoiceDto } from 'src/orders/dto/generate-invoice.dto';
+import { DtoFactory } from 'src/shared/mappers/factory.util';
 
 @Injectable()
 export class InvoicesService {
@@ -51,7 +52,6 @@ export class InvoicesService {
       relations: ['invoice_items', 'invoice_items.order_item'],
     });
 
-    // Pre-validate all items
     for (const item of items) {
       const orderItem = order.order_items.find(
         (detail) => detail.id === item.item_id,
@@ -135,5 +135,60 @@ export class InvoicesService {
         [],
       );
     }
+  }
+
+  async findAll(page: number, limit: number, type) {
+
+    let whereCondition: any = {};
+    switch (type) {
+      case 'return':
+      whereCondition.type = 'return';
+      break;
+      case 'bill':
+      whereCondition.type = In(['bill', 'cancel']);
+      break;
+      case 'cancel':
+      whereCondition.type = 'cancel';
+      break;
+    }
+
+    const [invoices, total] = await this.invoiceRepository.findAndCount({
+      where: whereCondition,
+      relations: ['order', 'invoice_items', 'invoice_items.order_item', 'invoice_items.order_item.product'],
+      order: { id: 'DESC' },
+      skip: (page - 1) * limit,
+      take: limit,
+    });
+
+    if (invoices.length === 0) {
+      return new ResponseDto(false, 'No invoices found', 404, []);
+    }
+
+    const result = await DtoFactory.invoiceDtoArray(invoices);
+
+    return new ResponseDto(true, 'Invoices retrieved successfully', 200, {
+      invoice: result,
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+    });
+    
+  }
+
+  async findOne(id: number) {
+    const invoice = await this.invoiceRepository.findOne({
+      where: { id },
+      relations: ['order', 'invoice_items', 'invoice_items.order_item', 'invoice_items.order_item.product'],
+    });
+
+    if(!invoice) {
+      return new ResponseDto(false, 'Invoice not found', 404);
+    }
+
+    const result = await DtoFactory.invoiceDto(invoice);
+
+    return new ResponseDto(true, 'Invoice retrieved successfully', 200, result);
+    
   }
 }
