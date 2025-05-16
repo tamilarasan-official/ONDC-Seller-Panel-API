@@ -175,4 +175,20 @@ export class InvoicesService {
     });
     
   }
+
+  async findOne(id: number) {
+    const invoice = await this.invoiceRepository.findOne({
+      where: { id },
+      relations: ['order', 'invoice_items', 'invoice_items.order_item', 'invoice_items.order_item.product'],
+    });
+
+    if(!invoice) {
+      return new ResponseDto(false, 'Invoice not found', 404);
+    }
+
+    const result = await DtoFactory.invoiceDto(invoice);
+
+    return new ResponseDto(true, 'Invoice retrieved successfully', 200, result);
+    
+  }
 }

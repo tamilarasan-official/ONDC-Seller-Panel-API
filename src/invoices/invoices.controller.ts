@@ -16,4 +16,9 @@ export class InvoicesController {
     return this.invoicesService.findAll(page, limit, type);
   }
 
+  @Get(':id')
+  findOne(@Param('id') id: number) {
+    return this.invoicesService.findOne(+id);
+  }
+
 }
