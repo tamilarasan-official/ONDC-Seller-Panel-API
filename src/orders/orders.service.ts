@@ -471,12 +471,14 @@ export class OrdersService {
       ],
     });
 
+    // Map each item to its highest status from invoices (excluding returns)
     const itemStatusMap = new Map<number, string>();
 
     for (const item of order.order_items) {
       let highestStatus: string | null = null;
 
       for (const inv of order.invoices) {
+        if (inv.type === 'return') continue; // ignore return invoices here
         for (const invItem of inv.invoice_items) {
           if (invItem.order_item.id === item.id) {
             if (
@@ -501,9 +503,11 @@ export class OrdersService {
     const only = (arr: string[], value: string) =>
       arr.every((s) => s === value);
 
+    // Utility: total qty for an item by invoice type (bill, cancel)
     function getTotalQtyByType(itemId: number, type: string): number {
       return order.invoices.reduce((sum, inv) => {
-        if (inv.type === type) {
+        if (inv.type === type && inv.type !== 'return') {
+          // exclude return invoices
           for (const invItem of inv.invoice_items) {
             if (invItem.order_item.id === itemId) {
               sum += invItem.quantity ?? 0;
@@ -514,81 +518,125 @@ export class OrdersService {
       }, 0);
     }
 
+    // New utility: total qty in invoices filtered by type and status (used for shipped/completed qty)
+    function getTotalQtyByTypeAndStatus(
+      type: string,
+      statusList: string[],
+    ): number {
+      return order.invoices.reduce((sum, inv) => {
+        if (inv.type === type && statusList.includes(inv.status)) {
+          for (const invItem of inv.invoice_items) {
+            sum += invItem.quantity ?? 0;
+          }
+        }
+        return sum;
+      }, 0);
+    }
+
+    const totalOrderedQty = order.order_items.reduce(
+      (sum, item) => sum + item.quantity,
+      0,
+    );
+
+    // Check if all items are fully processed (billed + cancelled cover full quantity)
     const allItemsFullyProcessed = order.order_items.every((item) => {
       const billedQty = getTotalQtyByType(item.id, 'bill');
       const cancelledQty = getTotalQtyByType(item.id, 'cancel');
-      const returnedQty = 0;
-
-      return billedQty + cancelledQty + returnedQty >= item.quantity;
+      // returns excluded here
+      return billedQty + cancelledQty >= item.quantity;
     });
 
+    // Check if all items cancelled
     const allItemsCancelled = order.order_items.every((item) => {
       const cancelledQty = getTotalQtyByType(item.id, 'cancel');
       return cancelledQty >= item.quantity;
     });
 
+    // Relevant invoices for status checks — exclude cancel and return invoices
     const relevantInvoices = order.invoices.filter(
-      (inv) => inv.type !== 'cancel',
+      (inv) => inv.type !== 'cancel' && inv.type !== 'return',
     );
+
+    const invoiceStatusesFiltered = relevantInvoices.map((inv) => inv.status);
+
+    // Calculate quantities for billed and shipped (shippingStatuses)
+    const totalBilledQty = getTotalQtyByTypeAndStatus('bill', ['billed']);
+    const totalShippedQty = getTotalQtyByTypeAndStatus(
+      'bill',
+      shippingStatuses,
+    );
+    const totalDeliveredQty = getTotalQtyByTypeAndStatus('bill', ['delivered']);
 
     let newOrderStatus = order.status;
 
     if (allItemsCancelled) {
       newOrderStatus = 'cancelled';
-    } else {
-      const invoiceStatusesFiltered = relevantInvoices.map((inv) => inv.status);
+    } else if (
+      totalDeliveredQty === totalOrderedQty &&
+      invoiceStatusesFiltered.every((s) => s === 'delivered')
+    ) {
+      // All delivered
+      newOrderStatus = 'completed';
+    } else if (totalDeliveredQty > 0) {
+      // Partial delivered
+      newOrderStatus = 'part-completed';
+    } else if (
+      totalShippedQty === totalOrderedQty &&
+      invoiceStatusesFiltered.every((s) => shippingStatuses.includes(s))
+    ) {
+      // Fully shipped
+      newOrderStatus = 'shipped';
+    } else if (totalShippedQty > 0) {
+      // Partially shipped
+      newOrderStatus = 'part-shipped';
+    } else if (allItemsFullyProcessed) {
+      // All billed or cancelled fully processed but no shipping/delivery yet
+      const nonCancelledStatuses = statuses.filter((s) => s !== 'cancelled');
 
-      const allInvoicesDelivered =
-        invoiceStatusesFiltered.length > 0 &&
-        invoiceStatusesFiltered.every((s) => s === 'delivered');
-
-      const someInvoicesDelivered = invoiceStatusesFiltered.some(
-        (s) => s === 'delivered',
-      );
-
-      const allInvoicesShipped =
-        invoiceStatusesFiltered.length > 0 &&
-        invoiceStatusesFiltered.every((s) => shippingStatuses.includes(s));
-
-      const someInvoicesShipped = invoiceStatusesFiltered.some((s) =>
-        shippingStatuses.includes(s),
-      );
-
-      if (allInvoicesDelivered) {
-        newOrderStatus = 'completed';
-      } else if (someInvoicesDelivered) {
-        newOrderStatus = 'part-completed';
-      } else if (allInvoicesShipped) {
-        newOrderStatus = 'shipped';
-      } else if (someInvoicesShipped) {
-        newOrderStatus = 'part-shipped';
-      } else if (only(statuses, 'delivered')) {
-        newOrderStatus = 'completed';
-      } else if (allItemsFullyProcessed) {
-        const nonCancelledStatuses = statuses.filter((s) => s !== 'cancelled');
-
-        if (nonCancelledStatuses.every((s) => s === 'billed')) {
-          newOrderStatus = 'billed';
-        } else if (some(nonCancelledStatuses, shippingStatuses)) {
-          if (nonCancelledStatuses.every((s) => shippingStatuses.includes(s))) {
-            newOrderStatus = 'shipped';
-          } else {
-            newOrderStatus = 'part-shipped';
-          }
-        }
-      } else {
-        const anyItemPartiallyBilled = order.order_items.some((item) => {
-          const billedQty = getTotalQtyByType(item.id, 'bill');
-          const cancelledQty = getTotalQtyByType(item.id, 'cancel');
-          const returnedQty = 0;
-          return billedQty > 0 && billedQty + cancelledQty < item.quantity;
-        });
-
-        if (anyItemPartiallyBilled) {
-          newOrderStatus = 'part-billed';
-        } else if (some(statuses, shippingStatuses)) {
+      if (nonCancelledStatuses.every((s) => s === 'billed')) {
+        newOrderStatus = 'billed';
+      } else if (some(nonCancelledStatuses, shippingStatuses)) {
+        if (nonCancelledStatuses.every((s) => shippingStatuses.includes(s))) {
+          newOrderStatus = 'shipped';
+        } else {
           newOrderStatus = 'part-shipped';
         }
+      }
+    } else {
+      // Check for partially billed items
+      const anyItemPartiallyBilled = order.order_items.some((item) => {
+        const billedQty = getTotalQtyByType(item.id, 'bill');
+        const cancelledQty = getTotalQtyByType(item.id, 'cancel');
+        return billedQty > 0 && billedQty + cancelledQty < item.quantity;
+      });
+
+      if (anyItemPartiallyBilled) {
+        newOrderStatus = 'part-billed';
+      } else if (some(statuses, shippingStatuses)) {
+        newOrderStatus = 'part-shipped';
+      }
+    }
+
+    const returnStatuses = ['return-delivered', 'liquidated'];
+
+    const regularInvoices = order.invoices.filter(
+      (inv) => inv.type !== 'cancel' && inv.type !== 'return',
+    );
+    const returnInvoices = order.invoices.filter(
+      (inv) => inv.type === 'return',
+    );
+
+    const allRegularDelivered =
+      regularInvoices.length > 0 &&
+      regularInvoices.every((inv) => inv.status === 'delivered');
+
+    const allReturnsSettled =
+      returnInvoices.length === 0 ||
+      returnInvoices.every((inv) => returnStatuses.includes(inv.status));
+
+    if (order.status === 'part-completed' || newOrderStatus === 'completed') {
+      if (!(allRegularDelivered && allReturnsSettled)) {
+        newOrderStatus = 'part-completed';
       }
     }
 

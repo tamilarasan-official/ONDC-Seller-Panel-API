@@ -44,7 +44,7 @@ export class InvoicesService {
     private readonly orderService: OrdersService,
 
     @InjectRepository(Product)
-    private readonly productRepository: Repository<Product>
+    private readonly productRepository: Repository<Product>,
   ) {}
 
   async generate(generateInvoiceDto: GenerateInvoiceDto) {
@@ -60,7 +60,7 @@ export class InvoicesService {
     }
 
     const existingInvoices = await this.invoiceRepository.find({
-      where: { order: { id: order.id } },
+      where: { order: { id: order.id }, type: In(['bill', 'cancel']) },
       relations: ['invoice_items', 'invoice_items.order_item'],
     });
 
@@ -123,9 +123,10 @@ export class InvoicesService {
           });
 
           if (!orderItem) {
-            throw new ResponseDto(false,
+            throw new ResponseDto(
+              false,
               `Order item not found for item_id: ${item.item_id}`,
-              404
+              404,
             );
           }
 
@@ -240,7 +241,7 @@ export class InvoicesService {
       return new ResponseDto(false, 'Invoice not found', 404);
     }
 
-    const statusFlow = [
+    const normalStatusFlow = [
       'billed',
       'packed',
       'agent-assigned',
@@ -250,22 +251,65 @@ export class InvoicesService {
       'cancelled',
     ];
 
+    const returnStatusFlow = [
+      'created',
+      'approved',
+      'return-picked',
+      'return-pick-failed',
+      'return-delivered',
+      'rejected',
+      'liquidated',
+    ];
+
+    const currentStatus = invoice.status;
     const newStatus = updateInvoiceStatusDto.status;
 
-    const currentStatusIndex = statusFlow.indexOf(invoice.status);
-    const newStatusIndex = statusFlow.indexOf(newStatus);
+    if (normalStatusFlow.includes(currentStatus)) {
+      if (!normalStatusFlow.includes(newStatus)) {
+        return new ResponseDto(
+          false,
+          'Provided status invalid for normal invoice',
+          400,
+        );
+      }
+      const currentIndex = normalStatusFlow.indexOf(currentStatus);
+      const newIndex = normalStatusFlow.indexOf(newStatus);
 
-    if (currentStatusIndex === -1) {
+      if (['cancelled', 'delivered'].includes(currentStatus)) {
+        return new ResponseDto(false, 'Invoice already in final status', 400);
+      }
+      if (newIndex < currentIndex) {
+        return new ResponseDto(false, 'Cannot move to a previous status', 400);
+      }
+    } else if (returnStatusFlow.includes(currentStatus)) {
+      if (!returnStatusFlow.includes(newStatus)) {
+        return new ResponseDto(
+          false,
+          'Provided status invalid for return invoice',
+          400,
+        );
+      }
+      const currentIndex = returnStatusFlow.indexOf(currentStatus);
+      const newIndex = returnStatusFlow.indexOf(newStatus);
+
+      if (
+        ['rejected', 'liquidated', 'return-delivered'].includes(currentStatus)
+      ) {
+        return new ResponseDto(
+          false,
+          'Return invoice already in final status',
+          400,
+        );
+      }
+      if (newIndex < currentIndex) {
+        return new ResponseDto(
+          false,
+          'Cannot move to a previous return status',
+          400,
+        );
+      }
+    } else {
       return new ResponseDto(false, 'Current invoice status invalid', 400);
-    }
-    if (newStatusIndex === -1) {
-      return new ResponseDto(false, 'Provided status invalid', 400);
-    }
-    if (['cancelled', 'delivered'].includes(invoice.status)) {
-      return new ResponseDto(false, 'Invoice already in final status', 400);
-    }
-    if (newStatusIndex < currentStatusIndex) {
-      return new ResponseDto(false, 'Cannot move to a previous status', 400);
     }
 
     invoice.status = newStatus;
@@ -304,14 +348,13 @@ export class InvoicesService {
     const savedInvoice = await this.invoiceRepository.save(invoice);
 
     for (const item of items) {
-
       const product = await this.productRepository.findOne({
         where: {
-          id: item.product_id
-        }
+          id: item.product_id,
+        },
       });
 
-      if(!product) {
+      if (!product) {
         throw new ResponseDto(false, 'Product not found', 404);
       }
 
