@@ -8,10 +8,14 @@ import { OrderItem } from 'src/orders/entities/order-item.entity';
 import { OrderCancelReason } from 'src/order-cancel-reasons/entities/order-cancel-reason.entity';
 import { OrderReturnReason } from 'src/order-return-reasons/entities/order-return-reason.entity';
 import { ResponseDto } from 'src/shared/response.dto';
-import { GenerateInvoiceDto } from 'src/orders/dto/generate-invoice.dto';
+import {
+  GenerateInvoiceDto,
+  ReturnInvoiceDto,
+} from 'src/orders/dto/generate-invoice.dto';
 import { DtoFactory } from 'src/shared/mappers/factory.util';
 import { UpdateInvoiceStatusDto } from './dto/update-invoice-status.dto';
 import { OrdersService } from 'src/orders/orders.service';
+import { Product } from 'src/products/entities/product.entity';
 
 @Injectable()
 export class InvoicesService {
@@ -38,6 +42,9 @@ export class InvoicesService {
 
     @Inject(forwardRef(() => OrdersService))
     private readonly orderService: OrdersService,
+
+    @InjectRepository(Product)
+    private readonly productRepository: Repository<Product>
   ) {}
 
   async generate(generateInvoiceDto: GenerateInvoiceDto) {
@@ -49,7 +56,7 @@ export class InvoicesService {
     });
 
     if (!order) {
-      return new ResponseDto(false, 'Order not found', 404, []);
+      throw new ResponseDto(false, 'Order not found', 404, []);
     }
 
     const existingInvoices = await this.invoiceRepository.find({
@@ -71,7 +78,7 @@ export class InvoicesService {
         return sum + (invoiceItem ? invoiceItem.quantity : 0);
       }, 0);
       if (item.quantity + totalInvoicedQuantity > orderItem.quantity) {
-        return new ResponseDto(
+        throw new ResponseDto(
           false,
           `Total quantity for item ${item.item_id} exceeds available quantity`,
           400,
@@ -93,7 +100,7 @@ export class InvoicesService {
         if (type === 'cancel') {
           invoice.status = 'cancelled';
           if (!cancel_reason_id) {
-            throw new Error('Cancel reason is required');
+            throw new ResponseDto(false, 'Cancel reason is required', 400);
           }
           const cancelReason = await manager
             .getRepository(OrderCancelReason)
@@ -101,7 +108,7 @@ export class InvoicesService {
               where: { id: cancel_reason_id },
             });
           if (!cancelReason) {
-            throw new Error('Invalid cancel reason');
+            throw new ResponseDto(false, 'Invalid cancel reason', 404);
           }
           invoice.cancel_reason = cancelReason;
         } else {
@@ -116,8 +123,9 @@ export class InvoicesService {
           });
 
           if (!orderItem) {
-            throw new Error(
+            throw new ResponseDto(false,
               `Order item not found for item_id: ${item.item_id}`,
+              404
             );
           }
 
@@ -164,7 +172,7 @@ export class InvoicesService {
         'invoice_items.order_item',
         'invoice_items.order_item.product',
         'cancel_reason',
-        'return_reason',
+        'invoice_items.return_reason',
         'order.customer',
         'order.shipping_address',
       ],
@@ -197,7 +205,7 @@ export class InvoicesService {
         'invoice_items.order_item',
         'invoice_items.order_item.product',
         'cancel_reason',
-        'return_reason',
+        'invoice_items.return_reason',
         'order.customer',
         'order.shipping_address',
       ],
@@ -270,5 +278,78 @@ export class InvoicesService {
     }
 
     return new ResponseDto(true, 'Invoice Status updated successfully', 200);
+  }
+
+  async returnInvoice(returnInvoiceDto: ReturnInvoiceDto) {
+    const { order_id, items, is_from_buyer, external_reference_value } =
+      returnInvoiceDto;
+
+    const order = await this.orderRepository.findOne({
+      where: { id: order_id },
+      relations: ['order_items'],
+    });
+
+    if (!order) {
+      throw new ResponseDto(false, `Order not found`, 404);
+    }
+
+    const invoice = this.invoiceRepository.create({
+      order,
+      is_from_buyer,
+      external_reference_value,
+      type: 'return',
+      status: 'created',
+    });
+
+    const savedInvoice = await this.invoiceRepository.save(invoice);
+
+    for (const item of items) {
+
+      const product = await this.productRepository.findOne({
+        where: {
+          id: item.product_id
+        }
+      });
+
+      if(!product) {
+        throw new ResponseDto(false, 'Product not found', 404);
+      }
+
+      const orderItem = await this.orderItemRepository.findOne({
+        where: {
+          order: { id: order.id },
+          product: { id: product.id },
+        },
+        relations: ['order', 'product'],
+      });
+
+      if (!orderItem) {
+        throw new ResponseDto(false, `Order item not found`, 404);
+      }
+
+      const returnReason = await this.orderReturnReasonRepository.findOne({
+        where: {
+          code: item.return_reason,
+        },
+      });
+
+      if (!returnReason) {
+        throw new ResponseDto(false, `Invalid return reason`, 404);
+      }
+
+      const invoiceItem = this.invoiceItemRepository.create({
+        invoice: savedInvoice,
+        order_item: orderItem,
+        quantity: item.quantity,
+        ttl_approval: item.ttl_approval,
+        ttl_reverseqc: item.ttl_reverseqc,
+        return_image: item.return_image,
+        return_reason: returnReason,
+      });
+
+      await this.invoiceItemRepository.save(invoiceItem);
+    }
+
+    return new ResponseDto(true, 'Invoice generated successfully', 201, []);
   }
 }

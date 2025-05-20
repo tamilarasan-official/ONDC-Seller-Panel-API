@@ -2,7 +2,6 @@ import { Order } from "src/orders/entities/order.entity";
 import { Column, CreateDateColumn, Entity, Generated, JoinColumn, ManyToOne, OneToMany, PrimaryGeneratedColumn, UpdateDateColumn } from "typeorm";
 import { InvoiceItem } from "./invoice-item.entity";
 import { OrderCancelReason } from "src/order-cancel-reasons/entities/order-cancel-reason.entity";
-import { OrderReturnReason } from "src/order-return-reasons/entities/order-return-reason.entity";
 
 @Entity()
 export class Invoice {
@@ -40,12 +39,11 @@ export class Invoice {
     @JoinColumn({ name: 'cancel_reason_id' })
     cancel_reason: OrderCancelReason;
 
-    @ManyToOne(() => OrderReturnReason, {
-        nullable: true,
-        onDelete: 'SET NULL',
-    })
-    @JoinColumn({ name: 'return_reason_id' })
-    return_reason: OrderReturnReason;
+    @Column({ type: 'varchar', length: 191, nullable: true})
+    external_reference_value: string;
+
+    @Column({ type: 'boolean', nullable: true})
+    is_from_buyer: boolean;
     
     @CreateDateColumn({ type: 'timestamp' })
     created_at: Date;

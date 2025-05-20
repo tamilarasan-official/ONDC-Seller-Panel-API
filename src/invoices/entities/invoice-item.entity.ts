@@ -1,25 +1,47 @@
-import { Column, Entity, JoinColumn, ManyToOne, PrimaryGeneratedColumn } from "typeorm";
-import { Invoice } from "./invoice.entity";
-import { OrderItem } from "src/orders/entities/order-item.entity";
+import {
+  Column,
+  Entity,
+  JoinColumn,
+  ManyToOne,
+  PrimaryGeneratedColumn,
+} from 'typeorm';
+import { Invoice } from './invoice.entity';
+import { OrderItem } from 'src/orders/entities/order-item.entity';
+import { OrderReturnReason } from 'src/order-return-reasons/entities/order-return-reason.entity';
 
 @Entity()
 export class InvoiceItem {
+  @PrimaryGeneratedColumn()
+  id: number;
 
-    @PrimaryGeneratedColumn()
-    id: number;
+  @ManyToOne(() => Invoice, (invoice) => invoice.invoice_items, {
+    nullable: false,
+    onDelete: 'CASCADE',
+  })
+  @JoinColumn({ name: 'invoice_id' })
+  invoice: Invoice;
 
-    @ManyToOne(() => Invoice, (invoice) => invoice.invoice_items, {
-        nullable: false,
-        onDelete: 'CASCADE',
-    })
-    @JoinColumn({ name: 'invoice_id' })
-    invoice: Invoice;
+  @ManyToOne(() => OrderItem, {
+    nullable: false,
+  })
+  order_item: OrderItem;
 
-    @ManyToOne(() => OrderItem, {
-        nullable: false,
-    })
-    order_item: OrderItem;
+  @Column({ type: 'int', nullable: false })
+  quantity: number;
 
-    @Column({ type: 'int', nullable: false })
-    quantity: number;
+  @ManyToOne(() => OrderReturnReason, {
+    nullable: true,
+    onDelete: 'SET NULL',
+  })
+  @JoinColumn({ name: 'return_reason_id' })
+  return_reason: OrderReturnReason;
+
+  @Column({ type: 'varchar', length: 191, nullable: true})
+  ttl_approval: string;
+
+  @Column({ type: 'varchar', length: 191, nullable: true})
+  ttl_reverseqc: string;
+
+  @Column({type: 'text', nullable: true})
+  return_image: string;
 }

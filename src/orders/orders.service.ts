@@ -16,7 +16,10 @@ import { OrderCancelReason } from 'src/order-cancel-reasons/entities/order-cance
 import { Invoice } from 'src/invoices/entities/invoice.entity';
 import { InvoiceItem } from 'src/invoices/entities/invoice-item.entity';
 import { InvoicesService } from 'src/invoices/invoices.service';
-import { GenerateInvoiceDto } from './dto/generate-invoice.dto';
+import {
+  GenerateInvoiceDto,
+  ReturnInvoiceDto,
+} from './dto/generate-invoice.dto';
 import { DtoFactory } from 'src/shared/mappers/factory.util';
 
 @Injectable()
@@ -593,5 +596,27 @@ export class OrdersService {
     await this.orderRepository.save(order);
 
     return new ResponseDto(true, 'Status updated successfully', 200);
+  }
+
+  async returnInvoice(returnInvoiceDto: ReturnInvoiceDto) {
+    const order = await this.orderRepository.findOne({
+      where: { id: returnInvoiceDto.order_id },
+      relations: ['order_items'],
+    });
+    if (!order) {
+      throw new ResponseDto(
+        false,
+        `Order with id ${returnInvoiceDto.order_id} not found`,
+        404,
+      );
+    }
+
+    const invoice = await this.invoiceService.returnInvoice(returnInvoiceDto);
+
+    if (!invoice) {
+      return new ResponseDto(false, 'Error generating return invoice', 400);
+    }
+
+    return new ResponseDto(true, 'Invoice Created Successfully', 200);
   }
 }
