@@ -1,6 +1,7 @@
 import { Controller, Get, Post, Body, Patch, Param, Delete, Query } from '@nestjs/common';
 import { InvoicesService } from './invoices.service';
 import { GenerateInvoiceDto } from 'src/orders/dto/generate-invoice.dto';
+import { UpdateInvoiceStatusDto } from './dto/update-invoice-status.dto';
 
 @Controller('invoices')
 export class InvoicesController {
@@ -19,6 +20,11 @@ export class InvoicesController {
   @Get(':id')
   findOne(@Param('id') id: number) {
     return this.invoicesService.findOne(+id);
+  }
+
+  @Patch(':id')
+  updateStatus(@Param('id') id: number, @Body() updateInvoiceStatusDto: UpdateInvoiceStatusDto) {
+    return this.invoicesService.updateStatus(+id, updateInvoiceStatusDto);
   }
 
 }

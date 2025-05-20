@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { forwardRef, Inject, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Order } from 'src/orders/entities/order.entity';
 import { Invoice } from './entities/invoice.entity';
@@ -10,6 +10,8 @@ import { OrderReturnReason } from 'src/order-return-reasons/entities/order-retur
 import { ResponseDto } from 'src/shared/response.dto';
 import { GenerateInvoiceDto } from 'src/orders/dto/generate-invoice.dto';
 import { DtoFactory } from 'src/shared/mappers/factory.util';
+import { UpdateInvoiceStatusDto } from './dto/update-invoice-status.dto';
+import { OrdersService } from 'src/orders/orders.service';
 
 @Injectable()
 export class InvoicesService {
@@ -33,6 +35,9 @@ export class InvoicesService {
     private readonly orderReturnReasonRepository: Repository<OrderReturnReason>,
 
     private readonly dataSource: DataSource,
+
+    @Inject(forwardRef(() => OrdersService))
+    private readonly orderService: OrdersService,
   ) {}
 
   async generate(generateInvoiceDto: GenerateInvoiceDto) {
@@ -138,23 +143,31 @@ export class InvoicesService {
   }
 
   async findAll(page: number, limit: number, type) {
-
     let whereCondition: any = {};
     switch (type) {
       case 'return':
-      whereCondition.type = 'return';
-      break;
+        whereCondition.type = 'return';
+        break;
       case 'bill':
-      whereCondition.type = In(['bill', 'cancel']);
-      break;
+        whereCondition.type = In(['bill', 'cancel']);
+        break;
       case 'cancel':
-      whereCondition.type = 'cancel';
-      break;
+        whereCondition.type = 'cancel';
+        break;
     }
 
     const [invoices, total] = await this.invoiceRepository.findAndCount({
       where: whereCondition,
-      relations: ['order', 'invoice_items', 'invoice_items.order_item', 'invoice_items.order_item.product', 'cancel_reason', 'return_reason', 'order.customer', 'order.shipping_address'],
+      relations: [
+        'order',
+        'invoice_items',
+        'invoice_items.order_item',
+        'invoice_items.order_item.product',
+        'cancel_reason',
+        'return_reason',
+        'order.customer',
+        'order.shipping_address',
+      ],
       order: { id: 'DESC' },
       skip: (page - 1) * limit,
       take: limit,
@@ -173,22 +186,89 @@ export class InvoicesService {
       limit,
       totalPages: Math.ceil(total / limit),
     });
-    
   }
 
   async findOne(id: number) {
     const invoice = await this.invoiceRepository.findOne({
       where: { id },
-      relations: ['order', 'invoice_items', 'invoice_items.order_item', 'invoice_items.order_item.product', 'cancel_reason', 'return_reason', 'order.customer', 'order.shipping_address'],
+      relations: [
+        'order',
+        'invoice_items',
+        'invoice_items.order_item',
+        'invoice_items.order_item.product',
+        'cancel_reason',
+        'return_reason',
+        'order.customer',
+        'order.shipping_address',
+      ],
     });
 
-    if(!invoice) {
+    if (!invoice) {
       return new ResponseDto(false, 'Invoice not found', 404);
     }
 
     const result = await DtoFactory.invoiceDto(invoice);
 
     return new ResponseDto(true, 'Invoice retrieved successfully', 200, result);
-    
+  }
+
+  async updateStatus(
+    id: number,
+    updateInvoiceStatusDto: UpdateInvoiceStatusDto,
+  ) {
+    const invoice = await this.invoiceRepository.findOne({
+      where: { id },
+      relations: [
+        'order',
+        'invoice_items',
+        'invoice_items.order_item',
+        'order.order_items',
+        'order.invoices',
+        'order.invoices.invoice_items',
+      ],
+    });
+
+    if (!invoice) {
+      return new ResponseDto(false, 'Invoice not found', 404);
+    }
+
+    const statusFlow = [
+      'billed',
+      'packed',
+      'agent-assigned',
+      'picked',
+      'out-of-delivery',
+      'delivered',
+      'cancelled',
+    ];
+
+    const newStatus = updateInvoiceStatusDto.status;
+
+    const currentStatusIndex = statusFlow.indexOf(invoice.status);
+    const newStatusIndex = statusFlow.indexOf(newStatus);
+
+    if (currentStatusIndex === -1) {
+      return new ResponseDto(false, 'Current invoice status invalid', 400);
+    }
+    if (newStatusIndex === -1) {
+      return new ResponseDto(false, 'Provided status invalid', 400);
+    }
+    if (['cancelled', 'delivered'].includes(invoice.status)) {
+      return new ResponseDto(false, 'Invoice already in final status', 400);
+    }
+    if (newStatusIndex < currentStatusIndex) {
+      return new ResponseDto(false, 'Cannot move to a previous status', 400);
+    }
+
+    invoice.status = newStatus;
+    await this.invoiceRepository.save(invoice);
+
+    const order = await this.orderService.updateOrderStatus(invoice.order.id);
+
+    if (!order) {
+      throw new Error(`Error updating order status`);
+    }
+
+    return new ResponseDto(true, 'Invoice Status updated successfully', 200);
   }
 }

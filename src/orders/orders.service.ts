@@ -193,7 +193,8 @@ export class OrdersService {
         acc.tax_amount += gst_price * quantity;
         acc.cgst += discountedPrice * cgstRate * quantity;
         acc.sgst += discountedPrice * sgstRate * quantity;
-        acc.total_amount += discountedPrice * quantity + discountedPrice * gstRate * quantity;
+        acc.total_amount +=
+          discountedPrice * quantity + discountedPrice * gstRate * quantity;
 
         return acc;
       },
@@ -227,7 +228,7 @@ export class OrdersService {
   async findAll(page: number = 1, limit: number = 10, storeId?: number) {
     const [orders, total] = await this.orderRepository.findAndCount({
       where: storeId ? { store: { id: storeId } } : {},
-      relations: ["customer"],
+      relations: ['customer'],
       skip: (page - 1) * limit,
       take: limit,
       order: { id: 'DESC' },
@@ -251,7 +252,12 @@ export class OrdersService {
   async findOne(id: number) {
     const order = await this.orderRepository.findOne({
       where: { id },
-      relations: ["customer", "order_items", "order_items.product", "shipping_address"],
+      relations: [
+        'customer',
+        'order_items',
+        'order_items.product',
+        'shipping_address',
+      ],
       order: { id: 'DESC' },
     });
 
@@ -408,32 +414,184 @@ export class OrdersService {
       return new ResponseDto(false, invoice.message, invoice.statusCode);
     }
 
-    order.status = 'billed';
+    const updateOrderStatus = await this.updateOrderStatus(order.id);
 
-    if (generateInvoiceDto.type === 'cancel') {
-      order.status = 'cancelled';
+    if (!updateOrderStatus) {
+      throw new Error(`Error updating order status`);
     }
-
-    await this.orderRepository.save(order);
 
     await Promise.all(
       generateInvoiceDto.items.map(async (item) => {
-      const orderItem = order.order_items.find(
-        (detail) => detail.id === item.item_id,
-      );
+        const orderItem = order.order_items.find(
+          (detail) => detail.id === item.item_id,
+        );
 
-      if (orderItem) {
-        orderItem.billed_quantity = item.quantity;
+        if (orderItem) {
+          if (generateInvoiceDto.type === 'cancel') {
+            orderItem.cancelled_quantity += item.quantity;
+          } else {
+            orderItem.billed_quantity += item.quantity;
+          }
 
-        if (generateInvoiceDto.type === 'cancel') {
-        orderItem.cancelled_quantity = item.quantity;
+          await this.orderItemRepository.save(orderItem);
         }
-
-        await this.orderItemRepository.save(orderItem);
-      }
-      })
+      }),
     );
 
     return new ResponseDto(true, 'Invoice Created Successfully', 200);
+  }
+
+  async updateOrderStatus(order_id: number) {
+    const statusFlow = [
+      'billed',
+      'packed',
+      'agent-assigned',
+      'picked',
+      'out-of-delivery',
+      'delivered',
+      'cancelled',
+    ];
+    const shippingStatuses = [
+      'packed',
+      'agent-assigned',
+      'picked',
+      'out-of-delivery',
+    ];
+
+    const order = await this.orderRepository.findOneOrFail({
+      where: { id: order_id },
+      relations: [
+        'order_items',
+        'invoices',
+        'invoices.invoice_items',
+        'invoices.invoice_items.order_item',
+      ],
+    });
+
+    const itemStatusMap = new Map<number, string>();
+
+    for (const item of order.order_items) {
+      let highestStatus: string | null = null;
+
+      for (const inv of order.invoices) {
+        for (const invItem of inv.invoice_items) {
+          if (invItem.order_item.id === item.id) {
+            if (
+              highestStatus === null ||
+              statusFlow.indexOf(inv.status) > statusFlow.indexOf(highestStatus)
+            ) {
+              highestStatus = inv.status;
+            }
+          }
+        }
+      }
+
+      itemStatusMap.set(item.id, highestStatus ?? '');
+    }
+
+    const statuses = Array.from(itemStatusMap.values());
+
+    const all = (arr: string[], values: string[]) =>
+      arr.every((s) => values.includes(s));
+    const some = (arr: string[], values: string[]) =>
+      arr.some((s) => values.includes(s));
+    const only = (arr: string[], value: string) =>
+      arr.every((s) => s === value);
+
+    function getTotalQtyByType(itemId: number, type: string): number {
+      return order.invoices.reduce((sum, inv) => {
+        if (inv.type === type) {
+          for (const invItem of inv.invoice_items) {
+            if (invItem.order_item.id === itemId) {
+              sum += invItem.quantity ?? 0;
+            }
+          }
+        }
+        return sum;
+      }, 0);
+    }
+
+    const allItemsFullyProcessed = order.order_items.every((item) => {
+      const billedQty = getTotalQtyByType(item.id, 'bill');
+      const cancelledQty = getTotalQtyByType(item.id, 'cancel');
+      const returnedQty = 0;
+
+      return billedQty + cancelledQty + returnedQty >= item.quantity;
+    });
+
+    const allItemsCancelled = order.order_items.every((item) => {
+      const cancelledQty = getTotalQtyByType(item.id, 'cancel');
+      return cancelledQty >= item.quantity;
+    });
+
+    const relevantInvoices = order.invoices.filter(
+      (inv) => inv.type !== 'cancel',
+    );
+
+    let newOrderStatus = order.status;
+
+    if (allItemsCancelled) {
+      newOrderStatus = 'cancelled';
+    } else {
+      const invoiceStatusesFiltered = relevantInvoices.map((inv) => inv.status);
+
+      const allInvoicesDelivered =
+        invoiceStatusesFiltered.length > 0 &&
+        invoiceStatusesFiltered.every((s) => s === 'delivered');
+
+      const someInvoicesDelivered = invoiceStatusesFiltered.some(
+        (s) => s === 'delivered',
+      );
+
+      const allInvoicesShipped =
+        invoiceStatusesFiltered.length > 0 &&
+        invoiceStatusesFiltered.every((s) => shippingStatuses.includes(s));
+
+      const someInvoicesShipped = invoiceStatusesFiltered.some((s) =>
+        shippingStatuses.includes(s),
+      );
+
+      if (allInvoicesDelivered) {
+        newOrderStatus = 'completed';
+      } else if (someInvoicesDelivered) {
+        newOrderStatus = 'part-completed';
+      } else if (allInvoicesShipped) {
+        newOrderStatus = 'shipped';
+      } else if (someInvoicesShipped) {
+        newOrderStatus = 'part-shipped';
+      } else if (only(statuses, 'delivered')) {
+        newOrderStatus = 'completed';
+      } else if (allItemsFullyProcessed) {
+        const nonCancelledStatuses = statuses.filter((s) => s !== 'cancelled');
+
+        if (nonCancelledStatuses.every((s) => s === 'billed')) {
+          newOrderStatus = 'billed';
+        } else if (some(nonCancelledStatuses, shippingStatuses)) {
+          if (nonCancelledStatuses.every((s) => shippingStatuses.includes(s))) {
+            newOrderStatus = 'shipped';
+          } else {
+            newOrderStatus = 'part-shipped';
+          }
+        }
+      } else {
+        const anyItemPartiallyBilled = order.order_items.some((item) => {
+          const billedQty = getTotalQtyByType(item.id, 'bill');
+          const cancelledQty = getTotalQtyByType(item.id, 'cancel');
+          const returnedQty = 0;
+          return billedQty > 0 && billedQty + cancelledQty < item.quantity;
+        });
+
+        if (anyItemPartiallyBilled) {
+          newOrderStatus = 'part-billed';
+        } else if (some(statuses, shippingStatuses)) {
+          newOrderStatus = 'part-shipped';
+        }
+      }
+    }
+
+    order.status = newOrderStatus;
+    await this.orderRepository.save(order);
+
+    return new ResponseDto(true, 'Status updated successfully', 200);
   }
 }

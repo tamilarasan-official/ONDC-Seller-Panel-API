@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { forwardRef, Module } from '@nestjs/common';
 import { InvoicesService } from './invoices.service';
 import { InvoicesController } from './invoices.controller';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -8,11 +8,24 @@ import { Order } from 'src/orders/entities/order.entity';
 import { OrderItem } from 'src/orders/entities/order-item.entity';
 import { OrderCancelReason } from 'src/order-cancel-reasons/entities/order-cancel-reason.entity';
 import { OrderReturnReason } from 'src/order-return-reasons/entities/order-return-reason.entity';
+import { OrdersModule } from 'src/orders/orders.module';
+import { OrdersService } from 'src/orders/orders.service';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Invoice, InvoiceItem, Order, OrderItem, OrderCancelReason, OrderReturnReason])],
+  imports: [
+    TypeOrmModule.forFeature([
+      Invoice,
+      InvoiceItem,
+      Order,
+      OrderItem,
+      OrderCancelReason,
+      OrderReturnReason,
+    ]),
+    forwardRef(() => OrdersModule),
+  ],
   controllers: [InvoicesController],
   providers: [InvoicesService],
   exports: [InvoicesService],
 })
 export class InvoicesModule {}
+
