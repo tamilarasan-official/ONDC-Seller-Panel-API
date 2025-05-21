@@ -172,10 +172,7 @@ export class InvoicesService {
         'invoice_items',
         'invoice_items.order_item',
         'invoice_items.order_item.product',
-        'cancel_reason',
-        'invoice_items.return_reason',
         'order.customer',
-        'order.shipping_address',
       ],
       order: { id: 'DESC' },
       skip: (page - 1) * limit,
@@ -186,7 +183,7 @@ export class InvoicesService {
       return new ResponseDto(false, 'No invoices found', 404, []);
     }
 
-    const result = await DtoFactory.invoiceDtoArray(invoices);
+    const result = await DtoFactory.invoiceListDtoArray(invoices);
 
     return new ResponseDto(true, 'Invoices retrieved successfully', 200, {
       invoice: result,
