@@ -44,3 +44,13 @@ export class InvoiceItemResponseDto {
   ttl_reverseqc: string;
   return_image: string;
 }
+
+export class InvoiceListResponseDto {
+  id: number;
+  order_id: number;
+  customer_name: string;
+  payment_method: string;
+  invoice_date: Date;
+  total_amount: number;
+  status: string;
+}

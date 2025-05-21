@@ -38,6 +38,7 @@ import { OrderReturnReasonResponseDto } from 'src/order-return-reasons/dto/respo
 import { Invoice } from 'src/invoices/entities/invoice.entity';
 import {
   InvoiceItemResponseDto,
+  InvoiceListResponseDto,
   InvoiceResponseDto,
 } from 'src/invoices/dto/response/invoice-response.dto';
 import { InvoiceItem } from 'src/invoices/entities/invoice-item.entity';
@@ -309,6 +310,27 @@ export class DtoFactory {
     invoices: Invoice[],
   ): Promise<InvoiceResponseDto[]> {
     return Promise.all(invoices.map((invoice) => this.invoiceDto(invoice)));
+  }
+
+  static async invoiceListDto(invoice: Invoice): Promise<InvoiceListResponseDto> {
+    const invoiceItems = invoice.invoice_items || [];
+    const { summary } = await this.itemPriceCalculation(invoiceItems);
+
+    return {
+      id: invoice.id,
+      order_id: invoice.order.id,
+      customer_name: this.customerListDto(invoice.order.customer).name,
+      payment_method: invoice.order.payment_method,
+      invoice_date: invoice.created_at,
+      status: invoice.status,
+      total_amount: summary.total,
+    };
+  }
+
+  static async invoiceListDtoArray(
+    invoices: Invoice[],
+  ): Promise<InvoiceListResponseDto[]> {
+    return Promise.all(invoices.map((invoice) => this.invoiceListDto(invoice)));
   }
 
   static productPriceDto(product: Product): productPriceResponseDto {
