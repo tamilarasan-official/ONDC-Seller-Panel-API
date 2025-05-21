@@ -16,7 +16,10 @@ import { OrderCancelReason } from 'src/order-cancel-reasons/entities/order-cance
 import { Invoice } from 'src/invoices/entities/invoice.entity';
 import { InvoiceItem } from 'src/invoices/entities/invoice-item.entity';
 import { InvoicesService } from 'src/invoices/invoices.service';
-import { GenerateInvoiceDto } from './dto/generate-invoice.dto';
+import {
+  GenerateInvoiceDto,
+  ReturnInvoiceDto,
+} from './dto/generate-invoice.dto';
 import { DtoFactory } from 'src/shared/mappers/factory.util';
 
 @Injectable()
@@ -193,7 +196,8 @@ export class OrdersService {
         acc.tax_amount += gst_price * quantity;
         acc.cgst += discountedPrice * cgstRate * quantity;
         acc.sgst += discountedPrice * sgstRate * quantity;
-        acc.total_amount += discountedPrice * quantity + discountedPrice * gstRate * quantity;
+        acc.total_amount +=
+          discountedPrice * quantity + discountedPrice * gstRate * quantity;
 
         return acc;
       },
@@ -227,7 +231,7 @@ export class OrdersService {
   async findAll(page: number = 1, limit: number = 10, storeId?: number) {
     const [orders, total] = await this.orderRepository.findAndCount({
       where: storeId ? { store: { id: storeId } } : {},
-      relations: ["customer"],
+      relations: ['customer'],
       skip: (page - 1) * limit,
       take: limit,
       order: { id: 'DESC' },
@@ -251,7 +255,12 @@ export class OrdersService {
   async findOne(id: number) {
     const order = await this.orderRepository.findOne({
       where: { id },
-      relations: ["customer", "order_items", "order_items.product", "shipping_address"],
+      relations: [
+        'customer',
+        'order_items',
+        'order_items.product',
+        'shipping_address',
+      ],
       order: { id: 'DESC' },
     });
 
@@ -408,31 +417,253 @@ export class OrdersService {
       return new ResponseDto(false, invoice.message, invoice.statusCode);
     }
 
-    order.status = 'billed';
+    const updateOrderStatus = await this.updateOrderStatus(order.id);
 
-    if (generateInvoiceDto.type === 'cancel') {
-      order.status = 'cancelled';
+    if (!updateOrderStatus) {
+      throw new Error(`Error updating order status`);
     }
-
-    await this.orderRepository.save(order);
 
     await Promise.all(
       generateInvoiceDto.items.map(async (item) => {
-      const orderItem = order.order_items.find(
-        (detail) => detail.id === item.item_id,
-      );
+        const orderItem = order.order_items.find(
+          (detail) => detail.id === item.item_id,
+        );
 
-      if (orderItem) {
-        orderItem.billed_quantity = item.quantity;
+        if (orderItem) {
+          if (generateInvoiceDto.type === 'cancel') {
+            orderItem.cancelled_quantity += item.quantity;
+          } else {
+            orderItem.billed_quantity += item.quantity;
+          }
 
-        if (generateInvoiceDto.type === 'cancel') {
-        orderItem.cancelled_quantity = item.quantity;
+          await this.orderItemRepository.save(orderItem);
         }
-
-        await this.orderItemRepository.save(orderItem);
-      }
-      })
+      }),
     );
+
+    return new ResponseDto(true, 'Invoice Created Successfully', 200);
+  }
+
+  async updateOrderStatus(order_id: number) {
+    const statusFlow = [
+      'billed',
+      'packed',
+      'agent-assigned',
+      'picked',
+      'out-of-delivery',
+      'delivered',
+      'cancelled',
+    ];
+    const shippingStatuses = [
+      'packed',
+      'agent-assigned',
+      'picked',
+      'out-of-delivery',
+    ];
+
+    const order = await this.orderRepository.findOneOrFail({
+      where: { id: order_id },
+      relations: [
+        'order_items',
+        'invoices',
+        'invoices.invoice_items',
+        'invoices.invoice_items.order_item',
+      ],
+    });
+
+    // Map each item to its highest status from invoices (excluding returns)
+    const itemStatusMap = new Map<number, string>();
+
+    for (const item of order.order_items) {
+      let highestStatus: string | null = null;
+
+      for (const inv of order.invoices) {
+        if (inv.type === 'return') continue; // ignore return invoices here
+        for (const invItem of inv.invoice_items) {
+          if (invItem.order_item.id === item.id) {
+            if (
+              highestStatus === null ||
+              statusFlow.indexOf(inv.status) > statusFlow.indexOf(highestStatus)
+            ) {
+              highestStatus = inv.status;
+            }
+          }
+        }
+      }
+
+      itemStatusMap.set(item.id, highestStatus ?? '');
+    }
+
+    const statuses = Array.from(itemStatusMap.values());
+
+    const all = (arr: string[], values: string[]) =>
+      arr.every((s) => values.includes(s));
+    const some = (arr: string[], values: string[]) =>
+      arr.some((s) => values.includes(s));
+    const only = (arr: string[], value: string) =>
+      arr.every((s) => s === value);
+
+    // Utility: total qty for an item by invoice type (bill, cancel)
+    function getTotalQtyByType(itemId: number, type: string): number {
+      return order.invoices.reduce((sum, inv) => {
+        if (inv.type === type && inv.type !== 'return') {
+          // exclude return invoices
+          for (const invItem of inv.invoice_items) {
+            if (invItem.order_item.id === itemId) {
+              sum += invItem.quantity ?? 0;
+            }
+          }
+        }
+        return sum;
+      }, 0);
+    }
+
+    // New utility: total qty in invoices filtered by type and status (used for shipped/completed qty)
+    function getTotalQtyByTypeAndStatus(
+      type: string,
+      statusList: string[],
+    ): number {
+      return order.invoices.reduce((sum, inv) => {
+        if (inv.type === type && statusList.includes(inv.status)) {
+          for (const invItem of inv.invoice_items) {
+            sum += invItem.quantity ?? 0;
+          }
+        }
+        return sum;
+      }, 0);
+    }
+
+    const totalOrderedQty = order.order_items.reduce(
+      (sum, item) => sum + item.quantity,
+      0,
+    );
+
+    // Check if all items are fully processed (billed + cancelled cover full quantity)
+    const allItemsFullyProcessed = order.order_items.every((item) => {
+      const billedQty = getTotalQtyByType(item.id, 'bill');
+      const cancelledQty = getTotalQtyByType(item.id, 'cancel');
+      // returns excluded here
+      return billedQty + cancelledQty >= item.quantity;
+    });
+
+    // Check if all items cancelled
+    const allItemsCancelled = order.order_items.every((item) => {
+      const cancelledQty = getTotalQtyByType(item.id, 'cancel');
+      return cancelledQty >= item.quantity;
+    });
+
+    // Relevant invoices for status checks — exclude cancel and return invoices
+    const relevantInvoices = order.invoices.filter(
+      (inv) => inv.type !== 'cancel' && inv.type !== 'return',
+    );
+
+    const invoiceStatusesFiltered = relevantInvoices.map((inv) => inv.status);
+
+    // Calculate quantities for billed and shipped (shippingStatuses)
+    const totalBilledQty = getTotalQtyByTypeAndStatus('bill', ['billed']);
+    const totalShippedQty = getTotalQtyByTypeAndStatus(
+      'bill',
+      shippingStatuses,
+    );
+    const totalDeliveredQty = getTotalQtyByTypeAndStatus('bill', ['delivered']);
+
+    let newOrderStatus = order.status;
+
+    if (allItemsCancelled) {
+      newOrderStatus = 'cancelled';
+    } else if (
+      totalDeliveredQty === totalOrderedQty &&
+      invoiceStatusesFiltered.every((s) => s === 'delivered')
+    ) {
+      // All delivered
+      newOrderStatus = 'completed';
+    } else if (totalDeliveredQty > 0) {
+      // Partial delivered
+      newOrderStatus = 'part-completed';
+    } else if (
+      totalShippedQty === totalOrderedQty &&
+      invoiceStatusesFiltered.every((s) => shippingStatuses.includes(s))
+    ) {
+      // Fully shipped
+      newOrderStatus = 'shipped';
+    } else if (totalShippedQty > 0) {
+      // Partially shipped
+      newOrderStatus = 'part-shipped';
+    } else if (allItemsFullyProcessed) {
+      // All billed or cancelled fully processed but no shipping/delivery yet
+      const nonCancelledStatuses = statuses.filter((s) => s !== 'cancelled');
+
+      if (nonCancelledStatuses.every((s) => s === 'billed')) {
+        newOrderStatus = 'billed';
+      } else if (some(nonCancelledStatuses, shippingStatuses)) {
+        if (nonCancelledStatuses.every((s) => shippingStatuses.includes(s))) {
+          newOrderStatus = 'shipped';
+        } else {
+          newOrderStatus = 'part-shipped';
+        }
+      }
+    } else {
+      // Check for partially billed items
+      const anyItemPartiallyBilled = order.order_items.some((item) => {
+        const billedQty = getTotalQtyByType(item.id, 'bill');
+        const cancelledQty = getTotalQtyByType(item.id, 'cancel');
+        return billedQty > 0 && billedQty + cancelledQty < item.quantity;
+      });
+
+      if (anyItemPartiallyBilled) {
+        newOrderStatus = 'part-billed';
+      } else if (some(statuses, shippingStatuses)) {
+        newOrderStatus = 'part-shipped';
+      }
+    }
+
+    const returnStatuses = ['return-delivered', 'liquidated'];
+
+    const regularInvoices = order.invoices.filter(
+      (inv) => inv.type !== 'cancel' && inv.type !== 'return',
+    );
+    const returnInvoices = order.invoices.filter(
+      (inv) => inv.type === 'return',
+    );
+
+    const allRegularDelivered =
+      regularInvoices.length > 0 &&
+      regularInvoices.every((inv) => inv.status === 'delivered');
+
+    const allReturnsSettled =
+      returnInvoices.length === 0 ||
+      returnInvoices.every((inv) => returnStatuses.includes(inv.status));
+
+    if (order.status === 'part-completed' || newOrderStatus === 'completed') {
+      if (!(allRegularDelivered && allReturnsSettled)) {
+        newOrderStatus = 'part-completed';
+      }
+    }
+
+    order.status = newOrderStatus;
+    await this.orderRepository.save(order);
+
+    return new ResponseDto(true, 'Status updated successfully', 200);
+  }
+
+  async returnInvoice(returnInvoiceDto: ReturnInvoiceDto) {
+    const order = await this.orderRepository.findOne({
+      where: { id: returnInvoiceDto.order_id },
+      relations: ['order_items'],
+    });
+    if (!order) {
+      throw new ResponseDto(
+        false,
+        `Order with id ${returnInvoiceDto.order_id} not found`,
+        404,
+      );
+    }
+
+    const invoice = await this.invoiceService.returnInvoice(returnInvoiceDto);
+
+    if (!invoice) {
+      return new ResponseDto(false, 'Error generating return invoice', 400);
+    }
 
     return new ResponseDto(true, 'Invoice Created Successfully', 200);
   }

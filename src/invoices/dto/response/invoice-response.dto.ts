@@ -1,42 +1,46 @@
-import { CustomerResponseDto } from "src/customers/dto/response/customer-response.dto";
-import { OrderCancelReasonResponseDto } from "src/order-cancel-reasons/dto/response/order-cancel-reason-response.dto";
-import { OrderReturnReasonResponseDto } from "src/order-return-reasons/dto/response/order-return-reason-response.dto";
-import { ShippingAddressResponseDto } from "src/orders/dto/response/order-response.dto";
+import { CustomerResponseDto } from 'src/customers/dto/response/customer-response.dto';
+import { OrderCancelReasonResponseDto } from 'src/order-cancel-reasons/dto/response/order-cancel-reason-response.dto';
+import { OrderReturnReasonResponseDto } from 'src/order-return-reasons/dto/response/order-return-reason-response.dto';
+import { ShippingAddressResponseDto } from 'src/orders/dto/response/order-response.dto';
 
 export class InvoiceResponseDto {
-    id: number;
-    order_id: number;
-    code: string;
-    customer: CustomerResponseDto;
-    shipping: ShippingAddressResponseDto;
-    store: object;
-    payment_method: string;
-    invoice_date: Date;
-    type: string;
-    status: string;
-    sub_total: number;
-    tax_amount: number;
-    discount_amount: number;
-    cgst: number;
-    sgst: number;
-    total_amount: number;
-    return_reason?: OrderReturnReasonResponseDto | null;
-    cancel_reason?: OrderCancelReasonResponseDto | null;
-    items: InvoiceItemResponseDto[];
+  id: number;
+  order_id: number;
+  code: string;
+  customer: CustomerResponseDto;
+  shipping: ShippingAddressResponseDto;
+  store: object;
+  payment_method: string;
+  invoice_date: Date;
+  type: string;
+  status: string;
+  sub_total: number;
+  tax_amount: number;
+  discount_amount: number;
+  cgst: number;
+  sgst: number;
+  total_amount: number;
+  cancel_reason?: OrderCancelReasonResponseDto | null;
+  items: InvoiceItemResponseDto[];
+  external_reference_value: string;
+  is_from_buyer: boolean;
 }
 
 export class InvoiceItemResponseDto {
-    id: number;
-    invoice_id: number;
-    order_item_id: number;
-    product_id: number;
-    product_name: string;
-    quantity: number;
-    original_price: number;
-    price: number;
-    discount: number;
-    gst_percentage: number;
-    is_gst_inclusive: boolean;
-    total_price: number;
+  id: number;
+  invoice_id: number;
+  order_item_id: number;
+  product_id: number;
+  product_name: string;
+  quantity: number;
+  original_price: number;
+  price: number;
+  discount: number;
+  gst_percentage: number;
+  is_gst_inclusive: boolean;
+  total_price: number;
+  return_reason: OrderReturnReasonResponseDto | null;
+  ttl_approval: string;
+  ttl_reverseqc: string;
+  return_image: string;
 }
-

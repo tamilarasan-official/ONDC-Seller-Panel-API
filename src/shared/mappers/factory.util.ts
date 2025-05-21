@@ -296,11 +296,12 @@ export class DtoFactory {
       cgst: summary.cgst,
       sgst: summary.sgst,
       total_amount: summary.total,
-      return_reason: await this.orderReturnReasonDto(invoice.return_reason),
       cancel_reason: await this.orderCancelReasonDto(invoice.cancel_reason),
       items: await Promise.all(
         invoiceItems.map((item) => this.invoiceItemDto(item)),
       ),
+      external_reference_value: invoice.external_reference_value,
+      is_from_buyer: invoice.is_from_buyer,
     };
   }
 
@@ -345,6 +346,10 @@ export class DtoFactory {
       gst_percentage: priceData.prices.gst_percentage,
       is_gst_inclusive: priceData.prices.is_gst_inclusive,
       total_price: priceData.total_amount,
+      return_reason: await this.orderReturnReasonDto(invoiceItem.return_reason),
+      ttl_approval: invoiceItem.ttl_approval,
+      ttl_reverseqc: invoiceItem.ttl_reverseqc,
+      return_image: invoiceItem.return_image,
     };
   }
 

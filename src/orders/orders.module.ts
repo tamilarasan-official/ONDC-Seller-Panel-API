@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { forwardRef, Module } from '@nestjs/common';
 import { OrdersService } from './orders.service';
 import { OrdersController } from './orders.controller';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -29,12 +29,13 @@ import { OrderReturnReason } from 'src/order-return-reasons/entities/order-retur
       OrderCancelReason,
       Invoice,
       InvoiceItem,
-      OrderReturnReason
+      OrderReturnReason,
     ]),
-    InvoicesModule,
+    forwardRef(() => InvoicesModule),
   ],
   controllers: [OrdersController],
-  providers: [OrdersService, InvoicesService],
+  providers: [OrdersService],
   exports: [OrdersService],
 })
 export class OrdersModule {}
+

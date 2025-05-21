@@ -1,9 +1,21 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete, Query } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Patch,
+  Param,
+  Delete,
+  Query,
+} from '@nestjs/common';
 import { OrdersService } from './orders.service';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { UpdateOrderDto } from './dto/update-order.dto';
 import { CartDto } from './dto/cart.dto';
-import { GenerateInvoiceDto } from './dto/generate-invoice.dto';
+import {
+  GenerateInvoiceDto,
+  ReturnInvoiceDto,
+} from './dto/generate-invoice.dto';
 
 @Controller('orders')
 export class OrdersController {
@@ -15,7 +27,11 @@ export class OrdersController {
   }
 
   @Get()
-  findAll(@Query('page') page: number = 1, @Query('limit') limit: number = 10, @Query('store_id') storeId: number) {
+  findAll(
+    @Query('page') page: number = 1,
+    @Query('limit') limit: number = 10,
+    @Query('store_id') storeId: number,
+  ) {
     return this.ordersService.findAll(page, limit, +storeId);
   }
 
@@ -42,5 +58,10 @@ export class OrdersController {
   @Post('create-invoice')
   generateInvoice(@Body() generateInvoiceDto: GenerateInvoiceDto) {
     return this.ordersService.generateInvoice(generateInvoiceDto);
+  }
+
+  @Post('return')
+  returnInvoice(@Body() returnInvoiceDto: ReturnInvoiceDto) {
+    return this.ordersService.returnInvoice(returnInvoiceDto);
   }
 }

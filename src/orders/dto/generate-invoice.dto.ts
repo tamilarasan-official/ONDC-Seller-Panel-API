@@ -5,6 +5,7 @@ import {
   IsNotEmpty,
   IsNumber,
   IsOptional,
+  IsString,
   ValidateNested,
 } from 'class-validator';
 
@@ -49,4 +50,57 @@ export class GenerateInvoiceDto {
 
   @IsNotEmpty()
   type: 'bill' | 'cancel' | 'return';
+}
+
+class ReturnItemDto {
+  @IsNumber()
+  @Type(() => Number)
+  @IsNotEmpty()
+  product_id: number;
+
+  @IsNumber()
+  @Type(() => Number)
+  @IsNotEmpty()
+  quantity: number;
+
+  @IsString()
+  @IsNotEmpty()
+  return_reason: string;
+
+  @IsString()
+  @IsNotEmpty()
+  ttl_approval: string;
+
+  @IsString()
+  @IsNotEmpty()
+  ttl_reverseqc: string;
+
+  @IsString()
+  @IsNotEmpty()
+  return_image: string;
+}
+
+export class ReturnInvoiceDto {
+  @IsNotEmpty()
+  @IsNumber()
+  @Type(() => Number)
+  order_id: number;
+
+  @IsNumber()
+  @IsNotEmpty()
+  store_id: number;
+
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ReturnItemDto)
+  items: ReturnItemDto[];
+
+  @Transform(({ value }) => value === 'true' || value === true)
+  @IsBoolean()
+  @IsOptional()
+  is_from_buyer?: boolean;
+
+  @IsString()
+  @IsNotEmpty()
+  external_reference_value: string;
 }
