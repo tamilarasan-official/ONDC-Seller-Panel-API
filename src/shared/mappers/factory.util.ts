@@ -44,6 +44,8 @@ import {
 import { InvoiceItem } from 'src/invoices/entities/invoice-item.entity';
 import { Role } from 'src/roles/entities/role.entity';
 import { RoleResponseDto } from 'src/roles/dto/response/role-response.dto';
+import { User } from 'src/users/entities/user.entity';
+import { UserResponseDto } from 'src/users/dto/response/user-response.dto';
 
 export class DtoFactory {
   static storeListDto(store: Store): StoreListResponseDto {
@@ -461,5 +463,21 @@ export class DtoFactory {
 
   static roleDtoArray(roles: Role[]): RoleResponseDto[] {
     return roles.map((role) => this.roleDto(role));
+  }
+
+  static userDto(user: User): UserResponseDto {
+    if (!user.roles?.length) {
+      throw new Error('User must have at least one role');
+    }
+    return {
+      name: user.name,
+      email: user.email,
+      phone_number: user.phone_number,
+      role: this.roleDto(user.roles[0]),
+    };
+  }
+
+  static userDtoArray(users: User[]): UserResponseDto[] {
+    return users.map((user) => this.userDto(user));
   }
 }
