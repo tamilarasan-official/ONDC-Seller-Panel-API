@@ -22,12 +22,15 @@ import { OrganizationModule } from './organization/organization.module';
 import { HandlebarsAdapter } from '@nestjs-modules/mailer/dist/adapters/handlebars.adapter';
 import { InvoicesModule } from './invoices/invoices.module';
 import { RolesModule } from './roles/roles.module';
+import { UsersModule } from './users/users.module';
+import { AuthModule } from './auth/auth.module';
+import 'dotenv/config';
 
 
 @Module({
   imports: [
     ConfigModule.forRoot({
-    isGlobal: true,
+      isGlobal: true,
     }),
     MailerModule.forRootAsync({
       imports: [ConfigModule],
@@ -84,8 +87,10 @@ import { RolesModule } from './roles/roles.module';
     OrganizationModule,
     InvoicesModule,
     RolesModule,
+    UsersModule,
+    AuthModule,
   ],
   controllers: [AppController],
   providers: [AppService],
 })
-export class AppModule {}
+export class AppModule { }

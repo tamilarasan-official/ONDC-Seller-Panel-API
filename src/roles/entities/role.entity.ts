@@ -1,14 +1,15 @@
+import { User } from 'src/users/entities/user.entity';
 import {
   Column,
   CreateDateColumn,
   Entity,
+  ManyToMany,
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
 
 @Entity()
 export class Role {
-
   @PrimaryGeneratedColumn()
   id: number;
 
@@ -23,6 +24,9 @@ export class Role {
 
   @Column({ type: 'boolean', default: true })
   status: boolean;
+
+  @ManyToMany(() => User, (user) => user.roles)
+  users: User[];
 
   @CreateDateColumn({ type: 'timestamp' })
   created_at: Date;

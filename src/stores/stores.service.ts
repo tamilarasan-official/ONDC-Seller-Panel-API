@@ -20,15 +20,14 @@ import { DAYS, DELIVERY_TYPES } from 'src/config/constants';
 import { StoreConfig } from './entities/store-config.entity';
 import { StoreConfigPincode } from './entities/store-config-pincode.entity';
 import path from 'path';
-import { mkdir, writeFile } from 'fs/promises';
 import { MailService } from 'src/shared/mail.service';
 import { randomUUID } from 'crypto';
 import { StoreDeliveryCharge } from './entities/store-delivery-charge.entity';
 import { StoreDeliveryChargeType } from './entities/store-delivery-charge-type.entity';
 import { UploadService } from 'src/shared/upload.service';
-import { plainToClass, plainToInstance } from 'class-transformer';
-import { StoreListResponseDto } from './dto/response/store-response.dto';
 import { DtoFactory } from 'src/shared/mappers/factory.util';
+import { UsersService } from 'src/users/users.service';
+
 
 @Injectable()
 export class StoresService {
@@ -60,6 +59,8 @@ export class StoresService {
     @InjectRepository(StoreDeliveryChargeType)
     private storeDeliveryChargeTypeRepository: Repository<StoreDeliveryChargeType>,
     private readonly uploadService: UploadService,
+    private readonly userService: UsersService,
+    
   ) {}
 
   async create(createStoreDto: CreateStoreDto, files: Express.Multer.File[]) {
@@ -83,9 +84,13 @@ export class StoresService {
       if (createStoreDto.address) {
         const existingAddress = await queryRunner.manager
           .createQueryBuilder(StoreAddress, 'storeAddress')
-          .where('storeAddress.phone_number = :phone_number', {
-            phone_number: createStoreDto.address.phone_number,
-          })
+          .where(
+            'storeAddress.phone_number = :phone_number OR storeAddress.email = :email',
+            {
+              phone_number: createStoreDto.address.phone_number,
+              email: createStoreDto.address.email,
+            },
+          )
           .setLock('pessimistic_read')
           .getOne();
 
@@ -226,6 +231,20 @@ export class StoresService {
 
       const createdStore = await this.findOne(store.id);
 
+      const createUser = await this.userService.create({
+        name: createStoreDto.bankDetail.account_holder_name,
+        email: createStoreDto.address.email,
+        phone_number: createStoreDto.address.phone_number,
+        stores: [store.id],
+        role: 3
+      });
+
+      if(!createUser) {
+        throw new ResponseDto(false, 'Error creating user', 400);
+      }
+
+      const createdUserPassword = createUser.data?.plain;
+
       setImmediate(() => {
         this.mailService
           .storeCreation(createStoreDto.address.email, {
@@ -237,6 +256,7 @@ export class StoresService {
             email: createStoreDto.address.email,
             category: store.category.name,
             created_at: store.created_at.toLocaleDateString('en-GB'),
+            password: createdUserPassword
           })
           .catch((err) => {
             console.error('Error sending store creation email:', err.message);
@@ -290,8 +310,8 @@ export class StoresService {
       return new ResponseDto(false, 'No stores found', 404, null);
     }
 
-    const storeList=  DtoFactory.storeListDtoArray(stores);
-    
+    const storeList = DtoFactory.storeListDtoArray(stores);
+
     return new ResponseDto(true, 'Stores retrieved successfully', 200, {
       stores: storeList,
       total,
@@ -336,9 +356,14 @@ export class StoresService {
       )?.name as unknown as number;
     }
 
-    const {products, orders, ...storeDetails} = store;
+    const { products, orders, ...storeDetails } = store;
 
-    return new ResponseDto(true, 'Store retrieved successfully', 200, storeDetails);
+    return new ResponseDto(
+      true,
+      'Store retrieved successfully',
+      200,
+      storeDetails,
+    );
   }
 
   async updateStore(
