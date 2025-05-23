@@ -10,3 +10,8 @@ export class StoreListResponseDto {
   status: string;
   category: CategoryViewResponseDto
 }
+
+export class StoreBasicResponseDto {
+  id: number;
+  name: string;
+}

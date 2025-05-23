@@ -7,7 +7,7 @@ export class UserStore {
   @PrimaryGeneratedColumn()
   id: number;
 
-  @ManyToOne(() => User, {
+  @ManyToOne(() => User, (user) => user.stores, {
     onDelete: 'CASCADE',
   })
   user: User;

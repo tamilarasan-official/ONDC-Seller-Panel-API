@@ -1,6 +1,9 @@
 import { Category } from 'src/category/entities/category.entity';
 import { CategoryViewResponseDto } from 'src/category/dto/response/category-response.dto';
-import { StoreListResponseDto } from 'src/stores/dto/response/store-response.dto';
+import {
+  StoreBasicResponseDto,
+  StoreListResponseDto,
+} from 'src/stores/dto/response/store-response.dto';
 import { Store } from 'src/stores/entities/store.entity';
 import { Customer } from 'src/customers/entities/customer.entity';
 import {
@@ -64,6 +67,17 @@ export class DtoFactory {
 
   static storeListDtoArray(stores: Store[]): StoreListResponseDto[] {
     return stores.map((store) => this.storeListDto(store));
+  }
+
+  static storeBasicDto(store: Store): StoreBasicResponseDto {
+    return {
+      id: store.id,
+      name: store.name,
+    };
+  }
+
+  static storeBasicDtoArray(stores: Store[]): StoreBasicResponseDto[] {
+    return stores.map((store) => this.storeBasicDto(store));
   }
 
   static productListDto(product: Product): ProductListResponseDto {
@@ -314,7 +328,9 @@ export class DtoFactory {
     return Promise.all(invoices.map((invoice) => this.invoiceDto(invoice)));
   }
 
-  static async invoiceListDto(invoice: Invoice): Promise<InvoiceListResponseDto> {
+  static async invoiceListDto(
+    invoice: Invoice,
+  ): Promise<InvoiceListResponseDto> {
     const invoiceItems = invoice.invoice_items || [];
     const { summary } = await this.itemPriceCalculation(invoiceItems);
 
@@ -469,11 +485,17 @@ export class DtoFactory {
     if (!user.roles?.length) {
       throw new Error('User must have at least one role');
     }
+
     return {
       name: user.name,
       email: user.email,
       phone_number: user.phone_number,
       role: this.roleDto(user.roles[0]),
+      stores: this.storeBasicDtoArray(
+        (user.stores ?? [])
+          .map((userStore) => userStore.store)
+          .filter((store) => store !== undefined),
+      ),
     };
   }
 

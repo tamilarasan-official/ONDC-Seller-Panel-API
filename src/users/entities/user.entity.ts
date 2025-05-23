@@ -5,9 +5,11 @@ import {
   Entity,
   JoinTable,
   ManyToMany,
+  OneToMany,
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
+import { UserStore } from './user-store.entity';
 
 @Entity()
 export class User {
@@ -51,6 +53,11 @@ export class User {
     },
   })
   roles: Role[];
+
+  @OneToMany(() => UserStore, (userStore) => userStore.user, {
+    cascade: true,
+  })
+  stores: UserStore[];
 
   @CreateDateColumn({ type: 'timestamp' })
   created_at: Date;

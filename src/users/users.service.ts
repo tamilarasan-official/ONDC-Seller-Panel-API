@@ -25,7 +25,8 @@ export class UsersService {
   ) {}
 
   async create(createUserDto: CreateUserDto) {
-    const plainPassword = Math.random().toString(36).slice(-8);
+    // const plainPassword = Math.random().toString(36).slice(-8);
+    const plainPassword = 'Store@Valar2025'
     const hashedPassword = await bcrypt.hash(plainPassword, 10);
 
     const user = this.userRepository.create({
@@ -77,7 +78,7 @@ export class UsersService {
       order: {
         id: 'DESC',
       },
-      relations: ['roles']
+      relations: ['roles', 'stores', 'stores.store']
     });
 
     if (!results.length) {
@@ -97,7 +98,7 @@ export class UsersService {
   async findOne(id: number) {
     const user = await this.userRepository.findOne({
       where: { id },
-      relations: ['roles']
+      relations: ['roles', 'stores', 'stores.store']
     });
     if (!user) {
       return new ResponseDto(false, 'User not found', 404);
@@ -124,7 +125,7 @@ export class UsersService {
 
     const profile = await this.userRepository.findOne({
       where: {id: user.id},
-      relations: ['roles']
+      relations: ['roles', 'stores', 'stores.store']
     });
 
     if (!profile) {
