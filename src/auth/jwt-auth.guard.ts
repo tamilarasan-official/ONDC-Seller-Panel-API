@@ -36,14 +36,14 @@ export class JwtAuthGuard implements CanActivate {
     const authHeader = request.headers['authorization'];
     const token = authHeader && authHeader.split(' ')[1];
     if (!token)
-      throw new ResponseDto(false, 'Authentication token required', 400);
+      throw new ResponseDto(false, 'Authentication token required', 401);
 
     try {
       const user = verifyAccessToken(token);
       (request as any).user = user;
       return true;
     } catch {
-      throw new ResponseDto(false, 'Provided token expired or invalid', 400);
+      throw new ResponseDto(false, 'Provided token expired or invalid', 401);
     }
   }
 }
