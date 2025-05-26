@@ -44,4 +44,10 @@ export class CreateFieldAttributeDto {
   @Expose()
   @Type(() => Number)
   category_id: number;
+
+  @IsOptional()
+  @IsInt()
+  @Expose()
+  @Type(() => Number)
+  sub_category_id: number;
 }

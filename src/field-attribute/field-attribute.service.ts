@@ -1,13 +1,12 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { In, IsNull, Repository } from 'typeorm';
 import { FieldAttribute } from './entities/field-attribute.entity';
 import { CreateFieldAttributeDto } from './dto/create-field-attribute.dto';
 import { UpdateFieldAttributeDto } from './dto/update-field-attribute.dto';
 import { Category } from '../category/entities/category.entity';
 import { ResponseDto } from 'src/shared/response.dto';
 import { ProductCategory } from 'src/product-categories/entities/product-category.entity';
-import { plainToClass } from 'class-transformer';
 
 @Injectable()
 export class FieldAttributeService {
@@ -17,115 +16,52 @@ export class FieldAttributeService {
 
     @InjectRepository(ProductCategory)
     private readonly productCategoryRepository: Repository<ProductCategory>,
+
+    @InjectRepository(Category)
+    private readonly categoryRepository: Repository<Category>,
   ) {}
 
-  async create(
-    dto: CreateFieldAttributeDto,
-  ): Promise<ResponseDto<FieldAttribute[]>> {
-    const category = await this.productCategoryRepository.findOne({
-      where: { id: dto.category_id },
-    });
+  async findOne(category_id: number, flag: string) {
+    let category: Category | ProductCategory | null = null;
+    let fields: FieldAttribute[] = [];
 
-    if (!category) {
-      throw new NotFoundException(
-        new ResponseDto(
-          false,
-          `Category with ID ${dto.category_id} not found`,
-          404,
-        ),
-      );
-    }
-
-    const fieldAttributes = dto.fields.map((field) => {
-      const fieldAttribute = new FieldAttribute();
-      Object.assign(fieldAttribute, field);
-      fieldAttribute.productCategory = category;
-      return fieldAttribute;
-    });
-
-    const fieldAttributeData =
-      await this.fieldAttributeRepository.save(fieldAttributes);
-
-    return new ResponseDto<FieldAttribute[]>(
-      true,
-      'Field Attribute created successfully',
-      201,
-      fieldAttributeData,
-    );
-  }
-
-  async findAll(): Promise<
-    ResponseDto<
-      { category_id: number; category_name: string; fields: FieldAttribute[] }[]
-    >
-  > {
-    const fieldAttributes = await this.fieldAttributeRepository.find({
-      relations: ['productCategory'],
-    });
-
-    const groupedByCategory = fieldAttributes.reduce(
-      (acc, field) => {
-        const category = field.productCategory;
-        if (!category) return acc;
-
-        let categoryGroup = acc.find(
-          (item) => item.category_id === category.id,
+    if (flag === 'category') {
+      category = await this.categoryRepository.findOne({
+        where: { id: category_id },
+      });
+      if (!category) {
+        throw new NotFoundException(
+          new ResponseDto(
+            false,
+            `Category with ID ${category_id} not found`,
+            404,
+          ),
         );
-        if (!categoryGroup) {
-          categoryGroup = {
-            category_id: category.id,
-            category_name: category.name,
-            fields: [],
-          };
-          acc.push(categoryGroup);
-        }
-
-        categoryGroup.fields.push({
-          id: field.id,
-          field_name: field.field_name,
-          field_key: field.field_key,
-          type: field.type,
-          options: field.options,
-          is_mandatory: field.is_mandatory,
-          status: field.status,
-          productCategory: field.productCategory,
-        });
-
-        return acc;
-      },
-      [] as {
-        category_id: number;
-        category_name: string;
-        fields: FieldAttribute[];
-      }[],
-    );
-
-    return new ResponseDto(
-      true,
-      'Field Attributes retrieved successfully by category',
-      200,
-      groupedByCategory,
-    );
-  }
-
-  async findOne(category_id: number) {
-    const category = await this.productCategoryRepository.findOne({
-      where: { id: category_id },
-    });
-
-    if (!category) {
+      }
+      fields = await this.fieldAttributeRepository.find({
+        where: { category: { id: category_id }, productCategory: IsNull() },
+      });
+    } else if (flag === 'sub_category') {
+      category = await this.productCategoryRepository.findOne({
+        where: { id: category_id },
+      });
+      if (!category) {
+        throw new NotFoundException(
+          new ResponseDto(
+            false,
+            `Sub Category with ID ${category_id} not found`,
+            404,
+          ),
+        );
+      }
+      fields = await this.fieldAttributeRepository.find({
+        where: { productCategory: { id: category_id } },
+      });
+    } else {
       throw new NotFoundException(
-        new ResponseDto(
-          false,
-          `Category with ID ${category_id} not found`,
-          404,
-        ),
+        new ResponseDto(false, `Invalid flag: ${flag}`, 400),
       );
     }
-
-    const fields = await this.fieldAttributeRepository.find({
-      where: { productCategory: { id: category_id } },
-    });
 
     const result = {
       category_id: category.id,
@@ -150,7 +86,7 @@ export class FieldAttributeService {
   }
 
   async update(dto: UpdateFieldAttributeDto): Promise<ResponseDto<void>> {
-    const category = await this.productCategoryRepository.findOne({
+    const category = await this.categoryRepository.findOne({
       where: { id: dto.category_id },
     });
     if (!category) {
@@ -163,9 +99,32 @@ export class FieldAttributeService {
       );
     }
 
-    const existingFields = await this.fieldAttributeRepository.findBy({
-      productCategory: { id: dto.category_id },
-    });
+    const productCategory = dto.sub_category_id
+      ? await this.productCategoryRepository.findOne({
+          where: { id: dto.sub_category_id },
+        })
+      : null;
+
+    if (dto.sub_category_id && !productCategory) {
+      throw new NotFoundException(
+        new ResponseDto(
+          false,
+          `Sub Category with ID ${dto.sub_category_id} not found`,
+          404,
+        ),
+      );
+    }
+
+    let existingFields: FieldAttribute[] = [];
+    if (dto.sub_category_id) {
+      existingFields = await this.fieldAttributeRepository.findBy({
+        productCategory: { id: dto.sub_category_id },
+      });
+    } else {
+      existingFields = await this.fieldAttributeRepository.findBy({
+        category: { id: dto.category_id },
+      });
+    }
 
     const incomingIds = dto.fields
       .map((field) => field.id)
@@ -179,14 +138,13 @@ export class FieldAttributeService {
       dto.fields.map((field) => {
         const existingField = existingFields.find((f) => f.id === field.id);
         if (existingField) {
-          // update existing field
           Object.assign(existingField, field);
           return existingField;
         } else {
-          // create new field
           return this.fieldAttributeRepository.create({
             ...field,
-            productCategory: category,
+            category: category,
+            productCategory: productCategory ?? undefined,
             options: field.options || undefined,
           });
         }
@@ -209,28 +167,4 @@ export class FieldAttributeService {
     );
   }
 
-  async remove(id: number): Promise<ResponseDto<void>> {
-    const fieldAttribute = await this.fieldAttributeRepository.findOne({
-      where: { id },
-    });
-
-    if (!fieldAttribute)
-      throw new NotFoundException(
-        new ResponseDto(false, 'Field Attribute not found', 404),
-      );
-
-    const result = await this.fieldAttributeRepository.delete(id);
-
-    if (result.affected === 0) {
-      throw new NotFoundException(
-        new ResponseDto(false, 'Field Attribute not found', 404),
-      );
-    }
-
-    return new ResponseDto<void>(
-      true,
-      'Field Attribute deleted successfully',
-      200,
-    );
-  }
 }
