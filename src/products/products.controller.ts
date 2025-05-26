@@ -1,6 +1,6 @@
 import { Controller, Get, Post, Body, Patch, Param, Delete, UseInterceptors, UploadedFiles, Query } from '@nestjs/common';
 import { ProductsService } from './products.service';
-import { CreateProductDto } from './dto/create-product.dto';
+import { CreateProductCustomizationDto, CreateProductDto, UpdateProductCustomizationDto } from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
 import { AnyFilesInterceptor, FileInterceptor } from '@nestjs/platform-express';
 import { UploadService } from 'src/shared/upload.service';
@@ -34,5 +34,32 @@ export class ProductsController {
   @Delete(':id')
   remove(@Param('id') id: string) {
     return this.productsService.remove(+id);
+  }
+
+  @Get(':id/customizations')
+  customizationList(@Param('id') id: number) {
+    return this.productsService.customizationList(+id);
+  } 
+
+  @Get(':id/customizations/:customization_id')
+  customizationView(@Param('id') id: number, @Param('customization_id') customization_id: number) {
+    return this.productsService.customizationView(+id, customization_id);
+  } 
+
+  @Post(':id/customizations')
+  @UseInterceptors(AnyFilesInterceptor())
+  customizationCreate(@Param('id') id: number, @Body() createProductCustomizationDto: CreateProductCustomizationDto, @UploadedFiles() files: Express.Multer.File[]) {
+    return this.productsService.customizationCreate(+id, createProductCustomizationDto, files)
+  }
+
+  @Patch(':id/customizations/:customization_id')
+  @UseInterceptors(AnyFilesInterceptor())
+  customizationUpdate(@Param('id') id: number, @Param('customization_id') customization_id: number,  @Body() updateProductCustomizationDto: UpdateProductCustomizationDto, @UploadedFiles() files: Express.Multer.File[]) {
+    return this.productsService.customizationUpdate(+id, +customization_id, updateProductCustomizationDto, files)
+  }
+
+  @Delete(':id/customizations/:customization_id')
+  customizationDelete(@Param('id') id: number, @Param('customization_id') customization_id: number) {
+    return this.productsService.customizationDelete(+id, +customization_id);
   }
 }
