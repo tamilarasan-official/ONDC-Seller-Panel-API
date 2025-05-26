@@ -61,6 +61,7 @@ export class DtoFactory {
     dto.email = store.address?.email;
     dto.status = store.status;
     dto.category = this.categoryListDto(store.category);
+    dto.is_kyc_verified = store.is_kyc_verified;
 
     return dto;
   }

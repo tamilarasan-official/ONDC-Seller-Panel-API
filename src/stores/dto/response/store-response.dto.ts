@@ -9,6 +9,7 @@ export class StoreListResponseDto {
   email: string;
   status: string;
   category: CategoryViewResponseDto
+  is_kyc_verified: boolean;
 }
 
 export class StoreBasicResponseDto {
