@@ -24,6 +24,8 @@ import { Product } from 'src/products/entities/product.entity';
 import { ProductCategory } from 'src/product-categories/entities/product-category.entity';
 import { SubCategoryResponseDto } from 'src/product-categories/dto/response/subcategory-response.dto';
 import {
+  ProductCustomizationAddonResponseDto,
+  ProductCustomizationResponseDto,
   ProductIdResponseDto,
   ProductListResponseDto,
   productPriceResponseDto,
@@ -49,6 +51,8 @@ import { Role } from 'src/roles/entities/role.entity';
 import { RoleResponseDto } from 'src/roles/dto/response/role-response.dto';
 import { User } from 'src/users/entities/user.entity';
 import { UserResponseDto } from 'src/users/dto/response/user-response.dto';
+import { ProductCustomizationAddon } from 'src/products/entities/product-customization-addon.entity';
+import { ProductCustomization } from 'src/products/entities/product-customization.entity';
 
 export class DtoFactory {
   static storeListDto(store: Store): StoreListResponseDto {
@@ -502,5 +506,55 @@ export class DtoFactory {
 
   static userDtoArray(users: User[]): UserResponseDto[] {
     return users.map((user) => this.userDto(user));
+  }
+
+  static productCustomizationAddonDto(
+    productCustomizationAddon: ProductCustomizationAddon,
+  ): ProductCustomizationAddonResponseDto {
+    return {
+      id: productCustomizationAddon.id,
+      customization_category: this.customizationCategoryListDto(
+        productCustomizationAddon.customizationCategory,
+      ),
+    };
+  }
+
+  static productCustomizationAddonDtoArray(
+    productCustomizationAddons: ProductCustomizationAddon[],
+  ): ProductCustomizationAddonResponseDto[] {
+    return productCustomizationAddons.map((productCustomization) =>
+      this.productCustomizationAddonDto(productCustomization),
+    );
+  }
+
+  static productCustomizationDto(
+    productCustomization: ProductCustomization,
+  ): ProductCustomizationResponseDto {
+    return {
+      id: productCustomization.id,
+      product_id: this.productIdDto(productCustomization.product),
+      customization_category: this.customizationCategoryListDto(
+        productCustomization.customizationCategory,
+      ),
+      name: productCustomization.name,
+      description: productCustomization.description ?? '',
+      image: productCustomization.image ?? '',
+      stock: productCustomization.stock,
+      original_price: productCustomization.original_price,
+      price: productCustomization.price,
+      gst_price: productCustomization.gst_price,
+      is_veg: productCustomization.is_veg,
+      default: productCustomization.default,
+      addons: this.productCustomizationAddonDtoArray(
+        Array.isArray(productCustomization.addons)
+          ? productCustomization.addons
+          : [],
+      ),
+    };
+  }
+
+  static productCustomizationDtoArray(productCustomizations: ProductCustomization[]): ProductCustomizationResponseDto[]
+  {
+    return productCustomizations.map((productCustomization) => this.productCustomizationDto(productCustomization));
   }
 }

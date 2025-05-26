@@ -1,3 +1,4 @@
+import { PartialType } from '@nestjs/mapped-types';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
@@ -37,7 +38,6 @@ class ProductInventoryDto {
 }
 
 class ProductVariantDto {
-
   @IsOptional()
   @IsNumber()
   @Type(() => Number)
@@ -64,7 +64,6 @@ class ProductVariantDto {
 }
 
 class ProductCategorizedDetailDto {
-
   @IsString()
   manufacture_name: string;
 
@@ -329,4 +328,62 @@ export class CreateProductDto {
   @ValidateNested({ each: true })
   @Type(() => ProductInventoryDto)
   inventory: ProductInventoryDto[];
+}
+
+class CustomizationAddonDto {
+  @IsNumber()
+  @Type(() => Number)
+  customization_category_id: number;
+}
+
+export class CreateProductCustomizationDto {
+
+  @IsNumber()
+  @Type(() => Number)
+  customization_category_id: number;
+
+  @IsString()
+  name: string;
+
+  @IsOptional()
+  @IsString()
+  description: string;
+
+  @IsOptional()
+  @IsString()
+  image: string;
+
+  @IsNumber()
+  @Type(() => Number)
+  original_price: number;
+
+  @IsNumber()
+  @Type(() => Number)
+  price: number;
+
+  @IsNumber()
+  @Type(() => Number)
+  gst_price: number;
+
+  @IsNumber()
+  @Type(() => Number)
+  stock: number;
+
+  @Transform(({ value }) => value === 'true' || value === true)
+  @IsBoolean()
+  is_veg: boolean;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => CustomizationAddonDto)
+  addons?: CustomizationAddonDto[];
+
+  @Transform(({ value }) => value === 'true' || value === true)
+  @IsBoolean()
+  default: boolean;
+}
+
+export class UpdateProductCustomizationDto extends PartialType(CreateProductCustomizationDto) {
+  
 }

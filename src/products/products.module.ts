@@ -15,6 +15,7 @@ import { ProductVariant } from './entities/product-variants.entity';
 import { CustomizationCategory } from 'src/customization-categories/entities/customization-category.entity';
 import { ProductCustomization } from './entities/product-customization.entity';
 import { UploadService } from 'src/shared/upload.service';
+import { ProductCustomizationAddon } from './entities/product-customization-addon.entity';
 
 @Module({
   imports: [TypeOrmModule.forFeature([
@@ -29,7 +30,8 @@ import { UploadService } from 'src/shared/upload.service';
     ProductTag,
     ProductVariant,
     CustomizationCategory,
-    ProductCustomization
+    ProductCustomization,
+    ProductCustomizationAddon
   ])],
   controllers: [ProductsController],
   providers: [ProductsService, UploadService],
