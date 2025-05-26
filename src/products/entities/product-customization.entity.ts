@@ -1,6 +1,7 @@
-import { Column, Entity, ManyToOne, PrimaryGeneratedColumn } from 'typeorm';
+import { Column, Entity, ManyToOne, OneToMany, PrimaryGeneratedColumn } from 'typeorm';
 import { Product } from './product.entity';
 import { CustomizationCategory } from 'src/customization-categories/entities/customization-category.entity';
+import { ProductCustomizationAddon } from './product-customization-addon.entity';
 
 @Entity()
 export class ProductCustomization {
@@ -28,7 +29,13 @@ export class ProductCustomization {
   description?: string;
 
   @Column({ type: 'decimal', precision: 10, scale: 2 })
+  original_price: number;
+
+  @Column({ type: 'decimal', precision: 10, scale: 2 })
   price: number;
+
+  @Column({ type: 'decimal', precision: 10, scale: 2 })
+  gst_price: number;
 
   @Column({ type: 'int',  default: 1, nullable: false })
   stock: number;
@@ -41,5 +48,10 @@ export class ProductCustomization {
 
   @Column({ type: 'boolean', default: false})
   default: boolean;
+
+  @OneToMany(() => ProductCustomizationAddon, (customizationAddon) => customizationAddon.productCustomization,{
+    cascade: true
+  })
+  addons: ProductCustomizationAddon;
 
 }
