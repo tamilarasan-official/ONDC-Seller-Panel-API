@@ -45,4 +45,9 @@ export class UpdateFieldAttributeDto {
   @IsInt()
   @Expose()
   category_id?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Expose()
+  sub_category_id?: number;
 }

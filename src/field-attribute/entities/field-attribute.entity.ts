@@ -28,10 +28,21 @@ export class FieldAttribute {
   status: boolean;
 
   @ManyToOne(
+    () => Category,
+    (category) => category.fieldAttributes,
+    {
+      onDelete: 'CASCADE',
+      nullable: false
+    },
+  )
+  category: Category;
+
+  @ManyToOne(
     () => ProductCategory,
     (productCategory) => productCategory.fieldAttributes,
     {
       onDelete: 'CASCADE',
+      nullable: true
     },
   )
   productCategory: ProductCategory;

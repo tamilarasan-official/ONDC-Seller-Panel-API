@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Param, Put, Delete } from '@nestjs/common';
+import { Controller, Get, Post, Body, Param, Put, Delete, Query } from '@nestjs/common';
 import { FieldAttributeService } from './field-attribute.service';
 import { CreateFieldAttributeDto } from './dto/create-field-attribute.dto';
 import { UpdateFieldAttributeDto } from './dto/update-field-attribute.dto';
@@ -9,19 +9,9 @@ import { ResponseDto } from 'src/shared/response.dto';
 export class FieldAttributeController {
   constructor(private readonly fieldAttributeService: FieldAttributeService) {}
 
-  @Post()
-  async create(@Body() dto: CreateFieldAttributeDto) {
-    return await this.fieldAttributeService.create(dto);
-  }
-
-  @Get()
-  async findAll() {
-    return await this.fieldAttributeService.findAll();
-  }
-
   @Get(':id')
-  async findOne(@Param('id') id: number) {
-    return await this.fieldAttributeService.findOne(id);
+  async findOne(@Param('id') id: number, @Query('flag') flag: string) {
+    return await this.fieldAttributeService.findOne(id, flag);
   }
 
   @Put()
@@ -29,8 +19,4 @@ export class FieldAttributeController {
     return await this.fieldAttributeService.update(dto);
   }
 
-  @Delete(':id')
-  async remove(@Param('id') id: number) {
-   return await this.fieldAttributeService.remove(id);
-  }
 }

@@ -8,7 +8,7 @@ import { ProductCategory } from 'src/product-categories/entities/product-categor
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([FieldAttribute, ProductCategory]) 
+    TypeOrmModule.forFeature([FieldAttribute, ProductCategory, Category]) 
   ],
   controllers: [FieldAttributeController], 
   providers: [FieldAttributeService],
