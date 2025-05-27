@@ -308,6 +308,8 @@ export class StoresService {
     ) {
       where.id = In(user.store_ids);
     }
+
+    console.log('userDataStore', user);
     const [stores, total] = await this.storeRepository.findAndCount({
       where,
       relations: ['category', 'address'],

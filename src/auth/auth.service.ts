@@ -1,4 +1,4 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { UsersService } from '../users/users.service';
 import * as bcrypt from 'bcryptjs';
 import {
@@ -31,6 +31,10 @@ export class AuthService {
       roles: user.roles ? user.roles : [],
       stores: user.store_ids ? user.store_ids : [],
     };
+
+    Logger.log(`User ${user.email} logged in successfully`, 'AuthService');
+
+    console.log(`user`, user);
 
     return new ResponseDto(true, 'Authenticated successfully', 200, {
       access_token: generateAccessToken(payload),
