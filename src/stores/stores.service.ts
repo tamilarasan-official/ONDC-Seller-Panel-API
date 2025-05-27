@@ -303,10 +303,11 @@ export class StoresService {
     if (
       user &&
       user.roles &&
-      user.store_ids &&
+      user.stores &&
       user.roles.some((r) => r === 3 || r === 4)
     ) {
-      where.id = In(user.store_ids);
+      console.log('User is a store manager or store user');
+      where.id = In(user.stores);
     }
 
     console.log('userDataStore', user);

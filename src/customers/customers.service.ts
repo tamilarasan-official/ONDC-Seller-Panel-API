@@ -28,10 +28,10 @@ export class CustomersService {
     if (
       user &&
       user.roles &&
-      user.store_ids &&
+      user.stores &&
       user.roles.some((r) => r === 3 || r === 4)
     ) {
-      where.id = In(user.store_ids);
+      where.id = In(user.stores);
 
       const stores = await this.storeRepository.find({
         where,
