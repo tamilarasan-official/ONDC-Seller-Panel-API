@@ -11,23 +11,62 @@ import { ResponseDto } from 'src/shared/response.dto';
 export class AuditLogsService {
   constructor(
     @InjectRepository(AuditLog)
-    private readonly auditLogRepository: Repository<AuditLog>
-  ){
+    private readonly auditLogRepository: Repository<AuditLog>,
+  ) {}
 
-  }
+  async findAll(user?: any) {
+    const where: any = {};
 
-  async findAll(store_id?: number) {
+    if (
+      user &&
+      user.roles &&
+      user.store_ids &&
+      user.roles.some((r) => r === 3 || r === 4)
+    ) {
+      where.store = { id: In(user.store_ids) };
+      where.status = In(['pending', 'created']);
+    }
+
     const logs = await this.auditLogRepository.find({
-      where: store_id ? { store: { id: store_id }, status: In(['pending', 'created']) } : {},
-      loadRelationIds: true
+      where,
+      loadRelationIds: true,
     });
 
-    if(!logs) {
+    if (!logs) {
       return new ResponseDto(false, 'No logs found', 404);
     }
 
-    return new ResponseDto(true, 'Audit logs retrieved successfully', 200, logs);
+    return new ResponseDto(
+      true,
+      'Audit logs retrieved successfully',
+      200,
+      logs,
+    );
   }
 
-  
+  async update(
+    id: number,
+    updateAuditLogDto: UpdateAuditLogDto,
+  ): Promise<ResponseDto<AuditLog>> {
+
+    const auditLog = await this.auditLogRepository.findOne({
+      where: { id },
+    });
+
+    if (!auditLog) {
+      return new ResponseDto(false, 'Audit log not found', 404);
+    }
+
+    auditLog.is_read = updateAuditLogDto.is_read ?? false;
+    await this.auditLogRepository.save(auditLog);
+    log(`Audit log with ID ${id} updated successfully`);
+    
+    return new ResponseDto(
+      true,
+      'Audit log updated successfully',
+      200,
+      auditLog,
+    );
+  }
+
 }

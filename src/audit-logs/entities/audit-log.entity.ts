@@ -36,6 +36,9 @@ export class AuditLog {
     @Column({ type: 'varchar', length: 50, nullable: false})
     status: string;
 
+    @Column({ type: 'boolean', default: false })
+    is_read: boolean;
+
     @CreateDateColumn()
     created_at: Date;
 

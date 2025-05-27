@@ -118,7 +118,20 @@ export class UsersService {
   }
 
   async findByEmail(email: string) {
-    return this.userRepository.findOne({ where: { email } });
+    const user = await this.userRepository.findOne({
+      where: { email },
+      loadRelationIds: { relations: ['roles'] },
+      relations: ['stores', 'stores.store']
+    });
+
+    if(!user) return null;
+
+    const store_ids = user.stores?.map((userStore) => userStore.store?.id) || [];
+
+    return {
+      ...user,
+      store_ids
+    };
   }
 
   async profile(user: any) {
