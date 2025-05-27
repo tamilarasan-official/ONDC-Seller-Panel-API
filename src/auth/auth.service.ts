@@ -24,7 +24,14 @@ export class AuthService {
     if (!valid) {
       throw new ResponseDto(false, 'Invalid password', 400);
     }
-    const payload = { id: user.id, email: user.email };
+
+    const payload = {
+      id: user.id,
+      email: user.email,
+      roles: user.roles ? user.roles : [],
+      stores: user.store_ids ? user.store_ids : [],
+    };
+
     return new ResponseDto(true, 'Authenticated successfully', 200, {
       access_token: generateAccessToken(payload),
       refresh_token: generateRefreshToken(payload),
@@ -35,7 +42,7 @@ export class AuthService {
     try {
       const user = verifyRefreshToken(refreshTokenDto.refresh_token) as any;
       return new ResponseDto(true, 'Token updated', 200, {
-        accessToken: generateAccessToken({ id: user.id, email: user.email }),
+        accessToken: generateAccessToken({ id: user.id, email: user.email, role: user.roles, stores: user.stores }),
       });
     } catch {
       throw new ResponseDto(false, 'Invalid refresh token', 400);

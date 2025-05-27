@@ -7,7 +7,7 @@ import { CreateStoreDto } from './dto/create-store.dto';
 import { UpdateStoreDto } from './dto/update-store.dto';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Category } from 'src/category/entities/category.entity';
-import { DataSource, QueryFailedError, Repository } from 'typeorm';
+import { DataSource, In, QueryFailedError, Repository } from 'typeorm';
 import { Store } from './entities/store.entity';
 import { ResponseDto } from 'src/shared/response.dto';
 import { StoreAddress } from './entities/store-address.entity';
@@ -27,7 +27,6 @@ import { StoreDeliveryChargeType } from './entities/store-delivery-charge-type.e
 import { UploadService } from 'src/shared/upload.service';
 import { DtoFactory } from 'src/shared/mappers/factory.util';
 import { UsersService } from 'src/users/users.service';
-
 
 @Injectable()
 export class StoresService {
@@ -60,7 +59,6 @@ export class StoresService {
     private storeDeliveryChargeTypeRepository: Repository<StoreDeliveryChargeType>,
     private readonly uploadService: UploadService,
     private readonly userService: UsersService,
-    
   ) {}
 
   async create(createStoreDto: CreateStoreDto, files: Express.Multer.File[]) {
@@ -236,10 +234,10 @@ export class StoresService {
         email: createStoreDto.address.email,
         phone_number: createStoreDto.address.phone_number,
         stores: [store.id],
-        role: 3
+        role: 3,
       });
 
-      if(!createUser) {
+      if (!createUser) {
         throw new ResponseDto(false, 'Error creating user', 400);
       }
 
@@ -256,7 +254,7 @@ export class StoresService {
             email: createStoreDto.address.email,
             category: store.category.name,
             created_at: store.created_at.toLocaleDateString('en-GB'),
-            password: createdUserPassword
+            password: createdUserPassword,
           })
           .catch((err) => {
             console.error('Error sending store creation email:', err.message);
@@ -298,8 +296,20 @@ export class StoresService {
   async findAll(
     page: number = 1,
     limit: number = 10,
+    user?: any,
   ): Promise<ResponseDto<any>> {
+    const where: any = {};
+
+    if (
+      user &&
+      user.roles &&
+      user.store_ids &&
+      user.roles.some((r) => r === 3 || r === 4)
+    ) {
+      where.id = In(user.store_ids);
+    }
     const [stores, total] = await this.storeRepository.findAndCount({
+      where,
       relations: ['category', 'address'],
       skip: (page - 1) * limit,
       take: limit,

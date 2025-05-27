@@ -10,11 +10,14 @@ import {
   UploadedFiles,
   ParseIntPipe,
   Query,
+  UseGuards,
+  Req,
 } from '@nestjs/common';
 import { StoresService } from './stores.service';
 import { CreateStoreDto } from './dto/create-store.dto';
 import { UpdateStoreDto } from './dto/update-store.dto';
 import { AnyFilesInterceptor } from '@nestjs/platform-express';
+import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 
 @Controller('stores')
 export class StoresController {
@@ -26,9 +29,10 @@ export class StoresController {
     return this.storesService.create(createStoreDto, files);
   }
 
+  @UseGuards(JwtAuthGuard)
   @Get()
-  findAll(@Query('page') page: number = 1, @Query('limit') limit: number = 10) {
-    return this.storesService.findAll(page, limit);
+  findAll(@Query('page') page: number = 1, @Query('limit') limit: number = 10, @Req() req) {
+    return this.storesService.findAll(page, limit, req.user);
   }
 
   @Get(':id')

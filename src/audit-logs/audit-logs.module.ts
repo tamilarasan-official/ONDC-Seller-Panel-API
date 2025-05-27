@@ -4,9 +4,10 @@ import { AuditLogsController } from './audit-logs.controller';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuditLog } from './entities/audit-log.entity';
 import { AuditLogSubscriber } from './audit-log.subscriber';
+import { Store } from 'src/stores/entities/store.entity';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([AuditLog])],
+  imports: [TypeOrmModule.forFeature([AuditLog, Store])],
   controllers: [AuditLogsController],
   providers: [
     AuditLogsService,
