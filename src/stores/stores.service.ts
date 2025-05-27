@@ -306,12 +306,9 @@ export class StoresService {
       user.stores &&
       user.roles.some((r) => r === 3 || r === 4)
     ) {
-      console.log('User is a store manager or store user');
       where.id = In(user.stores);
     }
 
-    console.log('userDataStore', user);
-    console.log('where', where);
     const [stores, total] = await this.storeRepository.findAndCount({
       where,
       relations: ['category', 'address'],

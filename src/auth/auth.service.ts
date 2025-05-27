@@ -34,8 +34,6 @@ export class AuthService {
 
     Logger.log(`User ${user.email} logged in successfully`, 'AuthService');
 
-    console.log(`user`, user);
-
     return new ResponseDto(true, 'Authenticated successfully', 200, {
       access_token: generateAccessToken(payload),
       refresh_token: generateRefreshToken(payload),
