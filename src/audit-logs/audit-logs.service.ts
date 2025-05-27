@@ -43,4 +43,30 @@ export class AuditLogsService {
       logs,
     );
   }
+
+  async update(
+    id: number,
+    updateAuditLogDto: UpdateAuditLogDto,
+  ): Promise<ResponseDto<AuditLog>> {
+
+    const auditLog = await this.auditLogRepository.findOne({
+      where: { id },
+    });
+
+    if (!auditLog) {
+      return new ResponseDto(false, 'Audit log not found', 404);
+    }
+
+    auditLog.is_read = updateAuditLogDto.is_read ?? false;
+    await this.auditLogRepository.save(auditLog);
+    log(`Audit log with ID ${id} updated successfully`);
+    
+    return new ResponseDto(
+      true,
+      'Audit log updated successfully',
+      200,
+      auditLog,
+    );
+  }
+
 }
