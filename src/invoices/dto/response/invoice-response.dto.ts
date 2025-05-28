@@ -35,9 +35,10 @@ export class InvoiceItemResponseDto {
   quantity: number;
   original_price: number;
   price: number;
-  discount: number;
-  gst_percentage: number;
+  discount_type: string;
+  discount_value: number;
   is_gst_inclusive: boolean;
+  gst_percentage: number;
   total_price: number;
   return_reason: OrderReturnReasonResponseDto | null;
   ttl_approval: string;

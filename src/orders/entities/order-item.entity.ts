@@ -34,8 +34,11 @@ export class OrderItem {
   @Column({ type: 'decimal', precision: 10, scale: 2, nullable: false })
   price: number;
 
-  @Column({ type: 'decimal', precision: 10, scale: 2, nullable: false })
-  discount: number;
+  @Column({ type: 'varchar', length: 20, nullable: false })
+  discount_type: string;
+
+  @Column({ type: 'decimal', precision: 10, scale: 2, nullable: false})
+  discount_value: number;
 
   @Column({ type: 'decimal', precision: 10, scale: 2, nullable: false })
   gst_price: number;
