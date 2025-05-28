@@ -93,7 +93,7 @@ export class DtoFactory {
       original_price: product.original_price,
       price: product.price,
       category: this.subCategoryListDto(product.category),
-      stock: 1,
+      stock: product.stock_quantity,
       status: product.status,
     };
   }
