@@ -93,7 +93,7 @@ export class DtoFactory {
       original_price: product.original_price,
       price: product.price,
       category: this.subCategoryListDto(product.category),
-      stock: 1,
+      stock: product.stock_quantity,
       status: product.status,
     };
   }
@@ -193,10 +193,11 @@ export class DtoFactory {
       quantity: orderItem.quantity,
       original_price: orderItem.original_price,
       price: orderItem.price,
-      discount: orderItem.discount,
+      discount_type: orderItem.discount_type,
+      discount_value: orderItem.discount_value,
       gst_price: orderItem.gst_price,
-      gst_percentage: orderItem.gst_percentage,
       is_gst_inclusive: orderItem.is_gst_inclusive,
+      gst_percentage: orderItem.gst_percentage,
       total_price: orderItem.total_price,
       billed_quantity: orderItem.billed_quantity,
       cancelled_quantity: orderItem.cancelled_quantity,
@@ -362,10 +363,10 @@ export class DtoFactory {
       name: product.name,
       original_price: product.original_price,
       price: product.price,
-      discount: product.discount,
+      discount_type: product.discount_type,
+      discount_value: product.discount_value,
       gst_percentage: product.gst_percentage,
       gst_price: product.gst_price,
-      is_gst_inclusive: product.is_gst_inclusive,
     };
   }
 
@@ -387,9 +388,10 @@ export class DtoFactory {
       quantity: priceData.quantity,
       original_price: priceData.prices.original_price,
       price: priceData.prices.price,
-      discount: priceData.prices.discount,
-      gst_percentage: priceData.prices.gst_percentage,
+      discount_type: priceData.prices.discount_type,
+      discount_value: priceData.prices.discount_value,
       is_gst_inclusive: priceData.prices.is_gst_inclusive,
+      gst_percentage: priceData.prices.gst_percentage,
       total_price: priceData.total_amount,
       return_reason: await this.orderReturnReasonDto(invoiceItem.return_reason),
       ttl_approval: invoiceItem.ttl_approval,
@@ -405,11 +407,15 @@ export class DtoFactory {
       const { order_item, quantity } = item;
       const originalPrice = Number(order_item.original_price);
       const basePrice = Number(order_item.price);
-      const discount = Number(order_item.discount);
+      const discountType = order_item.discount_type;
+      const discountValue = Number(order_item.discount_value);
       const gstPercentage = Number(order_item.gst_percentage);
       const isGstInclusive = order_item.is_gst_inclusive;
 
-      const discountAmountPerUnit = (discount / 100) * basePrice;
+      let discountAmountPerUnit = discountValue;
+      if(discountType == 'percentage') {
+        discountAmountPerUnit = (discountValue / 100) * basePrice;
+      }
       const discountedPrice = basePrice - discountAmountPerUnit;
 
       let rateWithGst: number, rateWithoutGst: number, gstAmount: number;
@@ -434,9 +440,10 @@ export class DtoFactory {
         prices: {
           original_price: originalPrice,
           price: basePrice,
-          discount,
+          discount_type: order_item.discount_type,
+          discount_value: order_item.discount_value,
+          is_gst_inclusive: order_item.is_gst_inclusive,
           gst_percentage: gstPercentage,
-          is_gst_inclusive: isGstInclusive,
         },
         rate_with_gst: rateWithGst,
         rate_without_gst: rateWithoutGst,

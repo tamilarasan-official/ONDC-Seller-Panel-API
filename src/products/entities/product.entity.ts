@@ -15,7 +15,6 @@ import { ProductCategory } from 'src/product-categories/entities/product-categor
 import { ProductImage } from './product-image.entity';
 import { ProductTag } from './product-tag.entity';
 import { ProductManufacturer } from './product-manufacturer.entity';
-import { ProductCategorizedDetail } from './product-categorized-detail.entity';
 import { ProductVariant } from './product-variants.entity';
 import { ProductInventory } from './product-inventory.entity';
 import { ProductCustomization } from './product-customization.entity';
@@ -62,17 +61,17 @@ export class Product {
   @Column({ type: 'decimal', precision: 10, scale: 2 })
   price: number;
 
+  @Column({ type: 'varchar', length: 20, default: 'flat'})
+  discount_type: string;
+
   @Column({ type: 'decimal', precision: 10, scale: 2, default: 0 })
-  discount: number;
+  discount_value: number;
 
   @Column({ type: 'decimal', precision: 10, scale: 2, default: 0 })
   gst_percentage: number;
 
   @Column({ type: 'decimal', precision: 10, scale: 2, default: 0 })
   gst_price: number;
-
-  @Column({ type: 'boolean', default: false })
-  is_gst_inclusive: boolean;
 
   @Column({ type: 'decimal', precision: 10, scale: 2, default: 0 })
   length: number;
@@ -110,6 +109,9 @@ export class Product {
   @Column({ type: 'varchar', length: 20, default: 'unit' })
   uom: string;
 
+  @Column({ type: 'varchar', length: 20, default: 'unit' })
+  uom_value: string;
+
   @Column({ type: 'text', nullable: true })
   thumbnail_image: string;
 
@@ -122,14 +124,11 @@ export class Product {
   @Column({ type: 'jsonb', nullable: true })
   custom_fields: object;
 
-  @Column({ type: 'varchar', length: 255, nullable: true })
-  meta_title: string;
+  @Column({ type: 'boolean', default: false})
+  have_variant: boolean;
 
-  @Column({ type: 'text', nullable: true })
-  meta_description: string;
-
-  @Column({ type: 'text',  nullable: true })
-  meta_image: string;
+  @Column({ type: 'boolean', default: false})
+  have_customization: boolean;
 
   @OneToMany(() => ProductImage, (image) => image.product, { cascade: true, eager: true })
   images: ProductImage[];
@@ -143,17 +142,6 @@ export class Product {
   })
   @JoinColumn({ name: 'product_manufacturer_id' })
   manufacturer: ProductManufacturer;
-
-  @OneToOne(
-    () => ProductCategorizedDetail,
-    (categorizedDetail) => categorizedDetail.product,
-    { cascade: true,
-      eager: true,
-      onDelete: 'CASCADE',
-     },
-  )
-  @JoinColumn({ name: 'product_categorized_detail_id'})
-  categorizedDetail: ProductCategorizedDetail;
 
   @OneToMany(() => ProductVariant, (variant) => variant.product, {
     cascade: true,

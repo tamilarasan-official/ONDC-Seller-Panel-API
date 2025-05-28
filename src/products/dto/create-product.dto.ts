@@ -1,5 +1,5 @@
 import { PartialType } from '@nestjs/mapped-types';
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
   IsString,
@@ -8,24 +8,8 @@ import {
   IsOptional,
   IsArray,
   ValidateNested,
-  IsDate,
   IsObject,
 } from 'class-validator';
-
-class ProductImageDto {
-  @IsString()
-  image: string;
-
-  @Transform(({ value }) => value === 'true' || value === true)
-  @IsBoolean()
-  @IsOptional()
-  status?: boolean;
-}
-
-class ProductTagDto {
-  @IsString()
-  name: string;
-}
 
 class ProductInventoryDto {
   @IsNumber()
@@ -37,135 +21,16 @@ class ProductInventoryDto {
   variantId: number;
 }
 
-class ProductVariantDto {
-  @IsOptional()
-  @IsNumber()
-  @Type(() => Number)
-  id: number;
-
+class ProductVariantCombinationDto {
   @IsNumber()
   @Type(() => Number)
   variantId: number;
-
-  @IsOptional()
-  @IsString()
-  barcode: string;
-
-  @IsNumber()
-  @Type(() => Number)
-  price: number;
-
-  @IsNumber()
-  @Type(() => Number)
-  sale_price: number;
-
-  @ApiPropertyOptional({ type: 'string', format: 'binary' })
-  image: string;
-}
-
-class ProductCategorizedDetailDto {
-  @IsString()
-  manufacture_name: string;
-
-  @IsOptional()
-  @IsString()
-  manufacture_date?: string;
-
-  @IsOptional()
-  @IsString()
-  expiry_date?: string;
-
-  @IsOptional()
-  @IsString()
-  author?: string;
-
-  @IsOptional()
-  @IsString()
-  language?: string;
-
-  @IsOptional()
-  @IsString()
-  country_of_origin?: string;
-
-  @IsOptional()
-  @IsString()
-  pages?: string;
-
-  @IsOptional()
-  @IsString()
-  binding?: string;
-
-  @Transform(({ value }) => value === 'true' || value === true)
-  @IsOptional()
-  @IsBoolean()
-  is_isbn_synced?: boolean;
-
-  @IsOptional()
-  @IsString()
-  isbn?: string;
-
-  @IsOptional()
-  @IsString()
-  instructions?: string;
-
-  @IsOptional()
-  @IsString()
-  nutritional_information?: string;
-
-  @IsOptional()
-  @IsString()
-  additive_information?: string;
-
-  @IsOptional()
-  @IsString()
-  back_image?: string;
-
-  @IsOptional()
-  @IsString()
-  manufacturer_fssai_no?: string;
-  1;
-
-  @IsOptional()
-  @IsString()
-  importer_fssai_no?: string;
-
-  @Transform(({ value }) => value === 'true' || value === true)
-  @IsOptional()
-  @IsBoolean()
-  is_pre_packed?: boolean;
-
-  @Transform(({ value }) => value === 'true' || value === true)
-  @IsOptional()
-  @IsBoolean()
-  is_veg?: boolean;
-
-  @IsOptional()
-  @IsString()
-  warranty?: string;
-
-  @Transform(({ value }) => value === 'true' || value === true)
-  @IsOptional()
-  @IsBoolean()
-  refurbished?: boolean;
-
-  @IsOptional()
-  @IsString()
-  contact?: string;
-
-  @Transform(({ value }) => value === 'true' || value === true)
-  @IsOptional()
-  @IsBoolean()
-  prescription_required?: boolean;
-
-  @IsOptional()
-  @IsString()
-  energy_rating?: string;
 }
 
 export class CreateProductDto {
   @IsNumber()
   @Type(() => Number)
-  storeId: number;
+  store_id: number;
 
   @IsString()
   name: string;
@@ -176,7 +41,7 @@ export class CreateProductDto {
 
   @IsNumber()
   @Type(() => Number)
-  categoryId: number;
+  category_id: number;
 
   @IsString()
   @IsOptional()
@@ -201,9 +66,13 @@ export class CreateProductDto {
   price: number;
 
   @IsOptional()
+  @IsString()
+  discount_type?: string;
+
+  @IsOptional()
   @IsNumber()
   @Type(() => Number)
-  discount?: number;
+  discount_value?: number;
 
   @IsOptional()
   @IsNumber()
@@ -214,11 +83,6 @@ export class CreateProductDto {
   @IsNumber()
   @Type(() => Number)
   gst_price?: number;
-
-  @Transform(({ value }) => value === 'true' || value === true)
-  @IsOptional()
-  @IsBoolean()
-  is_gst_inclusive?: boolean;
 
   @IsOptional()
   @IsNumber()
@@ -247,6 +111,10 @@ export class CreateProductDto {
   @IsOptional()
   @IsString()
   weight_uom?: string;
+
+  @IsOptional()
+  @IsString()
+  brand: string;
 
   @Transform(({ value }) => value === 'true' || value === true)
   @IsOptional()
@@ -279,7 +147,11 @@ export class CreateProductDto {
 
   @IsOptional()
   @IsString()
-  thumbnail_image?: string;
+  uom_value?: string;
+
+  @IsOptional()
+  @IsString()
+  thumbnail_image: string;
 
   @IsOptional()
   @IsString()
@@ -293,41 +165,31 @@ export class CreateProductDto {
   @IsOptional()
   custom_fields?: object;
 
+  @Transform(({ value }) => value === 'true' || value === true)
   @IsOptional()
-  @IsString()
-  meta_title?: string;
+  @IsBoolean()
+  have_variant?: boolean;
+
+  @Transform(({ value }) => value === 'true' || value === true)
+  @IsOptional()
+  @IsBoolean()
+  have_customization?: boolean;
+
 
   @IsOptional()
-  @IsString()
-  meta_description?: string;
-
-  @IsOptional()
-  @IsString()
-  meta_image?: string;
-
   @ApiPropertyOptional({ type: 'string', format: 'binary', isArray: true })
   images?: string[];
 
   @IsArray()
   @IsOptional()
   @IsString({ each: true })
-  tags?: string[];
-
-  @ValidateNested()
-  @Type(() => ProductCategorizedDetailDto)
-  categorizedDetail: ProductCategorizedDetailDto;
-
-  @IsOptional()
-  @IsArray()
-  @ValidateNested({ each: true })
-  @Type(() => ProductVariantDto)
-  variants: ProductVariantDto[];
+  tags?: string[];  
 
   @IsOptional()
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => ProductInventoryDto)
-  inventory: ProductInventoryDto[];
+  inventory?: ProductInventoryDto[];
 }
 
 class CustomizationAddonDto {
@@ -337,7 +199,6 @@ class CustomizationAddonDto {
 }
 
 export class CreateProductCustomizationDto {
-
   @IsNumber()
   @Type(() => Number)
   customization_category_id: number;
@@ -384,6 +245,6 @@ export class CreateProductCustomizationDto {
   default: boolean;
 }
 
-export class UpdateProductCustomizationDto extends PartialType(CreateProductCustomizationDto) {
-  
-}
+export class UpdateProductCustomizationDto extends PartialType(
+  CreateProductCustomizationDto,
+) {}

@@ -1,5 +1,4 @@
 import { CustomerResponseDto } from "src/customers/dto/response/customer-response.dto";
-import { ProductListResponseDto } from "src/products/dto/response/product-response.dto";
 
 export class OrderListResponseDto {
     id: number;
@@ -27,11 +26,12 @@ export class OrderItemResponseDto {
     quantity: number;
     original_price: number;
     price: number;
-    discount: number;
+    discount_type: string;
+    discount_value: number;
     gst_price: number;
     gst_percentage: number;
-    is_gst_inclusive: boolean;
     total_price: number;
+    is_gst_inclusive: boolean;
     billed_quantity: number;
     cancelled_quantity: number;
     returned_quantity: number;

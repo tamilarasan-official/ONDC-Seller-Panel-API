@@ -150,12 +150,17 @@ export class OrdersService {
         }
 
         const basePrice = Number(product.price);
-        const discount = Number(product.discount) || 0;
+        const discountType = product.discount_type;
         const gstPercentage = Number(product.gst_percentage) || 0;
-        const discountedPrice = basePrice - (basePrice * discount) / 100;
+        const discountValue = Number(product.discount_value);
+        
+        let discountedPrice = basePrice - discountValue;
+        if(discountType == 'percentage') {
+          discountedPrice = basePrice - (basePrice * discountValue) / 100;
+        }
 
         let totalPrice: number;
-        if (product.is_gst_inclusive) {
+        if (store.config.is_gst_inclusive) {
           totalPrice = discountedPrice * item.quantity;
         } else {
           const gstAmount = (discountedPrice * gstPercentage) / 100;
@@ -169,10 +174,11 @@ export class OrdersService {
           quantity: item.quantity,
           original_price: product.original_price,
           price: basePrice,
-          discount,
+          discount_type: product.discount_type,
+          discount_value: product.discount_value,
+          is_gst_inclusive: store.config.is_gst_inclusive,
           gst_price: product.gst_price,
           gst_percentage: gstPercentage,
-          is_gst_inclusive: product.is_gst_inclusive,
           total_price: totalPrice,
         });
 
@@ -184,8 +190,11 @@ export class OrdersService {
     const shippingCharge = createOrderDto.delivery_charge || 0;
     const summary = orderItems.reduce(
       (acc, item) => {
-        const { quantity, price, discount, gst_percentage, gst_price } = item;
-        const discountAmount = (discount / 100) * price;
+        const { quantity, price, discount_type, discount_value, gst_percentage, gst_price } = item;
+        let discountAmount = discount_value;
+        if(discount_type == 'percentage') {
+          discountAmount = (discount_value / 100) * price;
+        }
         const discountedPrice = price - discountAmount;
         const gstRate = gst_percentage / 100;
         const cgstRate = gstRate / 2;
@@ -212,7 +221,6 @@ export class OrdersService {
     );
     summary.total_amount += shippingCharge;
 
-    // Update order with summary
     Object.assign(order, {
       sub_total: summary.sub_total,
       discount_amount: summary.discount_amount,
@@ -289,7 +297,11 @@ export class OrdersService {
   async cartSummary(cartDto: CartDto) {
     const { items, store_id, user, apply } = cartDto;
 
-    const store = await this.storeRepository.findOneBy({ id: store_id });
+    const store = await this.storeRepository.findOne({
+      where: { id: store_id },
+      relations: ['config', 'address'],
+    });
+
     if (!store) {
       throw new ResponseDto(false, `Store with id ${store_id} not found`, 404);
     }
@@ -321,11 +333,15 @@ export class OrdersService {
 
         const originalPrice = Number(product.original_price);
         const basePrice = Number(product.price);
-        const discount = Number(product.discount);
+        const discountType = product.discount_type;
         const gstPercentage = Number(product.gst_percentage);
-        const isGstInclusive = product.is_gst_inclusive;
+        const isGstInclusive = store.config.is_gst_inclusive;
 
-        const discountAmountPerUnit = (discount / 100) * basePrice;
+        let discountAmountPerUnit = product.discount_value;
+        if (discountType == 'percentage') {
+          discountAmountPerUnit = (discountAmountPerUnit / 100) * basePrice;
+        }
+
         const discountedPrice = basePrice - discountAmountPerUnit;
 
         let rateWithGst: number, rateWithoutGst: number, gstAmount: number;
@@ -350,7 +366,10 @@ export class OrdersService {
           prices: {
             original_price: originalPrice,
             price: basePrice,
-            discount,
+            discount: {
+              discount_type: discountType,
+              discount_value: product.discount_value
+            },
             gst_percentage: gstPercentage,
             is_gst_inclusive: isGstInclusive,
           },
@@ -471,14 +490,13 @@ export class OrdersService {
       ],
     });
 
-    // Map each item to its highest status from invoices (excluding returns)
     const itemStatusMap = new Map<number, string>();
 
     for (const item of order.order_items) {
       let highestStatus: string | null = null;
 
       for (const inv of order.invoices) {
-        if (inv.type === 'return') continue; // ignore return invoices here
+        if (inv.type === 'return') continue;
         for (const invItem of inv.invoice_items) {
           if (invItem.order_item.id === item.id) {
             if (
@@ -503,11 +521,9 @@ export class OrdersService {
     const only = (arr: string[], value: string) =>
       arr.every((s) => s === value);
 
-    // Utility: total qty for an item by invoice type (bill, cancel)
     function getTotalQtyByType(itemId: number, type: string): number {
       return order.invoices.reduce((sum, inv) => {
         if (inv.type === type && inv.type !== 'return') {
-          // exclude return invoices
           for (const invItem of inv.invoice_items) {
             if (invItem.order_item.id === itemId) {
               sum += invItem.quantity ?? 0;
@@ -518,7 +534,6 @@ export class OrdersService {
       }, 0);
     }
 
-    // New utility: total qty in invoices filtered by type and status (used for shipped/completed qty)
     function getTotalQtyByTypeAndStatus(
       type: string,
       statusList: string[],
@@ -538,28 +553,23 @@ export class OrdersService {
       0,
     );
 
-    // Check if all items are fully processed (billed + cancelled cover full quantity)
     const allItemsFullyProcessed = order.order_items.every((item) => {
       const billedQty = getTotalQtyByType(item.id, 'bill');
       const cancelledQty = getTotalQtyByType(item.id, 'cancel');
-      // returns excluded here
       return billedQty + cancelledQty >= item.quantity;
     });
 
-    // Check if all items cancelled
     const allItemsCancelled = order.order_items.every((item) => {
       const cancelledQty = getTotalQtyByType(item.id, 'cancel');
       return cancelledQty >= item.quantity;
     });
 
-    // Relevant invoices for status checks — exclude cancel and return invoices
     const relevantInvoices = order.invoices.filter(
       (inv) => inv.type !== 'cancel' && inv.type !== 'return',
     );
 
     const invoiceStatusesFiltered = relevantInvoices.map((inv) => inv.status);
 
-    // Calculate quantities for billed and shipped (shippingStatuses)
     const totalBilledQty = getTotalQtyByTypeAndStatus('bill', ['billed']);
     const totalShippedQty = getTotalQtyByTypeAndStatus(
       'bill',
@@ -575,22 +585,17 @@ export class OrdersService {
       totalDeliveredQty === totalOrderedQty &&
       invoiceStatusesFiltered.every((s) => s === 'delivered')
     ) {
-      // All delivered
       newOrderStatus = 'completed';
     } else if (totalDeliveredQty > 0) {
-      // Partial delivered
       newOrderStatus = 'part-completed';
     } else if (
       totalShippedQty === totalOrderedQty &&
       invoiceStatusesFiltered.every((s) => shippingStatuses.includes(s))
     ) {
-      // Fully shipped
       newOrderStatus = 'shipped';
     } else if (totalShippedQty > 0) {
-      // Partially shipped
       newOrderStatus = 'part-shipped';
     } else if (allItemsFullyProcessed) {
-      // All billed or cancelled fully processed but no shipping/delivery yet
       const nonCancelledStatuses = statuses.filter((s) => s !== 'cancelled');
 
       if (nonCancelledStatuses.every((s) => s === 'billed')) {
@@ -603,7 +608,6 @@ export class OrdersService {
         }
       }
     } else {
-      // Check for partially billed items
       const anyItemPartiallyBilled = order.order_items.some((item) => {
         const billedQty = getTotalQtyByType(item.id, 'bill');
         const cancelledQty = getTotalQtyByType(item.id, 'cancel');

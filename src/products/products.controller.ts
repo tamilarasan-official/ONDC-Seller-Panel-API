@@ -2,8 +2,8 @@ import { Controller, Get, Post, Body, Patch, Param, Delete, UseInterceptors, Upl
 import { ProductsService } from './products.service';
 import { CreateProductCustomizationDto, CreateProductDto, UpdateProductCustomizationDto } from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
-import { AnyFilesInterceptor, FileInterceptor } from '@nestjs/platform-express';
-import { UploadService } from 'src/shared/upload.service';
+import { AnyFilesInterceptor } from '@nestjs/platform-express';
+import { CreateVariantDto, ProductVariantDto } from './dto/product-variant.dto';
 
 @Controller('products')
 export class ProductsController {
@@ -34,6 +34,25 @@ export class ProductsController {
   @Delete(':id')
   remove(@Param('id') id: string) {
     return this.productsService.remove(+id);
+  }
+
+  @Post(':id/variants')
+  @UseInterceptors(AnyFilesInterceptor())
+  async variants(
+    @Param('id') id: string,
+    @Body('variants') variants: CreateVariantDto[],
+    @UploadedFiles() files: Express.Multer.File[],
+  ) {
+    // Map image files to variants
+    if (files?.length) {
+      variants.forEach((variant, index) => {
+        const imageFile = files.find(f => f.fieldname === `variants[${index}][image]`);
+        if (imageFile) {
+          variant.image = imageFile;
+        }
+      });
+    }
+    return this.productsService.variants(+id, variants, files);
   }
 
   @Get(':id/customizations')

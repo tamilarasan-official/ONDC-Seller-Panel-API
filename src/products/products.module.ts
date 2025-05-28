@@ -7,7 +7,6 @@ import { ProductCategory } from 'src/product-categories/entities/product-categor
 import { Store } from 'src/stores/entities/store.entity';
 import { Variant } from 'src/attributes/entities/variant.entity';
 import { ProductImage } from './entities/product-image.entity';
-import { ProductCategorizedDetail } from './entities/product-categorized-detail.entity';
 import { ProductInventory } from './entities/product-inventory.entity';
 import { ProductManufacturer } from './entities/product-manufacturer.entity';
 import { ProductTag } from './entities/product-tag.entity';
@@ -16,6 +15,7 @@ import { CustomizationCategory } from 'src/customization-categories/entities/cus
 import { ProductCustomization } from './entities/product-customization.entity';
 import { UploadService } from 'src/shared/upload.service';
 import { ProductCustomizationAddon } from './entities/product-customization-addon.entity';
+import { ProductVariantCombination } from './entities/product-variant-combination.entity';
 
 @Module({
   imports: [TypeOrmModule.forFeature([
@@ -24,11 +24,11 @@ import { ProductCustomizationAddon } from './entities/product-customization-addo
     Store,
     Variant,
     ProductImage,
-    ProductCategorizedDetail,
     ProductInventory,
     ProductManufacturer,
     ProductTag,
     ProductVariant,
+    ProductVariantCombination,
     CustomizationCategory,
     ProductCustomization,
     ProductCustomizationAddon
