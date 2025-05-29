@@ -15,6 +15,10 @@ export class JwtAuthGuard implements CanActivate {
       { method: 'GET', pattern: /^\/locations\/states(\/|$)/ },
       { method: 'GET', pattern: /^\/locations\/cities(\/|$)/ },
       { method: 'GET', pattern: /^\/locations\/pincodes(\/|$)/ },
+      { method: 'POST', pattern: /^\/orders(\/|$)/ },
+      { method: 'POST', pattern: /^\/orders\/create-invoice(\/|$)/ },
+      { method: 'POST', pattern: /^\/orders\/return(\/|$)/ },
+
 
     ];
 
