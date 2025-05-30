@@ -1,0 +1,71 @@
+import { Injectable, BadRequestException } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Store } from 'src/stores/entities/store.entity';
+import { Repository } from 'typeorm';
+import { StoreSearchDto } from './dto/store.dto';
+
+@Injectable()
+export class OndcService {
+  constructor(
+    @InjectRepository(Store)
+    private readonly storeRepository: Repository<Store>,
+  ) {}
+
+  async fetchStores(storeSearchDto: StoreSearchDto) {
+    const { city, id, pincode, domain, partner_code } = storeSearchDto;
+
+    if (!domain) {
+      throw new BadRequestException('Domain is required');
+    }
+
+    if (pincode && (!city || city.length === 0)) {
+      throw new BadRequestException('City is required when searching with pincode');
+    }
+
+    const query = this.storeRepository
+      .createQueryBuilder('store')
+      .leftJoinAndSelect('store.address', 'address')
+      .leftJoinAndSelect('store.category', 'category')
+      .leftJoinAndSelect('store.config', 'config')
+      .leftJoinAndSelect('config.pincodes', 'pincodes')
+      .leftJoinAndSelect('store.bankDetail', 'bankDetail')
+      .leftJoinAndSelect('store.kycDocument', 'kycDocument')
+      .leftJoinAndSelect('store.timing', 'timing')
+      .leftJoinAndSelect('store.availableDays', 'availableDays')
+      .leftJoinAndSelect('store.holidays', 'holidays')
+      .leftJoinAndSelect('store.deliveryType', 'deliveryType')
+      .leftJoinAndSelect('deliveryType.deliveryCharges', 'deliveryCharges')
+      .leftJoinAndSelect('store.products', 'products')
+      .leftJoinAndSelect('products.images', 'product_images')
+      .leftJoinAndSelect('products.tags', 'product_tags')
+      .leftJoinAndSelect('products.manufacturer', 'product_manufacturer')
+      .leftJoinAndSelect('products.variants', 'product_variants')
+      .leftJoinAndSelect('product_variants.combinations', 'product_variant_combinations')
+      .leftJoinAndSelect('product_variant_combinations.variant', 'product_variant_combinations_variant')
+      .leftJoinAndSelect('product_variant_combinations.attribute', 'product_variant_combinations_attribute')
+      .leftJoinAndSelect('products.customizations', 'product_customizations')
+      .leftJoinAndSelect('product_customizations.customizationCategory', 'customization_category')
+      .leftJoinAndSelect('product_customizations.addons', 'product_customization_addons')
+      .leftJoinAndSelect('product_customization_addons.customizationCategory', 'product_customization_addon_customization_category')
+
+      .where('category.name = :domain', { domain })
+      .andWhere('store.status = :status', { status: 'active' })
+      .andWhere('store.organization_code = :partner_code', { partner_code });
+
+    if (city && city.length > 0) {
+      if (pincode) {
+        query.andWhere(
+          'address.pincode = :pincode AND address.city IN (:...cities)',
+          { pincode, cities: city },
+        );
+      } else {
+        query.andWhere('address.city IN (:...cities)', { cities: city });
+      }
+    } else if (id && id.length > 0) {
+      query.andWhere('store.id IN (:...ids)', { ids: id });
+    }
+
+    const stores = await query.getMany();
+    return stores;
+  }
+}

@@ -18,6 +18,7 @@ export class JwtAuthGuard implements CanActivate {
       { method: 'POST', pattern: /^\/orders(\/|$)/ },
       { method: 'POST', pattern: /^\/orders\/create-invoice(\/|$)/ },
       { method: 'POST', pattern: /^\/orders\/return(\/|$)/ },
+      { method: 'POST', pattern: /^\/ondc\/stores(\/|$)/ },
 
 
     ];

@@ -103,6 +103,9 @@ export class Product {
   @Column({ type: 'int', default: 0 })
   shipment_buffer_window: number;
 
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  brand: string;
+
   @Column({ type: 'boolean', default: false })
   status: boolean;
 
