@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import {
   CreateProductCustomizationDto,
   CreateProductDto,
@@ -27,12 +27,29 @@ import { CustomizationCategory } from 'src/customization-categories/entities/cus
 import { ProductVariantDto } from './dto/product-variant.dto';
 import { ProductVariantCombination } from './entities/product-variant-combination.entity';
 import { CreateVariantDto } from './dto/product-variant.dto';
+import * as XLSX from 'xlsx';
+import { BulkProductUploadDto, BulkProductError } from './dto/bulk-product.dto';
+import { FieldAttributeService } from '../field-attribute/field-attribute.service';
+
+interface ProductRow {
+  [key: string]: string | number;
+}
+
+interface FieldAttributeType {
+  id: number;
+  field_name: string;
+  field_key: string;
+  type: number;
+  options?: Record<string, any>;
+  is_mandatory: boolean;
+  status: boolean;
+}
 
 @Injectable()
 export class ProductsService {
   constructor(
     @InjectRepository(Product)
-    private productRepository: Repository<Product>,
+    private readonly productRepository: Repository<Product>,
 
     @InjectRepository(ProductImage)
     private productImageRepository: Repository<ProductImage>,
@@ -71,6 +88,7 @@ export class ProductsService {
     private readonly productVariantCombinationRepository: Repository<ProductVariantCombination>,
 
     private readonly uploadService: UploadService,
+    private readonly fieldAttributeService: FieldAttributeService,
   ) {}
 
   async create(
@@ -809,5 +827,159 @@ export class ProductsService {
     const s3Key = `${folder}/${fileName}`;
 
     return this.uploadService.uploadFile(file.buffer, file.mimetype, s3Key);
+  }
+
+  async bulkUpload(
+    dto: BulkProductUploadDto,
+    file: Express.Multer.File,
+  ): Promise<ResponseDto<any>> {
+    if (!file) {
+      throw new BadRequestException('Excel file is required');
+    }
+
+    // Validate store and category
+    const store = await this.storeRepository.findOne({ where: { id: dto.store_id } });
+    if (!store) {
+      throw new BadRequestException('Store not found');
+    }
+
+    const category = await this.productCategoryRepository.findOne({ where: { id: dto.category_id } });
+    if (!category) {
+      throw new BadRequestException('Category not found');
+    }
+
+    // Read the Excel file
+    const workbook = XLSX.read(file.buffer, { type: 'buffer' });
+    const worksheet = workbook.Sheets[workbook.SheetNames[0]];
+    const products = XLSX.utils.sheet_to_json<ProductRow>(worksheet);
+
+    // Get field attributes for the category
+    const fieldAttributesResponse = await this.fieldAttributeService.findOne(
+      dto.category_id,
+      'category',
+    );
+
+    if (!fieldAttributesResponse.data?.fields) {
+      throw new BadRequestException('Field attributes not found for the category');
+    }
+
+    const fieldAttributes = fieldAttributesResponse.data.fields as FieldAttributeType[];
+    const errors: BulkProductError[] = [];
+    const validProducts: Array<Partial<Product>> = [];
+
+    // Validate each product
+    for (let i = 0; i < products.length; i++) {
+      const product = products[i];
+      const rowErrors: { [key: string]: string } = {};
+      const customFields: { [key: string]: any } = {};
+
+      // Validate each field against field attributes
+      for (const field of fieldAttributes) {
+        const value = product[field.field_name];
+
+        // Check if mandatory field is present
+        if (field.is_mandatory && (value === undefined || value === null || value === '')) {
+          rowErrors[field.field_name] = `${field.field_name} is required`;
+          continue;
+        }
+
+        // Validate field type
+        if (value !== undefined && value !== null && value !== '') {
+          switch (field.type) {
+            case 1: // number type
+              const numValue = Number(value);
+              if (isNaN(numValue)) {
+                rowErrors[field.field_name] = `${field.field_name} must be a number`;
+              }
+              break;
+            case 2: // select type
+              const strValue = String(value);
+              if (field.options && !Object.values(field.options).includes(strValue)) {
+                rowErrors[
+                  field.field_name
+                ] = `${field.field_name} must be one of: ${Object.values(field.options).join(', ')}`;
+              }
+              break;
+            // Add more type validations as needed
+          }
+
+          // Add to custom fields if it's a valid field attribute
+          customFields[field.field_key] = value;
+        }
+      }
+
+      if (Object.keys(rowErrors).length > 0) {
+        errors.push({
+          row: i + 2, // +2 because Excel rows start at 1 and we have a header row
+          errors: rowErrors,
+          rowData: product,
+        });
+      } else {
+        const productData = {
+          name: product['name'],
+          short_description: product['short_description'],
+          original_price: product['original_price'],
+          price: product['price'],
+          stock_quantity: product['stock_quantity'],
+        };
+
+        const newProduct: Partial<Product> = {
+          store,
+          category,
+          name: String(productData.name || ''),
+          short_description: String(productData.short_description || ''),
+          original_price: typeof productData.original_price === 'number' ? productData.original_price : 0,
+          price: typeof productData.price === 'number' ? productData.price : 0,
+          stock_quantity: typeof productData.stock_quantity === 'number' ? productData.stock_quantity : 0,
+          status: true,
+          custom_fields: customFields,
+          sequence: 0, // Default sequence
+        };
+        validProducts.push(newProduct);
+      }
+    }
+
+    // If there are errors, create error report
+    if (errors.length > 0) {
+      // Create error report worksheet
+      const errorWs = XLSX.utils.json_to_sheet(
+        errors.map((error) => ({
+          Row: error.row,
+          Errors: Object.entries(error.errors)
+            .map(([field, msg]) => `${field}: ${msg}`)
+            .join('; '),
+          ...error.rowData,
+        })),
+      );
+
+      const errorWb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(errorWb, errorWs, 'Errors');
+
+      // Convert to buffer
+      const errorBuffer = XLSX.write(errorWb, {
+        type: 'buffer',
+        bookType: 'xlsx',
+      });
+
+      return new ResponseDto(
+        false,
+        'Validation errors found in some products',
+        400,
+        {
+          errorReport: errorBuffer,
+          totalProducts: products.length,
+          validProducts: validProducts.length,
+          errorCount: errors.length,
+        },
+      );
+    }
+
+    // Save valid products
+    await this.productRepository.save(validProducts);
+
+    return new ResponseDto(true, 'Products uploaded successfully', 200, {
+      totalProducts: products.length,
+      uploadedProducts: validProducts.length,
+    });
   }
 }

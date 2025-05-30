@@ -1,9 +1,10 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete, UseInterceptors, UploadedFiles, Query } from '@nestjs/common';
+import { Controller, Get, Post, Body, Patch, Param, Delete, UseInterceptors, UploadedFiles, UploadedFile, Query } from '@nestjs/common';
 import { ProductsService } from './products.service';
 import { CreateProductCustomizationDto, CreateProductDto, UpdateProductCustomizationDto } from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
-import { AnyFilesInterceptor } from '@nestjs/platform-express';
+import { AnyFilesInterceptor, FileInterceptor } from '@nestjs/platform-express';
 import { CreateVariantDto, ProductVariantDto } from './dto/product-variant.dto';
+import { BulkProductUploadDto } from './dto/bulk-product.dto';
 
 @Controller('products')
 export class ProductsController {
@@ -80,5 +81,14 @@ export class ProductsController {
   @Delete(':id/customizations/:customization_id')
   customizationDelete(@Param('id') id: number, @Param('customization_id') customization_id: number) {
     return this.productsService.customizationDelete(+id, +customization_id);
+  }
+
+  @Post('bulk-upload')
+  @UseInterceptors(FileInterceptor('file'))
+  async bulkUpload(
+    @Body() bulkProductUploadDto: BulkProductUploadDto,
+    @UploadedFile() file: Express.Multer.File,
+  ) {
+    return this.productsService.bulkUpload(bulkProductUploadDto, file);
   }
 }
