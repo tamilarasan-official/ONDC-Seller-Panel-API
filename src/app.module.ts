@@ -24,6 +24,7 @@ import { InvoicesModule } from './invoices/invoices.module';
 import { RolesModule } from './roles/roles.module';
 import { UsersModule } from './users/users.module';
 import { AuthModule } from './auth/auth.module';
+import { OndcModule } from './ondc/ondc.module';
 import 'dotenv/config';
 
 
@@ -89,6 +90,7 @@ import 'dotenv/config';
     RolesModule,
     UsersModule,
     AuthModule,
+    OndcModule,
   ],
   controllers: [AppController],
   providers: [AppService],

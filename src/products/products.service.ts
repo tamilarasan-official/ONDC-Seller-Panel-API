@@ -402,10 +402,6 @@ export class ProductsService {
       (id) => !incomingVariantIds.includes(id)
     );
 
-    console.log('Existing variants:', existingVariantIds);
-    console.log('Incoming variants:', incomingVariantIds);
-    console.log('Variants to delete:', variantsToDelete);
-
     // Delete variants not present in request
     if (variantsToDelete.length > 0) {
       await this.productVariantRepository.delete(variantsToDelete);
