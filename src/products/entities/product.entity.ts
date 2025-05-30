@@ -8,6 +8,8 @@ import {
   JoinColumn,
   Generated,
   Index,
+  CreateDateColumn,
+  UpdateDateColumn,
 } from 'typeorm';
 
 import { Store } from 'src/stores/entities/store.entity';
@@ -106,7 +108,7 @@ export class Product {
   @Column({ type: 'varchar', length: 255, nullable: true })
   brand: string;
 
-  @Column({ type: 'boolean', default: false })
+  @Column({ type: 'boolean', default: true })
   status: boolean;
 
   @Column({ type: 'varchar', length: 20, default: 'unit' })
@@ -163,4 +165,10 @@ export class Product {
     eager: true,
   })
   customizations: ProductCustomization[];
+
+  @CreateDateColumn({ type: 'timestamp', default: () => 'CURRENT_TIMESTAMP' })
+  created_at: Date;
+
+  @UpdateDateColumn({ type: 'timestamp', default: () => 'CURRENT_TIMESTAMP' })
+  updated_at: Date;
 }

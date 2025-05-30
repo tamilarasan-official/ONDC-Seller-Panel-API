@@ -18,8 +18,14 @@ export class OndcService {
       throw new BadRequestException('Domain is required');
     }
 
+    if (!city && !id) {
+      throw new BadRequestException('Either city or id is required');
+    }
+
     if (pincode && (!city || city.length === 0)) {
-      throw new BadRequestException('City is required when searching with pincode');
+      throw new BadRequestException(
+        'City is required when searching with pincode',
+      );
     }
 
     const query = this.storeRepository
@@ -40,17 +46,49 @@ export class OndcService {
       .leftJoinAndSelect('products.tags', 'product_tags')
       .leftJoinAndSelect('products.manufacturer', 'product_manufacturer')
       .leftJoinAndSelect('products.variants', 'product_variants')
-      .leftJoinAndSelect('product_variants.combinations', 'product_variant_combinations')
-      .leftJoinAndSelect('product_variant_combinations.variant', 'product_variant_combinations_variant')
-      .leftJoinAndSelect('product_variant_combinations.attribute', 'product_variant_combinations_attribute')
+      .leftJoinAndSelect(
+        'product_variants.combinations',
+        'product_variant_combinations',
+      )
+      .leftJoinAndSelect(
+        'product_variant_combinations.variant',
+        'product_variant_combinations_variant',
+      )
+      .leftJoinAndSelect(
+        'product_variant_combinations.attribute',
+        'product_variant_combinations_attribute',
+      )
       .leftJoinAndSelect('products.customizations', 'product_customizations')
-      .leftJoinAndSelect('product_customizations.customizationCategory', 'customization_category')
-      .leftJoinAndSelect('product_customizations.addons', 'product_customization_addons')
-      .leftJoinAndSelect('product_customization_addons.customizationCategory', 'product_customization_addon_customization_category')
+      .leftJoinAndSelect(
+        'product_customizations.customizationCategory',
+        'customization_category',
+      )
+      .leftJoinAndSelect(
+        'product_customizations.addons',
+        'product_customization_addons',
+      )
+      .leftJoinAndSelect(
+        'product_customization_addons.customizationCategory',
+        'product_customization_addon_customization_category',
+      )
 
       .where('category.name = :domain', { domain })
       .andWhere('store.status = :status', { status: 'active' })
-      .andWhere('store.organization_code = :partner_code', { partner_code });
+      .andWhere('config.is_ondc_enabled = :ondc_enabled', {
+        ondc_enabled: true,
+      })
+      .andWhere('store.organization_code = :partner_code', { partner_code })
+      .andWhere((qb) => {
+        const subQuery = qb
+          .subQuery()
+          .select('COUNT(p.id)')
+          .from('product', 'p')
+          .where('p.storeId = store.id')
+          .andWhere('p.status = :productStatus')
+          .getQuery();
+        return `${subQuery} > 0`;
+      })
+      .setParameter('productStatus', true);
 
     if (city && city.length > 0) {
       if (pincode) {
