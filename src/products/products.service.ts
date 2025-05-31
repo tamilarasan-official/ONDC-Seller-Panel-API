@@ -201,47 +201,29 @@ export class ProductsService {
   }
 
   async findOne(id: number) {
-    const product = await this.productRepository.findOne({
-      where: { id },
-      relations: [
-        'store',
-        'store.config',
-        'store.category',
-        'store.deliveryType',
-        'category',
-        'images',
-        'tags',
-        'variants',
-        'variants.combinations',
-        'variants.combinations.attribute',
-        'variants.combinations.variant',
-        'inventory',
-        'inventory.product_inventory',
-        'manufacturer',
-      ],
-    });
+    const product = await this.productRepository
+      .createQueryBuilder('product')
+      .leftJoinAndSelect('product.store', 'store')
+      .leftJoinAndSelect('store.config', 'config')
+      .leftJoinAndSelect('store.category', 'category')
+      .leftJoinAndSelect('product.images', 'images')
+      .leftJoinAndSelect('product.tags', 'tags')
+      .leftJoinAndSelect('product.variants', 'variants')
+      .leftJoinAndSelect('variants.combinations', 'combinations')
+      .leftJoinAndSelect('combinations.attribute', 'attribute')
+      .leftJoinAndSelect('combinations.variant', 'variant')
+      .where('product.id = :id', { id })
+      .getOne();
 
     if (!product) {
       throw new NotFoundException(`Product with ID ${id} not found`);
     }
 
-    if (product.variants.length) {
-      (product as any).is_variant = true;
-    }
-
-    const transformedProduct = {
-      ...product,
-      inventory: product.inventory.map((inv) => ({
-        ...inv,
-        variant: inv.product_inventory,
-      })),
-    };
-
     return new ResponseDto(
       true,
       'Product retrieved successfully',
       200,
-      transformedProduct,
+      product,
     );
   }
 
@@ -379,7 +361,11 @@ export class ProductsService {
     return new ResponseDto(true, 'Product deleted successfully', 200, []);
   }
 
-  async variants(id: number, variantsDto: CreateVariantDto[], files: Express.Multer.File[]) {
+  async variants(
+    id: number,
+    variantsDto: CreateVariantDto[],
+    files: Express.Multer.File[],
+  ) {
     const product = await this.productRepository.findOne({
       where: { id },
       relations: ['variants', 'variants.combinations', 'store'],
@@ -393,14 +379,15 @@ export class ProductsService {
     const variants = variantsDto || [];
 
     // Get existing variant IDs for comparison
-    const existingVariantIds = product.variants?.map((variant) => variant.id) || [];
+    const existingVariantIds =
+      product.variants?.map((variant) => variant.id) || [];
     const incomingVariantIds = variants
       .filter((variant) => variant.id !== undefined)
       .map((variant) => +(variant.id as number)); // Convert to number for comparison
 
     // Find variants to delete (existing but not in incoming)
     const variantsToDelete = existingVariantIds.filter(
-      (id) => !incomingVariantIds.includes(id)
+      (id) => !incomingVariantIds.includes(id),
     );
 
     // Delete variants not present in request
@@ -441,10 +428,12 @@ export class ProductsService {
           // Handle image upload if provided
           if (variantDto.image) {
             const imageFile = files.find(
-              (f) => f.fieldname === `variants[${variants.indexOf(variantDto)}][image]`
+              (f) =>
+                f.fieldname ===
+                `variants[${variants.indexOf(variantDto)}][image]`,
             );
             if (imageFile) {
-              const productDir = `stores/${product.store.id}/products/${product.id}/variants`;
+              const productDir = `stores/${product.store.id}/products/${product.id}`;
               variant.image = await this.uploadFile(
                 imageFile,
                 productDir,
@@ -470,7 +459,9 @@ export class ProductsService {
           // Handle image upload for new variant
           if (variantDto.image) {
             const imageFile = files.find(
-              (f) => f.fieldname === `variants[${variants.indexOf(variantDto)}][image]`
+              (f) =>
+                f.fieldname ===
+                `variants[${variants.indexOf(variantDto)}][image]`,
             );
             if (imageFile) {
               const productDir = `stores/${product.store.id}/products/${product.id}/variants`;
@@ -490,15 +481,18 @@ export class ProductsService {
         if (variantDto.combinations && variantDto.combinations.length > 0) {
           const combinations = await Promise.all(
             variantDto.combinations.map(async (combo) => {
-              const combination = this.productVariantCombinationRepository.create({
-                productVariant: variant,
-                attribute: { id: combo.attribute_id },
-                variant: { id: combo.variant_id },
-              });
-              return await this.productVariantCombinationRepository.save(combination);
-            })
+              const combination =
+                this.productVariantCombinationRepository.create({
+                  productVariant: variant,
+                  attribute: { id: combo.attribute_id },
+                  variant: { id: combo.variant_id },
+                });
+              return await this.productVariantCombinationRepository.save(
+                combination,
+              );
+            }),
           );
-          
+
           variant.combinations = combinations;
           await this.productVariantRepository.save(variant);
         }
