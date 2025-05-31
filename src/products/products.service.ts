@@ -205,6 +205,7 @@ export class ProductsService {
       where: { id },
       relations: [
         'store',
+        'store.config',
         'store.category',
         'store.deliveryType',
         'category',
