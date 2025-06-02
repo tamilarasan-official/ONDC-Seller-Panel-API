@@ -559,56 +559,53 @@ export class OrdersService {
       return billedQty + cancelledQty >= item.quantity;
     });
 
-    const allItemsCancelled = order.order_items.every((item) => {
-      const cancelledQty = getTotalQtyByType(item.id, 'cancel');
-      return cancelledQty >= item.quantity;
-    });
-
     const relevantInvoices = order.invoices.filter(
       (inv) => inv.type !== 'cancel' && inv.type !== 'return',
     );
 
     const invoiceStatusesFiltered = relevantInvoices.map((inv) => inv.status);
 
-    const totalBilledQty = getTotalQtyByTypeAndStatus('bill', ['billed']);
-    const totalShippedQty = getTotalQtyByTypeAndStatus(
-      'bill',
-      shippingStatuses,
-    );
+    const totalCancelledQty = getTotalQtyByTypeAndStatus('cancel', ['cancelled']);
     const totalDeliveredQty = getTotalQtyByTypeAndStatus('bill', ['delivered']);
+    const totalBilledQty = getTotalQtyByTypeAndStatus('bill', ['billed']);
+    const totalShippedQty = getTotalQtyByTypeAndStatus('bill', shippingStatuses);
 
     let newOrderStatus = order.status;
 
-    if (allItemsCancelled) {
-      newOrderStatus = 'cancelled';
-    } else if (
-      totalDeliveredQty === totalOrderedQty &&
-      invoiceStatusesFiltered.every((s) => s === 'delivered')
-    ) {
-      newOrderStatus = 'completed';
-    } else if (totalDeliveredQty > 0) {
+    // Check if all quantities are accounted for (either cancelled or delivered)
+    const allQuantitiesCompleted = totalCancelledQty + totalDeliveredQty === totalOrderedQty;
+    const hasDeliveredItems = totalDeliveredQty > 0;
+    const hasCancelledItems = totalCancelledQty > 0;
+
+    if (allQuantitiesCompleted) {
+      if (totalCancelledQty === totalOrderedQty) {
+        newOrderStatus = 'cancelled';
+      } else if (hasDeliveredItems) {
+        // If some items are delivered and rest are cancelled
+        newOrderStatus = 'completed';
+      }
+    } else if (hasDeliveredItems) {
+      // If some items are delivered but not all quantities are accounted for
       newOrderStatus = 'part-completed';
-    } else if (
-      totalShippedQty === totalOrderedQty &&
-      invoiceStatusesFiltered.every((s) => shippingStatuses.includes(s))
-    ) {
+    } else if (totalShippedQty === (totalOrderedQty - totalCancelledQty) && 
+               invoiceStatusesFiltered.every(s => shippingStatuses.includes(s))) {
       newOrderStatus = 'shipped';
     } else if (totalShippedQty > 0) {
       newOrderStatus = 'part-shipped';
     } else if (allItemsFullyProcessed) {
-      const nonCancelledStatuses = statuses.filter((s) => s !== 'cancelled');
+      const nonCancelledStatuses = statuses.filter(s => s !== 'cancelled');
 
-      if (nonCancelledStatuses.every((s) => s === 'billed')) {
+      if (nonCancelledStatuses.every(s => s === 'billed')) {
         newOrderStatus = 'billed';
       } else if (some(nonCancelledStatuses, shippingStatuses)) {
-        if (nonCancelledStatuses.every((s) => shippingStatuses.includes(s))) {
+        if (nonCancelledStatuses.every(s => shippingStatuses.includes(s))) {
           newOrderStatus = 'shipped';
         } else {
           newOrderStatus = 'part-shipped';
         }
       }
     } else {
-      const anyItemPartiallyBilled = order.order_items.some((item) => {
+      const anyItemPartiallyBilled = order.order_items.some(item => {
         const billedQty = getTotalQtyByType(item.id, 'bill');
         const cancelledQty = getTotalQtyByType(item.id, 'cancel');
         return billedQty > 0 && billedQty + cancelledQty < item.quantity;
