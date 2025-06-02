@@ -14,6 +14,11 @@ import { Store } from '../stores/entities/store.entity';
 import { ProductCategory } from '../product-categories/entities/product-category.entity';
 import { FieldAttributeModule } from '../field-attribute/field-attribute.module';
 import { Category } from '../category/entities/category.entity';
+import { Variant } from 'src/attributes/entities/variant.entity';
+import { ProductCustomizationAddon } from './entities/product-customization-addon.entity';
+import { CustomizationCategory } from 'src/customization-categories/entities/customization-category.entity';
+import { CustomizationCategoriesModule } from 'src/customization-categories/customization-categories.module';
+import { UploadModule } from 'src/shared/upload.module';
 
 @Module({
   imports: [
@@ -26,11 +31,16 @@ import { Category } from '../category/entities/category.entity';
       ProductVariantCombination,
       ProductInventory,
       ProductCustomization,
+      ProductCustomizationAddon,
       Store,
       ProductCategory,
       Category,
+      Variant,
+      CustomizationCategory,
     ]),
     FieldAttributeModule,
+    CustomizationCategoriesModule,
+    UploadModule
   ],
   controllers: [ProductsController],
   providers: [ProductsService],
