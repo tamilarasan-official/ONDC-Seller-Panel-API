@@ -13,6 +13,7 @@ import { ProductCustomization } from './entities/product-customization.entity';
 import { Store } from '../stores/entities/store.entity';
 import { ProductCategory } from '../product-categories/entities/product-category.entity';
 import { FieldAttributeModule } from '../field-attribute/field-attribute.module';
+import { Category } from '../category/entities/category.entity';
 
 @Module({
   imports: [
@@ -27,6 +28,7 @@ import { FieldAttributeModule } from '../field-attribute/field-attribute.module'
       ProductCustomization,
       Store,
       ProductCategory,
+      Category,
     ]),
     FieldAttributeModule,
   ],

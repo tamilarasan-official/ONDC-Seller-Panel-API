@@ -30,6 +30,7 @@ import { CreateVariantDto } from './dto/product-variant.dto';
 import * as XLSX from 'xlsx';
 import { BulkProductUploadDto, BulkProductError } from './dto/bulk-product.dto';
 import { FieldAttributeService } from '../field-attribute/field-attribute.service';
+import { Category } from 'src/category/entities/category.entity';
 
 interface ProductRow {
   [key: string]: string | number;
@@ -86,6 +87,9 @@ export class ProductsService {
 
     @InjectRepository(ProductVariantCombination)
     private readonly productVariantCombinationRepository: Repository<ProductVariantCombination>,
+
+    @InjectRepository(Category)
+    private readonly categoryRepository: Repository<Category>,
 
     private readonly uploadService: UploadService,
     private readonly fieldAttributeService: FieldAttributeService,
@@ -834,125 +838,276 @@ export class ProductsService {
       throw new BadRequestException('Excel file is required');
     }
 
-    // Validate store and category
     const store = await this.storeRepository.findOne({ where: { id: dto.store_id } });
     if (!store) {
       throw new BadRequestException('Store not found');
     }
 
-    const category = await this.productCategoryRepository.findOne({ where: { id: dto.category_id } });
-    if (!category) {
-      throw new BadRequestException('Category not found');
+    // Validate store category exists
+    const storeCategory = await this.categoryRepository.findOne({ 
+      where: { id: dto.category_id }
+    });
+    
+    if (!storeCategory) {
+      throw new BadRequestException('Store category not found');
     }
 
-    // Read the Excel file
     const workbook = XLSX.read(file.buffer, { type: 'buffer' });
     const worksheet = workbook.Sheets[workbook.SheetNames[0]];
     const products = XLSX.utils.sheet_to_json<ProductRow>(worksheet);
 
-    // Get field attributes for the category
     const fieldAttributesResponse = await this.fieldAttributeService.findOne(
       dto.category_id,
       'category',
     );
 
     if (!fieldAttributesResponse.data?.fields) {
-      throw new BadRequestException('Field attributes not found for the category');
+      throw new BadRequestException('Custom fields not found for the category');
     }
 
     const fieldAttributes = fieldAttributesResponse.data.fields as FieldAttributeType[];
     const errors: BulkProductError[] = [];
     const validProducts: Array<Partial<Product>> = [];
 
-    // Validate each product
     for (let i = 0; i < products.length; i++) {
       const product = products[i];
       const rowErrors: { [key: string]: string } = {};
       const customFields: { [key: string]: any } = {};
 
-      // Validate each field against field attributes
+      // Validate required fields
+      const requiredFields = ['name', 'original_price', 'price', 'stock_quantity', 'category'];
+      for (const field of requiredFields) {
+        if (!product[field] && product[field] !== 0) {
+          rowErrors[field] = `${field} is required`;
+        }
+      }
+
+      // Validate product category
+      let productCategory: ProductCategory | undefined;
+      if (product.category) {
+        const foundCategory = await this.productCategoryRepository.findOne({
+          where: {
+            name: String(product.category),
+            category: { id: dto.category_id }
+          }
+        });
+        
+        if (!foundCategory) {
+          rowErrors['category'] = `Product category '${product.category}' not found in store category '${storeCategory.name}'`;
+        } else {
+          productCategory = foundCategory;
+        }
+      } else {
+        rowErrors['category'] = 'Product category is required';
+      }
+
+      // Validate numeric fields
+      const numericFields = [
+        'original_price', 'price', 'stock_quantity', 'max_sale_quantity',
+        'discount_value', 'gst_percentage', 'gst_price', 'length', 'breadth',
+        'height', 'weight', 'return_window', 'shipment_buffer_window', 'sequence'
+      ];
+      for (const field of numericFields) {
+        if (product[field] !== undefined && product[field] !== '') {
+          const numValue = Number(product[field]);
+          if (isNaN(numValue)) {
+            rowErrors[field] = `${field} must be a number`;
+          }
+        }
+      }
+
+      // Validate boolean fields
+      const booleanFields = [
+        'status', 'is_cancellable', 'is_returnable',
+        'have_variant', 'have_customization'
+      ];
+      for (const field of booleanFields) {
+        if (product[field] !== undefined && product[field] !== '') {
+          const value = String(product[field]).toLowerCase();
+          if (!['true', 'false', '0', '1', 'yes', 'no'].includes(value)) {
+            rowErrors[field] = `${field} must be a boolean value`;
+          }
+        }
+      }
+
+      // Validate custom fields
       for (const field of fieldAttributes) {
         const value = product[field.field_name];
 
-        // Check if mandatory field is present
         if (field.is_mandatory && (value === undefined || value === null || value === '')) {
           rowErrors[field.field_name] = `${field.field_name} is required`;
           continue;
         }
 
-        // Validate field type
         if (value !== undefined && value !== null && value !== '') {
           switch (field.type) {
-            case 1: // number type
-              const numValue = Number(value);
-              if (isNaN(numValue)) {
-                rowErrors[field.field_name] = `${field.field_name} must be a number`;
-              }
+            case 1: // Text
+            case 2: // Textarea
               break;
-            case 2: // select type
+              
+            case 3: // Select
+            case 4: // Radio
               const strValue = String(value);
-              if (field.options && !Object.values(field.options).includes(strValue)) {
-                rowErrors[
-                  field.field_name
-                ] = `${field.field_name} must be one of: ${Object.values(field.options).join(', ')}`;
+              if (field.options && Object.keys(field.options).length > 0) {
+                const validOptions = Object.values(field.options as Record<string, any>);
+                if (!validOptions.includes(strValue)) {
+                  rowErrors[
+                    field.field_name
+                  ] = `${field.field_name} must be one of: ${validOptions.join(', ')}`;
+                }
               }
               break;
-            // Add more type validations as needed
+              
+            case 5: // Checkbox
+              if (Array.isArray(value)) {
+                if (field.options && Object.keys(field.options).length > 0) {
+                  const validOptions = Object.values(field.options as Record<string, any>);
+                  const invalidValues = value.filter(v => !validOptions.includes(v));
+                  if (invalidValues.length > 0) {
+                    rowErrors[
+                      field.field_name
+                    ] = `Invalid values for ${field.field_name}: ${invalidValues.join(', ')}. Must be from: ${validOptions.join(', ')}`;
+                  }
+                }
+              } else {
+                const boolValue = String(value).toLowerCase();
+                if (!['true', 'false', '0', '1', 'yes', 'no'].includes(boolValue)) {
+                  rowErrors[field.field_name] = `${field.field_name} must be a boolean value`;
+                }
+              }
+              break;
+              
+            case 6: // File
+              const fileValue = String(value);
+              if (!fileValue.match(/^(http|https|\/|\.\/|\.\.\/)/)) {
+                rowErrors[field.field_name] = `${field.field_name} must be a valid file path or URL`;
+              }
+              break;
+              
+            case 7: // Date
+              const dateValue = new Date(value);
+              if (isNaN(dateValue.getTime())) {
+                rowErrors[field.field_name] = `${field.field_name} must be a valid date`;
+              }
+              break;
           }
 
-          // Add to custom fields if it's a valid field attribute
           customFields[field.field_key] = value;
         }
       }
 
       if (Object.keys(rowErrors).length > 0) {
         errors.push({
-          row: i + 2, // +2 because Excel rows start at 1 and we have a header row
+          row: i + 2,
           errors: rowErrors,
-          rowData: product,
+          rowData: product
         });
       } else {
-        const productData = {
-          name: product['name'],
-          short_description: product['short_description'],
-          original_price: product['original_price'],
-          price: product['price'],
-          stock_quantity: product['stock_quantity'],
+        const convertToBoolean = (value: any) => {
+          if (typeof value === 'boolean') return value;
+          if (typeof value === 'string') {
+            const lowered = value.toLowerCase();
+            return ['true', '1', 'yes'].includes(lowered);
+          }
+          return false;
         };
+
+        const tags = product.tags ? 
+          String(product.tags).split(',').map(tag => tag.trim()).filter(Boolean) 
+          : [];
 
         const newProduct: Partial<Product> = {
           store,
-          category,
-          name: String(productData.name || ''),
-          short_description: String(productData.short_description || ''),
-          original_price: typeof productData.original_price === 'number' ? productData.original_price : 0,
-          price: typeof productData.price === 'number' ? productData.price : 0,
-          stock_quantity: typeof productData.stock_quantity === 'number' ? productData.stock_quantity : 0,
-          status: true,
+          category: productCategory,
+          name: String(product.name || ''),
+          short_description: String(product.short_description || ''),
+          long_description: String(product.long_description || ''),
+          barcode: String(product.barcode || ''),
+          brand: String(product.brand || ''),
+          sequence: typeof product.sequence === 'number' ? product.sequence : 0,
+          status: convertToBoolean(product.status ?? true),
+          
+          original_price: typeof product.original_price === 'number' ? product.original_price : 0,
+          price: typeof product.price === 'number' ? product.price : 0,
+          discount_type: String(product.discount_type || 'flat'),
+          discount_value: typeof product.discount_value === 'number' ? product.discount_value : 0,
+          gst_percentage: typeof product.gst_percentage === 'number' ? product.gst_percentage : 0,
+          gst_price: typeof product.gst_price === 'number' ? product.gst_price : 0,
+          
+          stock_quantity: typeof product.stock_quantity === 'number' ? product.stock_quantity : 0,
+          max_sale_quantity: typeof product.max_sale_quantity === 'number' ? product.max_sale_quantity : 0,
+          
+          length: typeof product.length === 'number' ? product.length : 0,
+          breadth: typeof product.breadth === 'number' ? product.breadth : 0,
+          height: typeof product.height === 'number' ? product.height : 0,
+          dimension_uom: String(product.dimension_uom || 'cm'),
+          weight: typeof product.weight === 'number' ? product.weight : 0,
+          weight_uom: String(product.weight_uom || 'kg'),
+          
+          is_cancellable: convertToBoolean(product.is_cancellable),
+          is_returnable: convertToBoolean(product.is_returnable),
+          return_window: typeof product.return_window === 'number' ? product.return_window : 0,
+          shipment_buffer_window: typeof product.shipment_buffer_window === 'number' ? product.shipment_buffer_window : 0,
+          
+          uom: String(product.uom || 'unit'),
+          uom_value: String(product.uom_value || 'unit'),
+          
+          have_variant: convertToBoolean(product.have_variant),
+          have_customization: convertToBoolean(product.have_customization),
+          
+          thumbnail_image: String(product.thumbnail_image || ''),
+          
           custom_fields: customFields,
-          sequence: 0, // Default sequence
         };
+
+        // Create tags if provided
+        if (tags.length > 0) {
+          newProduct.tags = tags.map(tag => ({
+            name: tag,
+          })) as ProductTag[];
+        }
+
         validProducts.push(newProduct);
       }
     }
 
-    // If there are errors, create error report
     if (errors.length > 0) {
-      // Create error report worksheet
-      const errorWs = XLSX.utils.json_to_sheet(
-        errors.map((error) => ({
+      // Create a more detailed error report
+      const errorRows = errors.map(error => {
+        const errorDetails = {
           Row: error.row,
-          Errors: Object.entries(error.errors)
+          'Error Details': Object.entries(error.errors)
             .map(([field, msg]) => `${field}: ${msg}`)
-            .join('; '),
+            .join('\n'),
           ...error.rowData,
-        })),
-      );
+          'Product Category': error.rowData.category || 'Not specified'
+        };
+        
+        // Add validation status columns for each field
+        const validationStatus = {};
+        Object.keys(error.rowData).forEach(field => {
+          validationStatus[`${field}_validation`] = error.errors[field] ? 'Failed' : 'Passed';
+        });
+        
+        return {
+          ...errorDetails,
+          ...validationStatus
+        };
+      });
+
+      const errorWs = XLSX.utils.json_to_sheet(errorRows);
+      
+      // Adjust column widths for better readability
+      const colWidths = Object.keys(errorRows[0] || {}).reduce((acc, key) => {
+        acc[key] = Math.max(20, key.length * 1.2);
+        return acc;
+      }, {});
+      
+      errorWs['!cols'] = Object.keys(colWidths).map(key => ({ wch: colWidths[key] }));
 
       const errorWb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(errorWb, errorWs, 'Errors');
+      XLSX.utils.book_append_sheet(errorWb, errorWs, 'Validation Errors');
 
-      // Convert to buffer
       const errorBuffer = XLSX.write(errorWb, {
         type: 'buffer',
         bookType: 'xlsx',
@@ -967,6 +1122,11 @@ export class ProductsService {
           totalProducts: products.length,
           validProducts: validProducts.length,
           errorCount: errors.length,
+          errorSummary: errors.map(e => ({
+            row: e.row,
+            errors: e.errors,
+            product_category: e.rowData.category || 'Not specified'
+          }))
         },
       );
     }
