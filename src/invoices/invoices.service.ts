@@ -151,7 +151,7 @@ export class InvoicesService {
     }
   }
 
-  async findAll(page: number, limit: number, type) {
+  async findAll(page: number, limit: number, type: string, store_id: number) {
     let whereCondition: any = {};
     switch (type) {
       case 'return':
@@ -165,6 +165,10 @@ export class InvoicesService {
         break;
     }
 
+    if (store_id) {
+      whereCondition.order = { store: { id: store_id } };
+    }
+
     const [invoices, total] = await this.invoiceRepository.findAndCount({
       where: whereCondition,
       relations: [
@@ -173,6 +177,7 @@ export class InvoicesService {
         'invoice_items.order_item',
         'invoice_items.order_item.product',
         'order.customer',
+        'order.store',
       ],
       order: { id: 'DESC' },
       skip: (page - 1) * limit,
