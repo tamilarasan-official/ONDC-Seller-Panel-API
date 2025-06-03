@@ -58,9 +58,21 @@ export class FieldAttributeService {
         where: { productCategory: { id: category_id } },
       });
     } else {
-      throw new NotFoundException(
-        new ResponseDto(false, `Invalid flag: ${flag}`, 400),
-      );
+      category = await this.categoryRepository.findOne({
+        where: { id: category_id },
+      });
+      if (!category) {
+        throw new NotFoundException(
+          new ResponseDto(
+            false,
+            `Category with ID ${category_id} not found`,
+            404,
+          ),
+        );
+      }
+      fields = await this.fieldAttributeRepository.find({
+        where: { category: { id: category_id }, productCategory: IsNull() },
+      });
     }
 
     const result = {
@@ -166,5 +178,4 @@ export class FieldAttributeService {
       200,
     );
   }
-
 }
