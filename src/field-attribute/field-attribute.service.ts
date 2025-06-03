@@ -2,7 +2,10 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, IsNull, Repository } from 'typeorm';
 import { FieldAttribute } from './entities/field-attribute.entity';
-import { CreateFieldAttributeDto } from './dto/create-field-attribute.dto';
+import {
+  CreateFieldAttributeDto,
+  ListFieldAttributeDto,
+} from './dto/create-field-attribute.dto';
 import { UpdateFieldAttributeDto } from './dto/update-field-attribute.dto';
 import { Category } from '../category/entities/category.entity';
 import { ResponseDto } from 'src/shared/response.dto';
@@ -58,21 +61,9 @@ export class FieldAttributeService {
         where: { productCategory: { id: category_id } },
       });
     } else {
-      category = await this.categoryRepository.findOne({
-        where: { id: category_id },
-      });
-      if (!category) {
-        throw new NotFoundException(
-          new ResponseDto(
-            false,
-            `Category with ID ${category_id} not found`,
-            404,
-          ),
-        );
-      }
-      fields = await this.fieldAttributeRepository.find({
-        where: { category: { id: category_id }, productCategory: IsNull() },
-      });
+      throw new NotFoundException(
+        new ResponseDto(false, `Invalid flag: ${flag}`, 400),
+      );
     }
 
     const result = {
@@ -177,5 +168,53 @@ export class FieldAttributeService {
       'Field Attribute updated successfully',
       200,
     );
+  }
+
+  async listFields(listFieldAttributeDto: ListFieldAttributeDto) {
+    const category = await this.categoryRepository.findOne({
+      where: { id: listFieldAttributeDto.category_id },
+    });
+
+    if (!category) {
+      throw new NotFoundException(
+        new ResponseDto(
+          false,
+          `Category with ID ${listFieldAttributeDto.category_id} not found`,
+          404,
+        ),
+      );
+    }
+
+    const productCategory = await this.productCategoryRepository.findOne({
+      where: { id: listFieldAttributeDto.sub_category_id },
+    });
+
+    if (!productCategory) {
+      throw new NotFoundException(
+        new ResponseDto(
+          false,
+          `Product Category with ID ${listFieldAttributeDto.sub_category_id} not found`,
+          404,
+        ),
+      );
+    }
+
+    const categoryFields = await this.fieldAttributeRepository.find({
+      where: {
+        category: { id: listFieldAttributeDto.category_id },
+        productCategory: IsNull(),
+      },
+    });
+
+    const productCategoryFields = await this.fieldAttributeRepository.find({
+      where: {
+        category: { id: listFieldAttributeDto.category_id },
+        productCategory: { id: listFieldAttributeDto.sub_category_id },
+      },
+    });
+
+    const fields = [...categoryFields, ...productCategoryFields];
+
+    return new ResponseDto(true, 'Fields retrieved successfully', 200, fields);
   }
 }

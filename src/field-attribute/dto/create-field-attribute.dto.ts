@@ -51,3 +51,17 @@ export class CreateFieldAttributeDto {
   @Type(() => Number)
   sub_category_id: number;
 }
+
+export class ListFieldAttributeDto {
+
+  @IsInt()
+  @Expose()
+  @Type(() => Number)
+  category_id: number;
+
+  @IsInt()
+  @Expose()
+  @Type(() => Number)
+  sub_category_id: number;
+
+}

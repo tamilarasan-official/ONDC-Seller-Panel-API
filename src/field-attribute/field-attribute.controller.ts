@@ -1,6 +1,6 @@
 import { Controller, Get, Post, Body, Param, Put, Delete, Query } from '@nestjs/common';
 import { FieldAttributeService } from './field-attribute.service';
-import { CreateFieldAttributeDto } from './dto/create-field-attribute.dto';
+import { CreateFieldAttributeDto, ListFieldAttributeDto } from './dto/create-field-attribute.dto';
 import { UpdateFieldAttributeDto } from './dto/update-field-attribute.dto';
 import { FieldAttribute } from './entities/field-attribute.entity';
 import { ResponseDto } from 'src/shared/response.dto';
@@ -19,4 +19,8 @@ export class FieldAttributeController {
     return await this.fieldAttributeService.update(dto);
   }
 
+  @Post('list-fields')
+  async listFields(@Body() listFieldAttributeDto: ListFieldAttributeDto) {
+    return await this.fieldAttributeService.listFields(listFieldAttributeDto);
+  }
 }
