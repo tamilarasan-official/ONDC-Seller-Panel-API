@@ -25,6 +25,7 @@ import { RolesModule } from './roles/roles.module';
 import { UsersModule } from './users/users.module';
 import { AuthModule } from './auth/auth.module';
 import { OndcModule } from './ondc/ondc.module';
+import { SettlementsModule } from './settlements/settlements.module';
 import 'dotenv/config';
 
 
@@ -91,6 +92,7 @@ import 'dotenv/config';
     UsersModule,
     AuthModule,
     OndcModule,
+    SettlementsModule,
   ],
   controllers: [AppController],
   providers: [AppService],
