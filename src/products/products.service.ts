@@ -728,12 +728,19 @@ export class ProductsService {
       throw new ResponseDto(false, 'Product not found', 404);
     }
 
-    const category = await this.customizationCategoryRepository.findOne({
-      where: { id: restDto.customization_category_id },
-    });
+    let category: CustomizationCategory | null = null;
+    if (restDto.customization_category_id) {
+      category = await this.customizationCategoryRepository.findOne({
+        where: { id: restDto.customization_category_id },
+      });
 
-    if (!category) {
-      throw new ResponseDto(false, 'Customization category not found', 404);
+      if (!category) {
+        throw new ResponseDto(
+          false,
+          `Customization category with ID ${restDto.customization_category_id} not found`,
+          404,
+        );
+      }
     }
 
     const customizationDir = `stores/${product.store.id}/products/${product.id}/customizations`;
@@ -744,13 +751,24 @@ export class ProductsService {
       imagePath = await this.uploadFile(imageFile, customizationDir, '');
     }
 
-    Object.assign(customization, {
-      ...restDto,
-      customizationCategory: category,
-      ...(imagePath ? { image: imagePath } : null),
-    });
+    const updateData: Partial<ProductCustomization> = {
+      id: customization.id,
+    };
 
-    await this.productCustomizationRepository.save(customization);
+    if (restDto.name !== undefined) updateData.name = restDto.name;
+    if (restDto.description !== undefined) updateData.description = restDto.description;
+    if (restDto.price !== undefined) updateData.price = restDto.price;
+    if (restDto.default !== undefined) updateData.default = restDto.default;
+
+    if (category) {
+      updateData.customizationCategory = category;
+    }
+
+    if (imagePath) {
+      updateData.image = imagePath;
+    }
+
+    await this.productCustomizationRepository.save(updateData);
 
     if (addons) {
       await this.productCustomizationAddonRepository.delete({
@@ -784,10 +802,30 @@ export class ProductsService {
       }
     }
 
+    const updatedCustomization = await this.productCustomizationRepository.findOne({
+      where: { id: customization_id },
+      relations: [
+        'customizationCategory',
+        'customizationCategory.config',
+        'product',
+        'product.store',
+        'addons',
+        'addons.customizationCategory',
+        'addons.customizationCategory.config',
+      ],
+    });
+
+    if (!updatedCustomization) {
+      return new ResponseDto(false, 'Failed to fetch updated customization', 500);
+    }
+
+    const result = DtoFactory.productCustomizationDto(updatedCustomization);
+
     return new ResponseDto(
       true,
       'Product customization updated successfully',
       200,
+      result
     );
   }
 
