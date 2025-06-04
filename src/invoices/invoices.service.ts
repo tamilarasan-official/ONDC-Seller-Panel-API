@@ -71,6 +71,19 @@ export class InvoicesService {
       if (!orderItem) {
         return new ResponseDto(false, `Invalid Item: ${item.item_id}`, 404, []);
       }
+
+      const product = await this.productRepository.findOne({
+        where: { id: item.product_id },
+      });
+
+      if (!product) {
+        throw new ResponseDto(false, `Product with id ${item.product_id} not found`, 404);
+      }
+
+      if (!product.is_cancellable) {
+        throw new ResponseDto(false, `Product with id ${item.product_id} is not cancellable`, 400);
+      }
+
       const totalInvoicedQuantity = existingInvoices.reduce((sum, invoice) => {
         const invoiceItem = invoice.invoice_items.find(
           (invItem) => invItem.order_item.id === item.item_id,
@@ -332,11 +345,56 @@ export class InvoicesService {
 
     const order = await this.orderRepository.findOne({
       where: { id: order_id },
-      relations: ['order_items'],
+      relations: ['order_items', 'invoices', 'invoices.invoice_items', 'invoices.invoice_items.order_item', 'invoices.invoice_items.order_item.product'],
     });
 
     if (!order) {
       throw new ResponseDto(false, `Order not found`, 404);
+    }
+
+    // Get billed invoices
+    const billedInvoices = order.invoices.filter(
+      (inv) => inv.type === 'bill'
+    );
+
+    // Calculate total billed quantities per product
+    const billedQuantities = new Map<number, number>();
+    billedInvoices.forEach(inv => {
+      inv.invoice_items.forEach(item => {
+        const productId = item.order_item.product.id;
+        billedQuantities.set(
+          productId, 
+          (billedQuantities.get(productId) || 0) + item.quantity
+        );
+      });
+    });
+
+    // Validate return quantities and check if products are returnable
+    for (const item of items) {
+      const product = await this.productRepository.findOne({
+        where: { id: item.product_id }
+      });
+
+      if (!product) {
+        throw new ResponseDto(false, `Product with id ${item.product_id} not found`, 404);
+      }
+
+      if (!product.is_returnable) {
+        throw new ResponseDto(
+          false,
+          `Product ${product.name || item.product_id} is not returnable`,
+          400
+        );
+      }
+
+      const billedQty = billedQuantities.get(item.product_id) || 0;
+      if (item.quantity > billedQty) {
+        throw new ResponseDto(
+          false,
+          `Return quantity (${item.quantity}) for product ${item.product_id} exceeds billed quantity (${billedQty})`,
+          400
+        );
+      }
     }
 
     const invoice = this.invoiceRepository.create({

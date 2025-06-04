@@ -141,12 +141,15 @@ export class OrdersService {
             404,
           );
         }
-        if (product.stock_quantity < item.quantity) {
-          throw new ResponseDto(
-            false,
-            `Product with id ${item.product_id} has insufficient stock`,
-            400,
-          );
+
+        if (store.config.is_stock_check) {
+          if (product.stock_quantity < item.quantity) {
+            throw new ResponseDto(
+              false,
+              `Product with id ${item.product_id} has insufficient stock`,
+              400,
+            );
+          }
         }
 
         const basePrice = Number(product.price);
@@ -154,9 +157,9 @@ export class OrdersService {
         const discountType = product.discount_type;
         const gstPercentage = Number(product.gst_percentage) || 0;
         const discountValue = Number(product.discount_value);
-        
+
         let discountAmountPerUnit = discountValue;
-        if(discountType == 'percentage') {
+        if (discountType == 'percentage') {
           discountAmountPerUnit = (discountValue / 100) * originalPrice;
         }
 
@@ -190,10 +193,18 @@ export class OrdersService {
     const shippingCharge = createOrderDto.delivery_charge || 0;
     const summary = orderItems.reduce(
       (acc, item) => {
-        const { quantity, original_price, price, discount_type, discount_value, gst_percentage, gst_price } = item;
-        
+        const {
+          quantity,
+          original_price,
+          price,
+          discount_type,
+          discount_value,
+          gst_percentage,
+          gst_price,
+        } = item;
+
         let discountAmount = discount_value;
-        if(discount_type == 'percentage') {
+        if (discount_type == 'percentage') {
           discountAmount = (discount_value / 100) * original_price;
         }
 
@@ -204,10 +215,10 @@ export class OrdersService {
         acc.sub_total += original_price * quantity;
         acc.discount_amount += discountAmount * quantity;
         acc.tax_amount += gst_price * quantity;
-        
+
         acc.cgst += price * cgstRate * quantity;
         acc.sgst += price * sgstRate * quantity;
-        acc.total_amount += price * quantity + (price * gstRate * quantity);
+        acc.total_amount += price * quantity + price * gstRate * quantity;
 
         return acc;
       },
@@ -340,7 +351,8 @@ export class OrdersService {
 
         let discountAmountPerUnit = product.discount_value;
         if (discountType == 'percentage') {
-          discountAmountPerUnit = (product.discount_value / 100) * originalPrice;
+          discountAmountPerUnit =
+            (product.discount_value / 100) * originalPrice;
         }
 
         let rateWithGst: number, rateWithoutGst: number, gstAmount: number;
@@ -367,7 +379,7 @@ export class OrdersService {
             price: basePrice,
             discount: {
               discount_type: discountType,
-              discount_value: product.discount_value
+              discount_value: product.discount_value,
             },
             gst_percentage: gstPercentage,
             is_gst_inclusive: isGstInclusive,
@@ -386,7 +398,8 @@ export class OrdersService {
         products.sub_total += item.prices.original_price * item.quantity;
         products.total_tax += item.gst_amount;
         products.discount_total += item.discount_amount;
-        products.total = products.sub_total - products.discount_total + products.total_tax;
+        products.total =
+          products.sub_total - products.discount_total + products.total_tax;
         return products;
       },
       {
@@ -564,15 +577,21 @@ export class OrdersService {
 
     const invoiceStatusesFiltered = relevantInvoices.map((inv) => inv.status);
 
-    const totalCancelledQty = getTotalQtyByTypeAndStatus('cancel', ['cancelled']);
+    const totalCancelledQty = getTotalQtyByTypeAndStatus('cancel', [
+      'cancelled',
+    ]);
     const totalDeliveredQty = getTotalQtyByTypeAndStatus('bill', ['delivered']);
     const totalBilledQty = getTotalQtyByTypeAndStatus('bill', ['billed']);
-    const totalShippedQty = getTotalQtyByTypeAndStatus('bill', shippingStatuses);
+    const totalShippedQty = getTotalQtyByTypeAndStatus(
+      'bill',
+      shippingStatuses,
+    );
 
     let newOrderStatus = order.status;
 
     // Check if all quantities are accounted for (either cancelled or delivered)
-    const allQuantitiesCompleted = totalCancelledQty + totalDeliveredQty === totalOrderedQty;
+    const allQuantitiesCompleted =
+      totalCancelledQty + totalDeliveredQty === totalOrderedQty;
     const hasDeliveredItems = totalDeliveredQty > 0;
     const hasCancelledItems = totalCancelledQty > 0;
 
@@ -586,25 +605,27 @@ export class OrdersService {
     } else if (hasDeliveredItems) {
       // If some items are delivered but not all quantities are accounted for
       newOrderStatus = 'part-completed';
-    } else if (totalShippedQty === (totalOrderedQty - totalCancelledQty) && 
-               invoiceStatusesFiltered.every(s => shippingStatuses.includes(s))) {
+    } else if (
+      totalShippedQty === totalOrderedQty - totalCancelledQty &&
+      invoiceStatusesFiltered.every((s) => shippingStatuses.includes(s))
+    ) {
       newOrderStatus = 'shipped';
     } else if (totalShippedQty > 0) {
       newOrderStatus = 'part-shipped';
     } else if (allItemsFullyProcessed) {
-      const nonCancelledStatuses = statuses.filter(s => s !== 'cancelled');
+      const nonCancelledStatuses = statuses.filter((s) => s !== 'cancelled');
 
-      if (nonCancelledStatuses.every(s => s === 'billed')) {
+      if (nonCancelledStatuses.every((s) => s === 'billed')) {
         newOrderStatus = 'billed';
       } else if (some(nonCancelledStatuses, shippingStatuses)) {
-        if (nonCancelledStatuses.every(s => shippingStatuses.includes(s))) {
+        if (nonCancelledStatuses.every((s) => shippingStatuses.includes(s))) {
           newOrderStatus = 'shipped';
         } else {
           newOrderStatus = 'part-shipped';
         }
       }
     } else {
-      const anyItemPartiallyBilled = order.order_items.some(item => {
+      const anyItemPartiallyBilled = order.order_items.some((item) => {
         const billedQty = getTotalQtyByType(item.id, 'bill');
         const cancelledQty = getTotalQtyByType(item.id, 'cancel');
         return billedQty > 0 && billedQty + cancelledQty < item.quantity;
@@ -617,13 +638,16 @@ export class OrdersService {
       }
     }
 
-    const returnStatuses = ['return-delivered', 'liquidated'];
+    const returnStatuses = ['return-delivered', 'liquidated', 'rejected'];
 
     const regularInvoices = order.invoices.filter(
       (inv) => inv.type !== 'cancel' && inv.type !== 'return',
     );
     const returnInvoices = order.invoices.filter(
       (inv) => inv.type === 'return',
+    );
+    const cancelInvoices = order.invoices.filter(
+      (inv) => inv.type === 'cancel',
     );
 
     const allRegularDelivered =
@@ -634,8 +658,12 @@ export class OrdersService {
       returnInvoices.length === 0 ||
       returnInvoices.every((inv) => returnStatuses.includes(inv.status));
 
+    const allCancelledSettled =
+      cancelInvoices.length === 0 ||
+      cancelInvoices.every((inv) => inv.status === 'cancelled');
+
     if (order.status === 'part-completed' || newOrderStatus === 'completed') {
-      if (!(allRegularDelivered && allReturnsSettled)) {
+      if (!(allRegularDelivered && allReturnsSettled && allCancelledSettled)) {
         newOrderStatus = 'part-completed';
       }
     }

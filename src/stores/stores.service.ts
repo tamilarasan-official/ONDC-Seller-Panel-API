@@ -27,6 +27,7 @@ import { StoreDeliveryChargeType } from './entities/store-delivery-charge-type.e
 import { UploadService } from 'src/shared/upload.service';
 import { DtoFactory } from 'src/shared/mappers/factory.util';
 import { UsersService } from 'src/users/users.service';
+import { StorePaymentMethod } from './entities/store-payment-method.entity';
 
 @Injectable()
 export class StoresService {
@@ -96,7 +97,7 @@ export class StoresService {
           throw new BadRequestException(
             new ResponseDto(
               false,
-              `Phone number ${createStoreDto.address.phone_number} is already in use`,
+              `Email or phone number already in use. Try logging in or using another.`,
               400,
             ),
           );
@@ -175,6 +176,14 @@ export class StoresService {
           await queryRunner.manager.save(storeHolidays);
         }
       }
+
+      // Handle payment method - Default COD is disabled and Online payment is enabled
+      const paymentMethod = queryRunner.manager.create(StorePaymentMethod, {
+        cod: false,
+        online: true,
+        store: store,
+      });
+      await queryRunner.manager.save(paymentMethod);
 
       if (createStoreDto.deliveryType) {
         const deliveryType = queryRunner.manager.create(
