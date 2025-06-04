@@ -77,11 +77,21 @@ export class InvoicesService {
       });
 
       if (!product) {
-        throw new ResponseDto(false, `Product with id ${item.product_id} not found`, 404);
+        throw new ResponseDto(
+          false,
+          `Product with id ${item.product_id} not found`,
+          404,
+        );
       }
 
-      if (!product.is_cancellable) {
-        throw new ResponseDto(false, `Product with id ${item.product_id} is not cancellable`, 400);
+      if (type === 'cancel') {
+        if (!product.is_cancellable) {
+          throw new ResponseDto(
+            false,
+            `Product with id ${item.product_id} is not cancellable`,
+            400,
+          );
+        }
       }
 
       const totalInvoicedQuantity = existingInvoices.reduce((sum, invoice) => {
@@ -345,7 +355,13 @@ export class InvoicesService {
 
     const order = await this.orderRepository.findOne({
       where: { id: order_id },
-      relations: ['order_items', 'invoices', 'invoices.invoice_items', 'invoices.invoice_items.order_item', 'invoices.invoice_items.order_item.product'],
+      relations: [
+        'order_items',
+        'invoices',
+        'invoices.invoice_items',
+        'invoices.invoice_items.order_item',
+        'invoices.invoice_items.order_item.product',
+      ],
     });
 
     if (!order) {
@@ -353,18 +369,16 @@ export class InvoicesService {
     }
 
     // Get billed invoices
-    const billedInvoices = order.invoices.filter(
-      (inv) => inv.type === 'bill'
-    );
+    const billedInvoices = order.invoices.filter((inv) => inv.type === 'bill');
 
     // Calculate total billed quantities per product
     const billedQuantities = new Map<number, number>();
-    billedInvoices.forEach(inv => {
-      inv.invoice_items.forEach(item => {
+    billedInvoices.forEach((inv) => {
+      inv.invoice_items.forEach((item) => {
         const productId = item.order_item.product.id;
         billedQuantities.set(
-          productId, 
-          (billedQuantities.get(productId) || 0) + item.quantity
+          productId,
+          (billedQuantities.get(productId) || 0) + item.quantity,
         );
       });
     });
@@ -372,18 +386,22 @@ export class InvoicesService {
     // Validate return quantities and check if products are returnable
     for (const item of items) {
       const product = await this.productRepository.findOne({
-        where: { id: item.product_id }
+        where: { id: item.product_id },
       });
 
       if (!product) {
-        throw new ResponseDto(false, `Product with id ${item.product_id} not found`, 404);
+        throw new ResponseDto(
+          false,
+          `Product with id ${item.product_id} not found`,
+          404,
+        );
       }
 
       if (!product.is_returnable) {
         throw new ResponseDto(
           false,
           `Product ${product.name || item.product_id} is not returnable`,
-          400
+          400,
         );
       }
 
@@ -392,7 +410,7 @@ export class InvoicesService {
         throw new ResponseDto(
           false,
           `Return quantity (${item.quantity}) for product ${item.product_id} exceeds billed quantity (${billedQty})`,
-          400
+          400,
         );
       }
     }
