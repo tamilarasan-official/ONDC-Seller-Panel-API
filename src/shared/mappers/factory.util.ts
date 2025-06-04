@@ -414,21 +414,20 @@ export class DtoFactory {
 
       let discountAmountPerUnit = discountValue;
       if(discountType == 'percentage') {
-        discountAmountPerUnit = (discountValue / 100) * basePrice;
+        discountAmountPerUnit = (discountValue / 100) * originalPrice;
       }
-      const discountedPrice = basePrice - discountAmountPerUnit;
 
       let rateWithGst: number, rateWithoutGst: number, gstAmount: number;
 
       if (isGstInclusive) {
-        const priceExcludingGst = discountedPrice / (1 + gstPercentage / 100);
-        gstAmount = discountedPrice - priceExcludingGst;
+        const priceExcludingGst = basePrice / (1 + gstPercentage / 100);
+        gstAmount = basePrice - priceExcludingGst;
         rateWithoutGst = priceExcludingGst * quantity;
-        rateWithGst = discountedPrice * quantity;
+        rateWithGst = basePrice * quantity;
       } else {
-        gstAmount = (gstPercentage / 100) * discountedPrice;
-        rateWithoutGst = discountedPrice * quantity;
-        rateWithGst = (discountedPrice + gstAmount) * quantity;
+        gstAmount = (gstPercentage / 100) * basePrice;
+        rateWithoutGst = basePrice * quantity;
+        rateWithGst = (basePrice + gstAmount) * quantity;
       }
 
       const totalDiscount = discountAmountPerUnit * quantity;
@@ -449,18 +448,18 @@ export class DtoFactory {
         rate_without_gst: rateWithoutGst,
         gst_amount: gstAmount * quantity,
         discount_amount: totalDiscount,
-        total_amount: rateWithGst,
+        total_amount: originalPrice * quantity,
       };
     });
 
     const summary = invoiceItems.reduce(
       (acc, item) => {
-        acc.sub_total += item.rate_without_gst;
+        acc.sub_total += item.prices.original_price * item.quantity;
         acc.total_tax += item.gst_amount;
         acc.discount_total += item.discount_amount;
         acc.cgst += item.gst_amount / 2;
         acc.sgst += item.gst_amount / 2;
-        acc.total += item.total_amount;
+        acc.total = acc.sub_total - acc.discount_total + acc.total_tax;
         return acc;
       },
       {
