@@ -298,6 +298,10 @@ export class CreateStoreDto {
 
   @IsOptional()
   @IsString()
+  udhayam_id?: string;
+  
+  @IsOptional()
+  @IsString()
   status?: string;
 
   @IsNumber()
