@@ -52,6 +52,7 @@ export class OndcService {
       .leftJoinAndSelect('store.availableDays', 'availableDays')
       .leftJoinAndSelect('store.holidays', 'holidays')
       .leftJoinAndSelect('store.deliveryType', 'deliveryType')
+      .leftJoinAndSelect('store.paymentMethod', 'paymentMethod')
       .leftJoinAndSelect('deliveryType.deliveryCharges', 'deliveryCharges')
 
       .where('category.name = :domain', { domain })

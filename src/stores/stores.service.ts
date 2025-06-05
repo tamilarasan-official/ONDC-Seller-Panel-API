@@ -120,7 +120,7 @@ export class StoresService {
         store.category = category;
       }
 
-      store.organization_code = 'Valar';
+      store.organization_code = 'valar';
 
       await queryRunner.manager.save(store);
 

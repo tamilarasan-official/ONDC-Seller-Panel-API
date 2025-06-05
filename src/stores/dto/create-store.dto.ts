@@ -116,6 +116,11 @@ export class StoreConfigDto {
   @IsOptional()
   @IsString({ each: true })
   pincodes?: string[];
+
+  @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  delivery_radius?: number;
 }
 
 export class StoreConfigPincodeDto {

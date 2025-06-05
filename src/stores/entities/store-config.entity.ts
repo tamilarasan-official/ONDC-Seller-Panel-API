@@ -46,4 +46,7 @@ export class StoreConfig {
     },
   )
   pincodes: StoreConfigPincode[];
+
+  @Column({ type: 'integer', nullable: true })
+  delivery_radius: number;
 }
