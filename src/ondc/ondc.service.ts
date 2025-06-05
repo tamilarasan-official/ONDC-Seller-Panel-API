@@ -1,26 +1,37 @@
 import { Injectable, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Store } from 'src/stores/entities/store.entity';
-import { Repository } from 'typeorm';
-import { StoreSearchDto } from './dto/store.dto';
-import { DAYS, DELIVERY_TYPES, DELIVERY_CHARGE_TYPES } from 'src/config/constants';
+import { In, Repository } from 'typeorm';
+import { ProductSearchDto, StoreSearchDto } from './dto/search.dto';
+import {
+  DAYS,
+  DELIVERY_TYPES,
+  DELIVERY_CHARGE_TYPES,
+} from 'src/config/constants';
+import { Product } from 'src/products/entities/product.entity';
 
 @Injectable()
 export class OndcService {
   constructor(
     @InjectRepository(Store)
     private readonly storeRepository: Repository<Store>,
+
+    @InjectRepository(Product)
+    private readonly productRepository: Repository<Product>,
   ) {}
 
   async fetchStores(storeSearchDto: StoreSearchDto) {
-    const { city, id, pincode, domain, partner_code } = storeSearchDto;
+    const { city, id, pincode, domain, partner_code, last_updated_at } =
+      storeSearchDto;
 
     if (!domain) {
       throw new BadRequestException('Domain is required');
     }
 
-    if (!city && !id) {
-      throw new BadRequestException('Either city or id is required');
+    if (!last_updated_at) {
+      if (!city && !id) {
+        throw new BadRequestException('Either city or id is required');
+      }
     }
 
     if (pincode && (!city || city.length === 0)) {
@@ -42,37 +53,6 @@ export class OndcService {
       .leftJoinAndSelect('store.holidays', 'holidays')
       .leftJoinAndSelect('store.deliveryType', 'deliveryType')
       .leftJoinAndSelect('deliveryType.deliveryCharges', 'deliveryCharges')
-      .leftJoinAndSelect('store.products', 'products')
-      .leftJoinAndSelect('products.category', 'product_category')
-      .leftJoinAndSelect('products.images', 'product_images')
-      .leftJoinAndSelect('products.tags', 'product_tags')
-      .leftJoinAndSelect('products.manufacturer', 'product_manufacturer')
-      .leftJoinAndSelect('products.variants', 'product_variants')
-      .leftJoinAndSelect(
-        'product_variants.combinations',
-        'product_variant_combinations',
-      )
-      .leftJoinAndSelect(
-        'product_variant_combinations.variant',
-        'product_variant_combinations_variant',
-      )
-      .leftJoinAndSelect(
-        'product_variant_combinations.attribute',
-        'product_variant_combinations_attribute',
-      )
-      .leftJoinAndSelect('products.customizations', 'product_customizations')
-      .leftJoinAndSelect(
-        'product_customizations.customizationCategory',
-        'customization_category',
-      )
-      .leftJoinAndSelect(
-        'product_customizations.addons',
-        'product_customization_addons',
-      )
-      .leftJoinAndSelect(
-        'product_customization_addons.customizationCategory',
-        'product_customization_addon_customization_category',
-      )
 
       .where('category.name = :domain', { domain })
       .andWhere('store.status = :status', { status: 'active' })
@@ -105,22 +85,82 @@ export class OndcService {
       query.andWhere('store.id IN (:...ids)', { ids: id });
     }
 
+    if (last_updated_at) {
+      query.andWhere('store.updated_at > :last_updated_at', {
+        last_updated_at,
+      });
+    }
+
     const stores = await query.getMany();
 
-    return stores.map(store => ({
+    return stores.map((store) => ({
       ...store,
-      availableDays: store.availableDays?.map(day => ({
-        ...day,
-        dayName: DAYS.find(d => d.id === day.day)?.name
-      })),
       config: store.config && {
         ...store.config,
-        delivery_type: DELIVERY_TYPES.find(type => type.id === store.config.delivery_type)?.name as unknown as number
+        delivery_type: DELIVERY_TYPES.find(
+          (type) => type.id === store.config.delivery_type,
+        )?.name as unknown as number,
       },
       deliveryType: store.deliveryType && {
         ...store.deliveryType,
-        delivery_charge_type: DELIVERY_CHARGE_TYPES.find(type => type.id === store.deliveryType.delivery_charge_type_id)?.name as unknown as number
-      }
+        delivery_charge_type: DELIVERY_CHARGE_TYPES.find(
+          (type) => type.id === store.deliveryType.delivery_charge_type_id,
+        )?.name as unknown as number,
+      },
     }));
+  }
+
+  async fetchProducts(productSearchDto: ProductSearchDto) {
+    const { store_id, last_updated_at } = productSearchDto;
+
+    if (!store_id) {
+      throw new BadRequestException('Store ID is required');
+    }
+
+    const query = this.productRepository
+      .createQueryBuilder('product')
+      .leftJoinAndSelect('product.category', 'category')
+      .leftJoinAndSelect('product.tags', 'tags')
+      .leftJoinAndSelect('product.category', 'product_category')
+      .leftJoinAndSelect('product.images', 'product_images')
+      .leftJoinAndSelect('product.tags', 'product_tags')
+      .leftJoinAndSelect('product.variants', 'product_variants')
+      .leftJoinAndSelect(
+        'product_variants.combinations',
+        'product_variant_combinations',
+      )
+      .leftJoinAndSelect(
+        'product_variant_combinations.variant',
+        'product_variant_combinations_variant',
+      )
+      .leftJoinAndSelect(
+        'product_variant_combinations.attribute',
+        'product_variant_combinations_attribute',
+      )
+      .leftJoinAndSelect('product.customizations', 'product_customizations')
+      .leftJoinAndSelect(
+        'product_customizations.customizationCategory',
+        'customization_category',
+      )
+      .leftJoinAndSelect(
+        'product_customizations.addons',
+        'product_customization_addons',
+      )
+      .leftJoinAndSelect(
+        'product_customization_addons.customizationCategory',
+        'product_customization_addon_customization_category',
+      )
+      .where('product.storeId = :store_id', { store_id })
+      .andWhere('product.status = :status', { status: true });
+
+    if (last_updated_at) {
+      query.andWhere('product.updated_at > :last_updated_at', {
+        last_updated_at,
+      });
+    }
+
+    const products = await query.getMany();
+
+    return products;
   }
 }
