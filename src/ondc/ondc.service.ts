@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Store } from 'src/stores/entities/store.entity';
 import { Repository } from 'typeorm';
 import { StoreSearchDto } from './dto/store.dto';
+import { DAYS, DELIVERY_TYPES } from 'src/config/constants';
 
 @Injectable()
 export class OndcService {
@@ -42,6 +43,7 @@ export class OndcService {
       .leftJoinAndSelect('store.deliveryType', 'deliveryType')
       .leftJoinAndSelect('deliveryType.deliveryCharges', 'deliveryCharges')
       .leftJoinAndSelect('store.products', 'products')
+      .leftJoinAndSelect('products.category', 'product_category')
       .leftJoinAndSelect('products.images', 'product_images')
       .leftJoinAndSelect('products.tags', 'product_tags')
       .leftJoinAndSelect('products.manufacturer', 'product_manufacturer')
@@ -104,6 +106,17 @@ export class OndcService {
     }
 
     const stores = await query.getMany();
-    return stores;
+
+    return stores.map(store => ({
+      ...store,
+      availableDays: store.availableDays?.map(day => ({
+        ...day,
+        dayName: DAYS.find(d => d.id === day.day)?.name
+      })),
+      config: store.config && {
+        ...store.config,
+        delivery_type: DELIVERY_TYPES.find(type => type.id === store.config.delivery_type)?.name as unknown as number
+      }
+    }));
   }
 }
