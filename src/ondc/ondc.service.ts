@@ -3,7 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Store } from 'src/stores/entities/store.entity';
 import { Repository } from 'typeorm';
 import { StoreSearchDto } from './dto/store.dto';
-import { DAYS, DELIVERY_TYPES } from 'src/config/constants';
+import { DAYS, DELIVERY_TYPES, DELIVERY_CHARGE_TYPES } from 'src/config/constants';
 
 @Injectable()
 export class OndcService {
@@ -116,6 +116,10 @@ export class OndcService {
       config: store.config && {
         ...store.config,
         delivery_type: DELIVERY_TYPES.find(type => type.id === store.config.delivery_type)?.name as unknown as number
+      },
+      deliveryType: store.deliveryType && {
+        ...store.deliveryType,
+        delivery_charge_type: DELIVERY_CHARGE_TYPES.find(type => type.id === store.deliveryType.delivery_charge_type_id)?.name as unknown as number
       }
     }));
   }
