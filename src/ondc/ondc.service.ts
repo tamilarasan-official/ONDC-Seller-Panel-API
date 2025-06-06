@@ -162,6 +162,21 @@ export class OndcService {
 
     const products = await query.getMany();
 
-    return products;
+    return products.map(product => {
+      if (product.variants) {
+        product.variants = product.variants.map(variant => {
+          if (variant.combinations && variant.combinations.length > 0) {
+            const sortedCombinations = [...variant.combinations].sort((a, b) => 
+              a.attribute.name.localeCompare(b.attribute.name)
+            );
+            
+            const variantValues = sortedCombinations.map(combo => combo.variant.name);
+            variant['formatted_name'] = `${product.name} - ${variantValues.join(' ')}`;
+          }
+          return variant;
+        });
+      }
+      return product;
+    });
   }
 }
