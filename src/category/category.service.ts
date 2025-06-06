@@ -191,6 +191,8 @@ export class CategoryService {
       if (categoryAttributes.length > 0) {
         await this.categoryAttributeRepository.save(categoryAttributes);
       }
+    } else {
+      await this.categoryAttributeRepository.delete({ category: category });
     }
     
     return new ResponseDto<Category>(
