@@ -12,6 +12,9 @@ export class Variant {
   @Index()
   name: string;
 
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  value: string;
+
   @ManyToOne(() => Attribute, (attribute) => attribute.variants, {
     onDelete: 'CASCADE',
   })

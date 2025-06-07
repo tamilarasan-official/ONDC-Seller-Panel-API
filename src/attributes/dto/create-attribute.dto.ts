@@ -7,7 +7,18 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  ValidateNested,
 } from 'class-validator';
+
+class VariantDto {
+  @IsString()
+  @IsNotEmpty()
+  name: string;
+
+  @IsString()
+  @IsNotEmpty()
+  value: string;
+}
 
 export class CreateAttributeDto {
   @IsString()
@@ -31,6 +42,7 @@ export class CreateAttributeDto {
   @IsArray()
   @IsOptional()
   @ArrayNotEmpty({ message: 'Variants cannot be empty if provided' })
-  @IsString({ each: true })
-  variants?: string[];
+  @ValidateNested({ each: true })
+  @Type(() => VariantDto)
+  variants?: VariantDto[];
 }
