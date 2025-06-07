@@ -204,6 +204,9 @@ export class FieldAttributeService {
         category: { id: listFieldAttributeDto.category_id },
         productCategory: IsNull(),
       },
+      order: {
+        id: 'ASC',
+      },
     });
 
     const productCategoryFields = await this.fieldAttributeRepository.find({
@@ -211,9 +214,15 @@ export class FieldAttributeService {
         category: { id: listFieldAttributeDto.category_id },
         productCategory: { id: listFieldAttributeDto.sub_category_id },
       },
+      order: {
+        id: 'ASC',
+      },
     });
 
-    const fields = [...categoryFields, ...productCategoryFields];
+    const fields = {
+      category_fields: categoryFields,
+      sub_category_fields: productCategoryFields,
+    };
 
     return new ResponseDto(true, 'Fields retrieved successfully', 200, fields);
   }

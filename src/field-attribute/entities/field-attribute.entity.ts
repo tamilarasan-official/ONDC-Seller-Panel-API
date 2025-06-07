@@ -27,6 +27,12 @@ export class FieldAttribute {
   @Index()
   status: boolean;
 
+  @Column({ type: 'integer', nullable: true })
+  order: number;
+
+  @Column({ type: 'integer', nullable: true })
+  parent_id: number;
+
   @ManyToOne(
     () => Category,
     (category) => category.fieldAttributes,
