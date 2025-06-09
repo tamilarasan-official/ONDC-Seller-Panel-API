@@ -25,8 +25,8 @@ export class UsersService {
   ) {}
 
   async create(createUserDto: CreateUserDto) {
-    // const plainPassword = Math.random().toString(36).slice(-8);
-    const plainPassword = 'Store@Valar2025'
+    // const plainPassword = 'Store@Valar2025'
+    const plainPassword = Math.random().toString(36).slice(-8);
     const hashedPassword = await bcrypt.hash(plainPassword, 10);
 
     const user = this.userRepository.create({
