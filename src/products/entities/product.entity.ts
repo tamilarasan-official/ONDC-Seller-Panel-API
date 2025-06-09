@@ -66,10 +66,10 @@ export class Product {
   @Column({ type: 'varchar', length: 20, default: 'flat'})
   discount_type: string;
 
-  @Column({ type: 'decimal', precision: 10, scale: 2, default: 0 })
+  @Column({ type: 'int', default: 0 })
   discount_value: number;
 
-  @Column({ type: 'decimal', precision: 10, scale: 2, default: 0 })
+  @Column({ type: 'int', default: 0 })
   gst_percentage: number;
 
   @Column({ type: 'decimal', precision: 10, scale: 2, default: 0 })
