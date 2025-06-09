@@ -237,6 +237,8 @@ export class ProductsService {
       .leftJoinAndSelect('store.config', 'config')
       .leftJoinAndSelect('store.category', 'category')
       .leftJoinAndSelect('category.productCategories', 'productCategories')
+      .leftJoinAndSelect('category.attributes', 'categoryAttributes')
+      .leftJoinAndSelect('categoryAttributes.attribute', 'attributeDetails')
       .leftJoinAndSelect('product.category', 'product_category')
       .leftJoinAndSelect('product.images', 'images')
       .leftJoinAndSelect('product.tags', 'tags')
