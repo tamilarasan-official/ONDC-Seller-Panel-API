@@ -13,6 +13,10 @@ export class Variant {
   name: string;
 
   @Column({ type: 'varchar', length: 255, nullable: true })
+  @Index()
+  label: string;
+
+  @Column({ type: 'varchar', length: 255, nullable: true })
   value: string;
 
   @ManyToOne(() => Attribute, (attribute) => attribute.variants, {

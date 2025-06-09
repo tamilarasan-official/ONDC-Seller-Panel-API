@@ -13,7 +13,7 @@ import {
 class VariantDto {
   @IsString()
   @IsNotEmpty()
-  name: string;
+  label: string;
 
   @IsString()
   @IsNotEmpty()
