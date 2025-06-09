@@ -366,17 +366,23 @@ export class ProductsService {
       await this.productTagRepository.save(productTags);
     }
 
-    const savedProduct = await this.productRepository.findOne({
-      where: { id: product.id },
-      relations: [
-        'store',
-        'store.category',
-        'category',
-        'images',
-        'tags',
-        'manufacturer',
-      ],
-    });
+    const savedProduct = await this.productRepository
+      .createQueryBuilder('product')
+      .leftJoinAndSelect('product.store', 'store')
+      .leftJoinAndSelect('store.config', 'config')
+      .leftJoinAndSelect('store.category', 'category')
+      .leftJoinAndSelect('category.productCategories', 'productCategories')
+      .leftJoinAndSelect('category.attributes', 'categoryAttributes')
+      .leftJoinAndSelect('categoryAttributes.attribute', 'attributeDetails')
+      .leftJoinAndSelect('product.category', 'product_category')
+      .leftJoinAndSelect('product.images', 'images')
+      .leftJoinAndSelect('product.tags', 'tags')
+      .leftJoinAndSelect('product.variants', 'variants')
+      .leftJoinAndSelect('variants.combinations', 'combinations')
+      .leftJoinAndSelect('combinations.attribute', 'attribute')
+      .leftJoinAndSelect('combinations.variant', 'variant')
+      .where('product.id = :id', { id })
+      .getOne();
 
     return new ResponseDto(
       true,
