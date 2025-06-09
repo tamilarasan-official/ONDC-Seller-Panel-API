@@ -24,9 +24,7 @@ export class AttributesService {
     if (createAttributeDto.variants) {
       const variants = createAttributeDto.variants.map((value) => {
         const variant = this.variantRepository.create({
-          name: value.label,
-          label: value.label,
-          value: value.value,
+          name: value.name,
           attribute: attribute,
         });
         return variant;
@@ -89,9 +87,7 @@ export class AttributesService {
 
       const variants = updateAttributeDto.variants.map((value) => {
         const variant = this.variantRepository.create({
-          name: value.label,
-          label: value.label,
-          value: value.value,
+          name: value.name,
           attribute: attribute,
         });
         return variant;
