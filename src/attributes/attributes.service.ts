@@ -18,29 +18,31 @@ export class AttributesService {
     private readonly variantRepository: Repository<Variant>,
   ) {}
   async create(createAttributeDto: CreateAttributeDto) {
-    const attribute = plainToClass(Attribute, createAttributeDto);
+    const { variants, ...restDto } = createAttributeDto;
+
+    const attribute = this.attributeRepository.create(restDto);
     await this.attributeRepository.save(attribute);
 
-    if (createAttributeDto.variants) {
-      const variants = createAttributeDto.variants.map((value) => {
-        const variant = this.variantRepository.create({
-          name: value.name,
-          value: value.value,
+    if (variants && variants.length > 0) {
+      const variantEntities = variants.map((variant) => {
+        return this.variantRepository.create({
+          ...variant,
           attribute: attribute,
         });
-        return variant;
       });
-      await this.variantRepository.save(variants);
+      await this.variantRepository.save(variantEntities);
     }
 
-    const attributeData = this.attributeRepository.findOne({ where: {id: attribute.id}})
+    const result = this.attributeRepository.findOne({
+      where: { id: attribute.id },
+      relations: ['variants'],
+    });
 
-    return new ResponseDto(
-      true,
-      'Attribute created successfully',
-      201,
-      attributeData,
-    );
+    if (!result) {
+      return new ResponseDto(false, 'Attribute creation failed', 500);
+    }
+
+    return new ResponseDto(true, 'Attribute created successfully', 201, result);
   }
 
   async findAll() {
@@ -87,12 +89,10 @@ export class AttributesService {
       await this.variantRepository.delete({ attribute: { id } });
 
       const variants = updateAttributeDto.variants.map((value) => {
-        const variant = this.variantRepository.create({
-          name: value.name,
-          value: value.value,
+        return this.variantRepository.create({
+          ...value,
           attribute: attribute,
         });
-        return variant;
       });
       await this.variantRepository.save(variants);
     }
