@@ -17,8 +17,22 @@ async function bootstrap() {
   );
   app.useGlobalGuards(new JwtAuthGuard());
 
+  const allowedOrigins = [
+    'https://admindemo.valardigital.in',
+    'https://registerdemo.valardigital.in',
+  ];
+
   app.enableCors({
-    origin: '*',
+    origin: (origin, callback) => {
+      if (!origin) {
+        return callback(null, true);
+      }
+      if (allowedOrigins.includes(origin)) {
+        return callback(null, true);
+      }
+      const msg = `The CORS policy for this site does not allow access from the specified Origin: ${origin}`;
+      return callback(new Error(msg), false);
+    },
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
     credentials: true,
   });
