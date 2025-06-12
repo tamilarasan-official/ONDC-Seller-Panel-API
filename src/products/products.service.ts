@@ -246,6 +246,19 @@ export class ProductsService {
       .leftJoinAndSelect('variants.combinations', 'combinations')
       .leftJoinAndSelect('combinations.attribute', 'attribute')
       .leftJoinAndSelect('combinations.variant', 'variant')
+      .leftJoinAndSelect('product.customizations', 'customizations')
+      .leftJoinAndSelect(
+        'customizations.customizationCategory',
+        'customization_category',
+      )
+      .leftJoinAndSelect(
+        'customizations.addons',
+        'customization_addons',
+      )
+      .leftJoinAndSelect(
+        'customization_addons.customizationCategory',
+        'customization_addon_customization_category',
+      )
       .where('product.id = :id', { id })
       .getOne();
 
