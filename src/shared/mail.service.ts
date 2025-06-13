@@ -21,4 +21,22 @@ export class MailService {
       console.error('Error sending email:', error);
     }
   }
+
+  async forgotPassword(to: string, userDetails: any) {
+    try {
+      await this.mailerService.sendMail({
+        to,
+        subject: 'Password reset requested',
+        template: 'forgot-password',
+        context: {
+          resetLink: userDetails.resetLink,
+          userName: userDetails.userName,
+        },
+      });
+
+      console.log('Email sent successfully');
+    } catch (error) {
+      console.error('Error sending email:', error);
+    }
+  }
 }

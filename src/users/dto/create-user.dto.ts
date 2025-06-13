@@ -6,8 +6,6 @@ import {
   IsOptional,
   IsString,
 } from 'class-validator';
-import { Role } from 'src/roles/entities/role.entity';
-import { Store } from 'src/stores/entities/store.entity';
 
 export class CreateUserDto {
   @IsString()
@@ -31,4 +29,27 @@ export class CreateUserDto {
   @IsOptional()
   @Type(() => Number)
   role: number;
+
+  @IsOptional()
+  @IsString()
+  reset_token?: string;
+
+  @IsOptional()
+  @IsString()
+  password?: string;
+}
+
+export class ChangePasswordDto {
+  @IsString()
+  @IsNotEmpty()
+  old_password: string;
+
+  @IsString()
+  @IsNotEmpty()
+  new_password: string;
+
+  @IsString()
+  @IsNotEmpty()
+  confirm_password: string;
+
 }
