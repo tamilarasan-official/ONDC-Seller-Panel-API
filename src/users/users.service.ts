@@ -109,8 +109,50 @@ export class UsersService {
     return new ResponseDto(true, 'User retrieved successfully', 200, result);
   }
 
-  update(id: number, updateUserDto: UpdateUserDto) {
-    return `This action updates a #${id} user`;
+  async update(id: number, updateUserDto: UpdateUserDto) {
+
+    const { stores, role, ...restDto } = updateUserDto;
+
+    const user = await this.userRepository.findOne({
+      where: { id }
+    });
+    if (!user) {
+      return new ResponseDto(false, 'User not found', 404);
+    }
+
+    Object.assign(user, restDto);
+    await this.userRepository.save(user);
+
+    if (role) {
+      const userRole = await this.roleRepository.findOne({
+        where: { id: role }
+      });
+      if (!userRole) {
+        return new ResponseDto(false, 'Role not found', 404);
+      }
+      user.roles = [userRole];
+    }
+
+    if (stores && Array.isArray(stores)) {
+      await this.userStoreRepository.delete({ user });
+
+      for (const storeId of stores) {
+        const store = await this.storeRepository.findOne({
+          where: { id: storeId }
+        });
+        if (!store) {
+          return new ResponseDto(false, 'Store not found', 404);
+        }
+
+        const userStore = this.userStoreRepository.create({
+          user,
+          store
+        });
+        await this.userStoreRepository.save(userStore);
+      }
+    }
+
+    return new ResponseDto(true, 'User updated successfully', 200);
   }
 
   remove(id: number) {
@@ -148,5 +190,32 @@ export class UsersService {
     const result = DtoFactory.userDto(profile);
 
     return new ResponseDto(true, 'Profile fetched successfully', 200, result);
+  }
+
+  async changePassword (user: any, changePasswordDto: any) {
+    const { old_password, new_password, confirm_password } = changePasswordDto;
+
+    if (new_password !== confirm_password) {
+      throw new ResponseDto(false, 'New password and confirm password do not match', 400);
+    }
+
+    const profile = await this.userRepository.findOne({ where: { id: user.id } });
+
+    if (!profile) {
+      throw new ResponseDto(false, 'User not found', 404);
+    }
+
+    const isMatch = await bcrypt.compare(old_password, profile.password);
+
+    if (!isMatch) {
+      throw new ResponseDto(false, 'Old password is incorrect', 400);
+    }
+
+    const hashedPassword = await bcrypt.hash(new_password, 10);
+    profile.password = hashedPassword;
+
+    await this.userRepository.save(profile);
+
+    return new ResponseDto(true, 'Password changed successfully', 200);
   }
 }
