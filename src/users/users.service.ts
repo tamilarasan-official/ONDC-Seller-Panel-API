@@ -218,4 +218,22 @@ export class UsersService {
 
     return new ResponseDto(true, 'Password changed successfully', 200);
   }
+
+  async updateProfile(user: any, updateUserDto: UpdateUserDto) {
+    const { stores, role, ...restDto } = updateUserDto;
+
+    const profile = await this.userRepository.findOne({
+      where: { id: user.id },
+      relations: ['roles', 'stores', 'stores.store']
+    });
+
+    if (!profile) {
+      return new ResponseDto(false, 'User not found', 404);
+    }
+
+    Object.assign(profile, restDto);
+    await this.userRepository.save(profile);
+
+    return new ResponseDto(true, 'Profile updated successfully', 200);
+  }
 }

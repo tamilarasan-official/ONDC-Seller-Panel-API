@@ -58,4 +58,13 @@ export class UsersController {
   ) {
     return this.usersService.changePassword(req.user, changePasswordDto);
   }
+
+  @UseGuards(JwtAuthGuard)
+  @Patch('auth/profile-update') 
+  updateProfile(
+    @Req() req,
+    @Body() updateUserDto: UpdateUserDto,
+  ) {
+    return this.usersService.updateProfile(req.user, updateUserDto);
+  }
 }
