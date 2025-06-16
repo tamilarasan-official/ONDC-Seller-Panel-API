@@ -56,7 +56,7 @@ export class OrdersService {
     private readonly invoiceItemRepository: Repository<InvoiceItem>,
 
     private readonly invoiceService: InvoicesService,
-  ) {}
+  ) { }
 
   async create(createOrderDto: CreateOrderDto) {
     const order = this.orderRepository.create(createOrderDto);
@@ -244,6 +244,20 @@ export class OrdersService {
     });
 
     await this.orderRepository.save(order);
+
+    const generateInvoiceDto: GenerateInvoiceDto = {
+      order_id: order.id,
+      items: orderItems.map((item) => ({
+        item_id: item.id,
+        product_id: item.product.id,
+        quantity: item.quantity,
+      })),
+      cancel_entire_order: false,
+      type: 'bill'
+    };
+
+
+    await this.invoiceService.generate(generateInvoiceDto);
 
     return new ResponseDto(true, `Order created successfully`, 201, order);
   }
