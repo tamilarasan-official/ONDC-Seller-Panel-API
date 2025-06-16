@@ -41,7 +41,7 @@ export class GenerateInvoiceDto {
   @IsOptional()
   @IsNumber()
   @Type(() => Number)
-  cancel_reason_id: number;
+  cancel_reason_id?: number;
 
   @Transform(({ value }) => value === 'true' || value === true)
   @IsOptional()
