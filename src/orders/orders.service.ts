@@ -244,8 +244,9 @@ export class OrdersService {
     });
 
     await this.orderRepository.save(order);
-
-    if (store.config.is_auto_invoice) {
+    
+    if (store.config.is_auto_invoice) {    
+        
       const generateInvoiceDto: GenerateInvoiceDto = {
         order_id: order.id,
         items: orderItems.map((item) => ({
@@ -260,11 +261,6 @@ export class OrdersService {
       await this.invoiceService.generate(generateInvoiceDto);
 
     }
-
-
-
-
-
     return new ResponseDto(true, `Order created successfully`, 201, order);
   }
 

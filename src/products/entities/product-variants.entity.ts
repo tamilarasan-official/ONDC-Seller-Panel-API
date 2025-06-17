@@ -2,6 +2,8 @@ import {
   Column,
   Entity,
   Generated,
+  Index,
+  JoinColumn,
   ManyToOne,
   OneToMany,
   PrimaryGeneratedColumn,
@@ -46,4 +48,23 @@ export class ProductVariant {
 
   @Column({ type: 'text', nullable: true })
   image: string | null;
+
+  @Column({ type: 'varchar', nullable: true })
+  product_id: string
+
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  @Index()
+  name: string;
+
+  @Column({ type: 'varchar', length: 20, default: 'flat' })
+  discount_type: string;
+
+  @Column({ type: 'int', default: 0 })
+  discount_value: number;
+
+  @Column({ type: 'varchar', length: 20, default: 'unit' })
+  uom: string;
+
+  @Column({ type: 'varchar', length: 20, default: 'unit' })
+  uom_value: string;
 }
