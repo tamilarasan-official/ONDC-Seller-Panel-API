@@ -50,7 +50,7 @@ export class ProductVariant {
   image: string | null;
 
   @Column({ type: 'varchar', nullable: true })
-  product_id: string
+  product_id: string;
 
   @Column({ type: 'varchar', length: 255, nullable: true })
   @Index()
