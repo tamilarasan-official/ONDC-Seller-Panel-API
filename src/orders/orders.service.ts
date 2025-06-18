@@ -21,6 +21,7 @@ import {
   ReturnInvoiceDto,
 } from './dto/generate-invoice.dto';
 import { DtoFactory } from 'src/shared/mappers/factory.util';
+import { ProductsService } from 'src/products/products.service';
 
 @Injectable()
 export class OrdersService {
@@ -54,8 +55,10 @@ export class OrdersService {
 
     @InjectRepository(InvoiceItem)
     private readonly invoiceItemRepository: Repository<InvoiceItem>,
-
+    
     private readonly invoiceService: InvoicesService,
+
+    private readonly productsService: ProductsService
   ) { }
 
   async create(createOrderDto: CreateOrderDto) {
@@ -244,9 +247,9 @@ export class OrdersService {
     });
 
     await this.orderRepository.save(order);
-    
-    if (store.config.is_auto_invoice) {    
-        
+
+    if (store.config.is_auto_invoice) {
+
       const generateInvoiceDto: GenerateInvoiceDto = {
         order_id: order.id,
         items: orderItems.map((item) => ({

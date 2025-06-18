@@ -59,7 +59,7 @@ export class AuthService {
         accessToken: generateAccessToken({
           id: user.id,
           email: user.email,
-          role: user.roles,
+          roles: user.roles,
           stores: user.stores,
         }),
       });

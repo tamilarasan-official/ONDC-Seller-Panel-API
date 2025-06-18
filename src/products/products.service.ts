@@ -101,7 +101,7 @@ export class ProductsService {
 
     private readonly uploadService: UploadService,
     private readonly fieldAttributeService: FieldAttributeService,
-  ) {}
+  ) { }
 
   async create(
     createProductDto: CreateProductDto,
@@ -1135,13 +1135,13 @@ export class ProductsService {
               if (!isNaN(numValue)) {
                 try {
                   const date = new Date((numValue - 1) * 24 * 60 * 60 * 1000 + Date.UTC(1900, 0, 1));
-                  
+
                   const formattedDate = date.toISOString().slice(0, 10);
-                  
+
                   console.log('Original value:', value);
                   console.log('Converted date:', date);
                   console.log('Formatted date:', formattedDate);
-                  
+
                   customFields[field.field_key] = formattedDate;
                 } catch (error) {
                   console.error('Date conversion error:', error);
@@ -1185,7 +1185,7 @@ export class ProductsService {
         };
 
         let gst_price = 0;
-        if(product.gst_percentage != 0) {
+        if (product.gst_percentage != 0) {
           gst_price = (product.price * product.gst_percentage) / 100;
         }
 
@@ -1214,7 +1214,7 @@ export class ProductsService {
             typeof product.gst_percentage === 'number'
               ? product.gst_percentage
               : 0,
-              
+
           gst_price: gst_price,
 
           stock_quantity:
@@ -1326,3 +1326,5 @@ export class ProductsService {
     });
   }
 }
+
+

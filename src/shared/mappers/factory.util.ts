@@ -53,8 +53,18 @@ import { User } from 'src/users/entities/user.entity';
 import { UserResponseDto } from 'src/users/dto/response/user-response.dto';
 import { ProductCustomizationAddon } from 'src/products/entities/product-customization-addon.entity';
 import { ProductCustomization } from 'src/products/entities/product-customization.entity';
+import { StocCheckkDto } from '../../products/dto/response/product-response.dto';
+import { Repository } from 'typeorm';
+import { ProductInventory } from '../../products/entities/product-inventory.entity';
+import { InjectRepository } from '@nestjs/typeorm';
 
 export class DtoFactory {
+
+  constructor(
+    @InjectRepository(ProductInventory)
+    private productInventoryRepository: Repository<ProductInventory>,
+  ) { }
+
   static storeListDto(store: Store): StoreListResponseDto {
     const dto = new StoreListResponseDto();
     dto.id = store.id;
@@ -413,7 +423,7 @@ export class DtoFactory {
       const isGstInclusive = order_item.is_gst_inclusive;
 
       let discountAmountPerUnit = discountValue;
-      if(discountType == 'percentage') {
+      if (discountType == 'percentage') {
         discountAmountPerUnit = (discountValue / 100) * originalPrice;
       }
 
@@ -559,8 +569,47 @@ export class DtoFactory {
     };
   }
 
-  static productCustomizationDtoArray(productCustomizations: ProductCustomization[]): ProductCustomizationResponseDto[]
-  {
+  static productCustomizationDtoArray(productCustomizations: ProductCustomization[]): ProductCustomizationResponseDto[] {
     return productCustomizations.map((productCustomization) => this.productCustomizationDto(productCustomization));
   }
+
+  
+
+  async stockCheck(dto: StocCheckkDto): Promise<number> {
+    const { productId, combinationId, customizationId, quantity } = dto;
+
+    if (!productId && !combinationId && !customizationId) {
+      throw new Error('One of productId, combinationId, or customizationId must be provided');
+    }
+
+    const query = this.productInventoryRepository
+      .createQueryBuilder('inventory')
+      .leftJoinAndSelect('inventory.product', 'product')
+      .leftJoinAndSelect('inventory.combination', 'combination')
+      .leftJoinAndSelect('inventory.customization', 'customization');
+
+    if (productId) {
+      query.where('product.id = :productId', { productId });
+    } else if (combinationId) {
+      query.where('combination.id = :combinationId', { combinationId });
+    } else if (customizationId) {
+      query.where('customization.id = :customizationId', { customizationId });
+    }
+
+    const inventory = await query.getOne();
+
+    if (!inventory) {
+      throw new Error('Inventory not found for the provided criteria');
+    }
+
+    if (inventory.quantity < quantity) {
+      throw new Error('Insufficient stock');
+    }
+
+    inventory.quantity -= quantity;
+
+    return inventory.quantity;
+  }
+
+
 }

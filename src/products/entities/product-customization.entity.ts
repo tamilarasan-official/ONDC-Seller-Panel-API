@@ -2,6 +2,8 @@ import { Column, Entity, ManyToOne, OneToMany, PrimaryGeneratedColumn } from 'ty
 import { Product } from './product.entity';
 import { CustomizationCategory } from 'src/customization-categories/entities/customization-category.entity';
 import { ProductCustomizationAddon } from './product-customization-addon.entity';
+import { ProductVariantCombination } from './product-variant-combination.entity';
+import { ProductInventory } from './product-inventory.entity';
 
 @Entity()
 export class ProductCustomization {
@@ -37,21 +39,24 @@ export class ProductCustomization {
   @Column({ type: 'decimal', precision: 10, scale: 2 })
   gst_price: number;
 
-  @Column({ type: 'int',  default: 1, nullable: false })
+  @Column({ type: 'int', default: 1, nullable: false })
   stock: number;
 
-  @Column({ type: 'boolean', default: false})
+  @Column({ type: 'boolean', default: false })
   is_veg: boolean;
 
-  @Column({ type: 'text', nullable: true})
+  @Column({ type: 'text', nullable: true })
   image?: string;
 
-  @Column({ type: 'boolean', default: false})
+  @Column({ type: 'boolean', default: false })
   default: boolean;
 
-  @OneToMany(() => ProductCustomizationAddon, (customizationAddon) => customizationAddon.productCustomization,{
+  @OneToMany(() => ProductCustomizationAddon, (customizationAddon) => customizationAddon.productCustomization, {
     cascade: true
   })
   addons: ProductCustomizationAddon;
+
+  @OneToMany(() => ProductInventory, (inventory) => inventory.customization)
+  inventory: ProductInventory[];
 
 }

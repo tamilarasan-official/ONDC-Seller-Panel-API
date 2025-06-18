@@ -1,3 +1,4 @@
+
 import { MigrationInterface, QueryRunner } from "typeorm";
 
 export class AlterAllTableIndexing1746755030700 implements MigrationInterface {
