@@ -24,8 +24,12 @@ export class OndcService {
     const { city, id, pincode, domain, partner_code, last_updated_at } =
       storeSearchDto;
 
-    if (!domain) {
+    if (!id && !domain) {
       throw new BadRequestException('Domain is required');
+    }
+
+    if (!id) {
+      throw new BadRequestException('Store id is required');
     }
 
     if (!last_updated_at) {
@@ -55,12 +59,11 @@ export class OndcService {
       .leftJoinAndSelect('store.paymentMethod', 'paymentMethod')
       .leftJoinAndSelect('deliveryType.deliveryCharges', 'deliveryCharges')
 
-      .where('category.name = :domain', { domain })
-      .andWhere('store.status = :status', { status: 'active' })
+      .where('store.status = :status', { status: 'active' })
       .andWhere('config.is_ondc_enabled = :ondc_enabled', {
         ondc_enabled: true,
       })
-      .andWhere('store.organization_code = :partner_code', { partner_code })
+      
       .andWhere((qb) => {
         const subQuery = qb
           .subQuery()
@@ -72,6 +75,14 @@ export class OndcService {
         return `${subQuery} > 0`;
       })
       .setParameter('productStatus', true);
+
+    if(domain) {
+      query.andWhere('category.name = :domain', { domain });
+    } 
+
+    if(partner_code) {
+      query.andWhere('store.organization_code = :partner_code', { partner_code });
+    }
 
     if (city && city.length > 0) {
       if (pincode) {

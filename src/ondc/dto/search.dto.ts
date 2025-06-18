@@ -8,10 +8,12 @@ import {
 } from 'class-validator';
 
 export class StoreSearchDto {
+  @IsOptional()
   @IsString()
   domain: string;
 
   @IsString()
+  @IsOptional()
   partner_code: string;
 
   @IsOptional()
