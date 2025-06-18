@@ -53,7 +53,7 @@ import { User } from 'src/users/entities/user.entity';
 import { UserResponseDto } from 'src/users/dto/response/user-response.dto';
 import { ProductCustomizationAddon } from 'src/products/entities/product-customization-addon.entity';
 import { ProductCustomization } from 'src/products/entities/product-customization.entity';
-import { StocCheckkDto } from '../../products/dto/response/product-response.dto';
+import { StockCheckDto } from '../../products/dto/response/product-response.dto';
 import { Repository } from 'typeorm';
 import { ProductInventory } from '../../products/entities/product-inventory.entity';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -575,7 +575,7 @@ export class DtoFactory {
 
   
 
-  async stockCheck(dto: StocCheckkDto): Promise<number> {
+  async stockCheck(dto: StockCheckDto): Promise<number> {
     const { productId, combinationId, customizationId, quantity } = dto;
 
     if (!productId && !combinationId && !customizationId) {
