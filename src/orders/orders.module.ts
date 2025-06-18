@@ -32,7 +32,8 @@ import { ProductsModule } from 'src/products/products.module';
       InvoiceItem,
       OrderReturnReason,
     ]),
-    forwardRef(() => InvoicesModule)
+    forwardRef(() => InvoicesModule),
+    ProductsModule
   ],
   controllers: [OrdersController],
   providers: [OrdersService],

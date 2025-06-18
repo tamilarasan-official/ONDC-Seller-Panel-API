@@ -49,10 +49,8 @@ export class ProductCustomizationResponseDto {
 
 }
 export class StockCheckDto {
-  constructor(
-    public quantity: number,
-    public productId?: number,
-    public combinationId?: number,
-    public customizationId?: number
-  ) {}
+    quantity: number;
+    productId?: number;
+    combinationId?: number;
+    customizationId?: number;
 }

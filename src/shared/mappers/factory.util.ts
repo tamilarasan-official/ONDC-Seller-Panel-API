@@ -573,8 +573,6 @@ export class DtoFactory {
     return productCustomizations.map((productCustomization) => this.productCustomizationDto(productCustomization));
   }
 
-  
-
   async stockCheck(dto: StockCheckDto): Promise<number> {
     const { productId, combinationId, customizationId, quantity } = dto;
 
