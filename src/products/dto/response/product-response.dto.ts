@@ -48,7 +48,7 @@ export class ProductCustomizationResponseDto {
     addons: ProductCustomizationAddonResponseDto[]
 
 }
-export class StocCheckkDto {
+export class StockCheckDto {
   constructor(
     public quantity: number,
     public productId?: number,
