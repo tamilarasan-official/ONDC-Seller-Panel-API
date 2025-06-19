@@ -43,4 +43,8 @@ export class ProductSearchDto {
   @IsOptional()
   @IsDateString()
   last_updated_at?: string;
+
+  @IsOptional()
+  @IsArray()
+  product_ids?: [];
 }
