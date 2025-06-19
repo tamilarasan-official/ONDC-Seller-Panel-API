@@ -224,7 +224,7 @@ export class CreateProductCustomizationDto {
 
   @IsNumber()
   @Type(() => Number)
-  gst_price: number;
+  gst_percentage: number;
 
   @IsNumber()
   @Type(() => Number)
