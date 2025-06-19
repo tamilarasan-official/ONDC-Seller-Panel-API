@@ -53,7 +53,6 @@ import { User } from 'src/users/entities/user.entity';
 import { UserResponseDto } from 'src/users/dto/response/user-response.dto';
 import { ProductCustomizationAddon } from 'src/products/entities/product-customization-addon.entity';
 import { ProductCustomization } from 'src/products/entities/product-customization.entity';
-import { StockCheckDto } from '../../products/dto/response/product-response.dto';
 import { Repository } from 'typeorm';
 import { ProductInventory } from '../../products/entities/product-inventory.entity';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -573,26 +572,41 @@ export class DtoFactory {
     return productCustomizations.map((productCustomization) => this.productCustomizationDto(productCustomization));
   }
 
-  async stockCheck(dto: StockCheckDto): Promise<number> {
-    const { productId, combinationId, customizationId, quantity } = dto;
+  static async stockCheck(
+    productInventoryRepository: Repository<ProductInventory>,
+    quantity: number,
+    productId?: number,
+    combinationId?: number,
+    customizationId?: number
+  ): Promise<number> {
 
     if (!productId && !combinationId && !customizationId) {
       throw new Error('One of productId, combinationId, or customizationId must be provided');
     }
 
-    const query = this.productInventoryRepository
+    const query = productInventoryRepository
       .createQueryBuilder('inventory')
       .leftJoinAndSelect('inventory.product', 'product')
       .leftJoinAndSelect('inventory.combination', 'combination')
       .leftJoinAndSelect('inventory.customization', 'customization');
 
+    const whereConditions: string[] = [];
+    const params: Record<string, any> = {};
+
     if (productId) {
-      query.where('product.id = :productId', { productId });
-    } else if (combinationId) {
-      query.where('combination.id = :combinationId', { combinationId });
-    } else if (customizationId) {
-      query.where('customization.id = :customizationId', { customizationId });
+      whereConditions.push('product.id = :productId');
+      params.productId = productId;
     }
+    if (combinationId) {
+      whereConditions.push('combination.id = :combinationId');
+      params.combinationId = combinationId;
+    }
+    if (customizationId) {
+      whereConditions.push('customization.id = :customizationId');
+      params.customizationId = customizationId;
+    }
+
+    query.where(whereConditions.join(' AND '), params);
 
     const inventory = await query.getOne();
 
@@ -608,6 +622,4 @@ export class DtoFactory {
 
     return inventory.quantity;
   }
-
-
 }

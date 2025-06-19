@@ -21,7 +21,6 @@ import {
   ReturnInvoiceDto,
 } from './dto/generate-invoice.dto';
 import { DtoFactory } from 'src/shared/mappers/factory.util';
-import { ProductsService } from 'src/products/products.service';
 
 @Injectable()
 export class OrdersService {
@@ -58,7 +57,6 @@ export class OrdersService {
     
     private readonly invoiceService: InvoicesService,
 
-    private readonly productsService: ProductsService
   ) { }
 
   async create(createOrderDto: CreateOrderDto) {

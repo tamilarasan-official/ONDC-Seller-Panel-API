@@ -48,9 +48,3 @@ export class ProductCustomizationResponseDto {
     addons: ProductCustomizationAddonResponseDto[]
 
 }
-export class StockCheckDto {
-    quantity: number;
-    productId?: number;
-    combinationId?: number;
-    customizationId?: number;
-}
