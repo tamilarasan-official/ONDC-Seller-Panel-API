@@ -15,6 +15,7 @@ import { Invoice } from 'src/invoices/entities/invoice.entity';
 import { InvoiceItem } from 'src/invoices/entities/invoice-item.entity';
 import { InvoicesModule } from 'src/invoices/invoices.module';
 import { OrderReturnReason } from 'src/order-return-reasons/entities/order-return-reason.entity';
+import { ProductInventory } from 'src/products/entities/product-inventory.entity';
 
 @Module({
   imports: [
@@ -30,6 +31,7 @@ import { OrderReturnReason } from 'src/order-return-reasons/entities/order-retur
       Invoice,
       InvoiceItem,
       OrderReturnReason,
+      ProductInventory
     ]),
     forwardRef(() => InvoicesModule),
   ],

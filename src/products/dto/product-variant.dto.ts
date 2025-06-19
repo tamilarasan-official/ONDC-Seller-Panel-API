@@ -34,6 +34,32 @@ export class CreateVariantDto {
   @IsString()
   barcode?: string;
 
+  @IsOptional()
+  @IsString()
+  format_id?: string;
+
+  @IsOptional()
+  @IsString()
+  name?: string;
+
+  @IsOptional()
+  @IsString()
+  discount_type?: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  discount_value?: number;
+
+  @IsOptional()
+  @IsString()
+  uom?: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  uom_value?: number;
+
   @ApiPropertyOptional({ type: 'string', format: 'binary' })
   @IsOptional()
   image?: any;

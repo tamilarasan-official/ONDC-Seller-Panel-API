@@ -1245,7 +1245,7 @@ export class ProductsService {
               : 0,
 
           uom: String(product.uom || 'unit'),
-          uom_value: String(product.uom_value || 'unit'),
+          uom_value: Number(product.uom_value || 0),
 
           have_variant: convertToBoolean(product.have_variant),
           have_customization: convertToBoolean(product.have_customization),

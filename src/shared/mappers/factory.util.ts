@@ -507,6 +507,7 @@ export class DtoFactory {
     }
 
     return {
+      id: user.id,
       name: user.name,
       email: user.email,
       phone_number: user.phone_number,
@@ -580,10 +581,6 @@ export class DtoFactory {
     customizationId?: number
   ): Promise<number> {
 
-    if (!productId && !combinationId && !customizationId) {
-      throw new Error('One of productId, combinationId, or customizationId must be provided');
-    }
-
     const query = productInventoryRepository
       .createQueryBuilder('inventory')
       .leftJoinAndSelect('inventory.product', 'product')
@@ -611,13 +608,9 @@ export class DtoFactory {
     const inventory = await query.getOne();
 
     if (!inventory) {
-      throw new Error('Inventory not found for the provided criteria');
+      return 0;
     }
-
-    if (inventory.quantity < quantity) {
-      throw new Error('Insufficient stock');
-    }
-
+    
     inventory.quantity -= quantity;
 
     return inventory.quantity;

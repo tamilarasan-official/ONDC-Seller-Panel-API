@@ -21,7 +21,7 @@ import {
   ReturnInvoiceDto,
 } from './dto/generate-invoice.dto';
 import { DtoFactory } from 'src/shared/mappers/factory.util';
-
+import { ProductInventory } from 'src/products/entities/product-inventory.entity';
 @Injectable()
 export class OrdersService {
   constructor(
@@ -54,8 +54,11 @@ export class OrdersService {
 
     @InjectRepository(InvoiceItem)
     private readonly invoiceItemRepository: Repository<InvoiceItem>,
-    
+
     private readonly invoiceService: InvoicesService,
+
+    @InjectRepository(ProductInventory)
+    private readonly productInventoryRepository: Repository<ProductInventory>
 
   ) { }
 
@@ -144,7 +147,14 @@ export class OrdersService {
         }
 
         if (store.config.is_stock_check) {
-          if (product.stock_quantity < item.quantity) {
+
+          const stockQuantity = await DtoFactory.stockCheck(
+            this.productInventoryRepository,
+            item.quantity,
+            item.product_id
+          );
+
+          if (stockQuantity < item.quantity) {
             throw new ResponseDto(
               false,
               `Product with id ${item.product_id} has insufficient stock`,
