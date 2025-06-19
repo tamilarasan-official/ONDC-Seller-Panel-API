@@ -498,6 +498,7 @@ export class DtoFactory {
     }
 
     return {
+      id: user.id,
       name: user.name,
       email: user.email,
       phone_number: user.phone_number,
