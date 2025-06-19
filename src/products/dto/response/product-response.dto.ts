@@ -42,7 +42,7 @@ export class ProductCustomizationResponseDto {
     stock: number;
     original_price: number;
     price: number;
-    gst_price: number;
+    gst_percentage: number;
     is_veg: boolean;
     default: boolean;
     addons: ProductCustomizationAddonResponseDto[]

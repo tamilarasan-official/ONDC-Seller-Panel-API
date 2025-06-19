@@ -549,7 +549,7 @@ export class DtoFactory {
       stock: productCustomization.stock,
       original_price: productCustomization.original_price,
       price: productCustomization.price,
-      gst_price: productCustomization.gst_price,
+      gst_percentage: productCustomization.gst_percentage,
       is_veg: productCustomization.is_veg,
       default: productCustomization.default,
       addons: this.productCustomizationAddonDtoArray(
