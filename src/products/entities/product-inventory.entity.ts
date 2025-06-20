@@ -26,12 +26,12 @@ export class ProductInventory {
   })
   product_inventory: Variant;
 
-  @ManyToOne(() => ProductVariantCombination, (ProductVariantCombination) => ProductVariantCombination.product_inventories, {
+  @ManyToOne(() => ProductVariantCombination, {
     onDelete: 'CASCADE'
   })
   combination: ProductVariantCombination;
 
-  @ManyToOne(() => ProductCustomization, (ProductCustomization) => ProductCustomization.inventory, {
+  @ManyToOne(() => ProductCustomization, {
     onDelete: 'CASCADE'
   })
   customization: ProductCustomization;
