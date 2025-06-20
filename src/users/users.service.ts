@@ -131,6 +131,8 @@ export class UsersService {
         return new ResponseDto(false, 'Role not found', 404);
       }
       user.roles = [userRole];
+
+      this.userRepository.save(user);
     }
 
     if (stores && Array.isArray(stores)) {
