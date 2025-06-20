@@ -573,46 +573,4 @@ export class DtoFactory {
     return productCustomizations.map((productCustomization) => this.productCustomizationDto(productCustomization));
   }
 
-  static async stockCheck(
-    productInventoryRepository: Repository<ProductInventory>,
-    quantity: number,
-    productId?: number,
-    combinationId?: number,
-    customizationId?: number
-  ): Promise<number> {
-
-    const query = productInventoryRepository
-      .createQueryBuilder('inventory')
-      .leftJoinAndSelect('inventory.product', 'product')
-      .leftJoinAndSelect('inventory.combination', 'combination')
-      .leftJoinAndSelect('inventory.customization', 'customization');
-
-    const whereConditions: string[] = [];
-    const params: Record<string, any> = {};
-
-    if (productId) {
-      whereConditions.push('product.id = :productId');
-      params.productId = productId;
-    }
-    if (combinationId) {
-      whereConditions.push('combination.id = :combinationId');
-      params.combinationId = combinationId;
-    }
-    if (customizationId) {
-      whereConditions.push('customization.id = :customizationId');
-      params.customizationId = customizationId;
-    }
-
-    query.where(whereConditions.join(' AND '), params);
-
-    const inventory = await query.getOne();
-
-    if (!inventory) {
-      return 0;
-    }
-    
-    inventory.quantity -= quantity;
-
-    return inventory.quantity;
-  }
 }

@@ -22,6 +22,7 @@ import {
 } from './dto/generate-invoice.dto';
 import { DtoFactory } from 'src/shared/mappers/factory.util';
 import { ProductInventory } from 'src/products/entities/product-inventory.entity';
+import { StockService } from 'src/shared/util/stock.service';
 @Injectable()
 export class OrdersService {
   constructor(
@@ -58,7 +59,10 @@ export class OrdersService {
     private readonly invoiceService: InvoicesService,
 
     @InjectRepository(ProductInventory)
-    private readonly productInventoryRepository: Repository<ProductInventory>
+    private readonly productInventoryRepository: Repository<ProductInventory>,
+
+    private readonly stockService: StockService
+
 
   ) { }
 
@@ -148,8 +152,7 @@ export class OrdersService {
 
         if (store.config.is_stock_check) {
 
-          const stockQuantity = await DtoFactory.stockCheck(
-            this.productInventoryRepository,
+          const stockQuantity = await this.stockService.stockCheck(
             item.quantity,
             item.product_id
           );
