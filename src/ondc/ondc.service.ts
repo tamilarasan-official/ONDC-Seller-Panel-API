@@ -28,10 +28,6 @@ export class OndcService {
       throw new BadRequestException('Domain is required');
     }
 
-    if (!id) {
-      throw new BadRequestException('Store id is required');
-    }
-
     if (!last_updated_at) {
       if (!city && !id) {
         throw new BadRequestException('Either city or id is required');

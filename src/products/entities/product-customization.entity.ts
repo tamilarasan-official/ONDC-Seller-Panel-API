@@ -36,8 +36,8 @@ export class ProductCustomization {
   @Column({ type: 'decimal', precision: 10, scale: 2 })
   price: number;
 
-  @Column({ type: 'decimal', precision: 10, scale: 2 })
-  gst_price: number;
+  @Column({ type: 'int', default: 0 })
+  gst_percentage: number;
 
   @Column({ type: 'int', default: 1, nullable: false })
   stock: number;

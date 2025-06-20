@@ -781,6 +781,12 @@ export class ProductsService {
     if (restDto.price !== undefined) updateData.price = restDto.price;
     if (restDto.default !== undefined) updateData.default = restDto.default;
 
+    if (restDto.original_price !== undefined) updateData.original_price = restDto.original_price;
+    if (restDto.price !== undefined) updateData.price = restDto.price;
+    if (restDto.gst_percentage !== undefined) updateData.gst_percentage = restDto.gst_percentage;
+    if (restDto.stock !== undefined) updateData.stock = restDto.stock;
+    if (restDto.is_veg !== undefined) updateData.is_veg = restDto.is_veg;
+
     if (category) {
       updateData.customizationCategory = category;
     }

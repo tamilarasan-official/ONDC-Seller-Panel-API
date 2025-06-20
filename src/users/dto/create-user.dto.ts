@@ -22,7 +22,6 @@ export class CreateUserDto {
 
   @IsOptional()
   @IsArray({ each: false })
-  @IsNumber()
   @Type(() => Number)
   stores: number[];
 
