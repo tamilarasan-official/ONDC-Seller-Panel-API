@@ -22,7 +22,7 @@ import {
 } from './dto/generate-invoice.dto';
 import { DtoFactory } from 'src/shared/mappers/factory.util';
 import { ProductInventory } from 'src/products/entities/product-inventory.entity';
-import { StockService } from 'src/shared/util/stock.service';
+import { StockService } from 'src/shared/stock.service';
 @Injectable()
 export class OrdersService {
   constructor(
@@ -61,7 +61,7 @@ export class OrdersService {
     @InjectRepository(ProductInventory)
     private readonly productInventoryRepository: Repository<ProductInventory>,
 
-    private readonly stockService: StockService
+    private readonly stockService: StockService,
 
 
   ) { }
