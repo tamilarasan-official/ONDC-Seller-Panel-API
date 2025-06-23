@@ -154,7 +154,9 @@ export class OrdersService {
 
           const stockQuantity = await this.stockService.stockCheck(
             item.quantity,
-            item.product_id
+            item.product_id,
+            item.combination_id,
+            item.customization_id
           );
 
           if (stockQuantity < item.quantity) {
