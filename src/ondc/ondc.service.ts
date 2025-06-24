@@ -162,12 +162,11 @@ export class OndcService {
       .andWhere('product.status = :status', { status: true })
 
     if (product_ids && product_ids.length > 0) {
-      // query.andWhere(new Brackets(qb => {
-      //   qb.where('product.id IN (:...product_ids)', { product_ids }
-      //   ).orWhere('product_variants.id IN (:...product_ids)', { product_ids });
-      // })
-      // )
-      query.andWhere('product.id IN (:...product_ids)', { product_ids });
+      query.andWhere(new Brackets(qb => {
+        qb.where('CAST(product.id AS TEXT) IN (:...product_ids)', { product_ids }
+        ).orWhere('product_variants.format_id IN (:...product_ids)', { product_ids });
+      })
+      )
     }
 
     if (last_updated_at) {
