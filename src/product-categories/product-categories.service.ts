@@ -257,6 +257,7 @@ export class ProductCategoriesService {
 
     const categoryData = await this.productCategoryRepository.findOne({
       where: { id: id },
+      relations: ['attributes', 'attributes.attribute'],
     });
 
     if (!categoryData) {
