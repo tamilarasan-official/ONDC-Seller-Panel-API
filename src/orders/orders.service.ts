@@ -62,9 +62,7 @@ export class OrdersService {
     private readonly productInventoryRepository: Repository<ProductInventory>,
 
     private readonly stockService: StockService,
-
-
-  ) { }
+  ) {}
 
   async create(createOrderDto: CreateOrderDto) {
     const order = this.orderRepository.create(createOrderDto);
@@ -150,23 +148,30 @@ export class OrdersService {
           );
         }
 
-        // if (store.config.is_stock_check) {
+        if (store.config.is_stock_check) {
+          if (product.stock_quantity < item.quantity) {
+            throw new ResponseDto(
+              false,
+              `Product with id ${item.product_id} has insufficient stock`,
+              400,
+            );
+          }
 
-        //   const stockQuantity = await this.stockService.stockCheck(
-        //     item.quantity,
-        //     item.product_id,
-        //     item.combination_id,
-        //     item.customization_id
-        //   );
+          //   const stockQuantity = await this.stockService.stockCheck(
+          //     item.quantity,
+          //     item.product_id,
+          //     item.combination_id,
+          //     item.customization_id
+          //   );
 
-        //   if (stockQuantity < item.quantity) {
-        //     throw new ResponseDto(
-        //       false,
-        //       `Product with id ${item.product_id} has insufficient stock`,
-        //       400,
-        //     );
-        //   }
-        // }
+          //   if (stockQuantity < item.quantity) {
+          //     throw new ResponseDto(
+          //       false,
+          //       `Product with id ${item.product_id} has insufficient stock`,
+          //       400,
+          //     );
+          //   }
+        }
 
         const basePrice = Number(product.price);
         const originalPrice = Number(product.original_price);
@@ -262,7 +267,6 @@ export class OrdersService {
     await this.orderRepository.save(order);
 
     if (store.config.is_auto_invoice) {
-
       const generateInvoiceDto: GenerateInvoiceDto = {
         order_id: order.id,
         items: orderItems.map((item) => ({
@@ -271,11 +275,10 @@ export class OrdersService {
           quantity: item.quantity,
         })),
         cancel_entire_order: false,
-        type: 'bill'
+        type: 'bill',
       };
 
       await this.invoiceService.generate(generateInvoiceDto);
-
     }
     return new ResponseDto(true, `Order created successfully`, 201, order);
   }

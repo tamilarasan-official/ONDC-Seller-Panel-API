@@ -1,4 +1,5 @@
 import {
+  AfterInsert,
   Column,
   Entity,
   Generated,
@@ -67,4 +68,12 @@ export class ProductVariant {
 
   @Column({ type: 'int', default: 0 })
   uom_value: number;
+
+  @Column({ type: 'int', default: 0 })
+  gst_percentage: number;
+
+  @AfterInsert()
+  async setFormatId() {
+    this.format_id = `${this.product.id}-${this.id}`;
+  }
 }
