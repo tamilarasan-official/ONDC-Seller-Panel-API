@@ -60,6 +60,11 @@ export class CreateVariantDto {
   @Type(() => Number)
   uom_value?: number;
 
+  @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  gst_percentage: number;
+
   @ApiPropertyOptional({ type: 'string', format: 'binary' })
   @IsOptional()
   image?: any;

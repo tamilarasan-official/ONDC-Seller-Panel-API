@@ -24,16 +24,6 @@ class ItemsDto {
   @Type(() => Number)
   @IsNotEmpty()
   price: number;
-
-  @IsOptional()
-  @IsNumber()
-  @Type(() => Number)
-  combination_id?: number;
-
-  @IsOptional()
-  @IsNumber()
-  @Type(() => Number)
-  customization_id?: number;
 }
 
 class AddressDto {

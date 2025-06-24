@@ -1147,13 +1147,8 @@ export class ProductsService {
 
                   const formattedDate = date.toISOString().slice(0, 10);
 
-                  console.log('Original value:', value);
-                  console.log('Converted date:', date);
-                  console.log('Formatted date:', formattedDate);
-
                   customFields[field.field_key] = formattedDate;
                 } catch (error) {
-                  console.error('Date conversion error:', error);
                   rowErrors[field.field_name] =
                     `${field.field_name} must be a valid date`;
                 }
