@@ -4,6 +4,7 @@ import { FieldAttribute } from 'src/field-attribute/entities/field-attribute.ent
 import { Product } from 'src/products/entities/product.entity';
 import { Column, Entity, OneToMany, PrimaryGeneratedColumn } from 'typeorm';
 import { ManyToOne } from 'typeorm';
+import { ProductCategoryAttribute } from './product-category-attribute.entity';
 
 @Entity()
 export class ProductCategory {
@@ -58,4 +59,11 @@ export class ProductCategory {
     eager: true,
   })
   fieldAttributes: FieldAttribute[];
+
+  @OneToMany(() => ProductCategoryAttribute, (productCategoryAttribute) => productCategoryAttribute.productCategory, {
+    cascade: true,
+    eager: true,
+  })
+  attributes: ProductCategoryAttribute[];
 }
+
