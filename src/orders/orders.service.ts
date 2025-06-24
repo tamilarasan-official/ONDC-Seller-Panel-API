@@ -150,23 +150,23 @@ export class OrdersService {
           );
         }
 
-        if (store.config.is_stock_check) {
+        // if (store.config.is_stock_check) {
 
-          const stockQuantity = await this.stockService.stockCheck(
-            item.quantity,
-            item.product_id,
-            item.combination_id,
-            item.customization_id
-          );
+        //   const stockQuantity = await this.stockService.stockCheck(
+        //     item.quantity,
+        //     item.product_id,
+        //     item.combination_id,
+        //     item.customization_id
+        //   );
 
-          if (stockQuantity < item.quantity) {
-            throw new ResponseDto(
-              false,
-              `Product with id ${item.product_id} has insufficient stock`,
-              400,
-            );
-          }
-        }
+        //   if (stockQuantity < item.quantity) {
+        //     throw new ResponseDto(
+        //       false,
+        //       `Product with id ${item.product_id} has insufficient stock`,
+        //       400,
+        //     );
+        //   }
+        // }
 
         const basePrice = Number(product.price);
         const originalPrice = Number(product.original_price);
