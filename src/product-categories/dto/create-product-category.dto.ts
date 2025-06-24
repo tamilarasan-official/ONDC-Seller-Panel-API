@@ -1,9 +1,11 @@
 import { DeepPartial } from 'typeorm';
 import { ProductCategory } from '../entities/product-category.entity';
 import {
+  IsArray,
   IsBoolean,
   IsInt,
   IsNotEmpty,
+  IsNumber,
   IsOptional,
   IsString,
 } from 'class-validator';
@@ -24,7 +26,9 @@ export class CreateProductCategoryDto {
   categoryId?: number;
 
   @IsOptional()
-  parentCategory?: DeepPartial<ProductCategory>;
+  @IsNumber()
+  @Type(() => Number)
+  parentCategoryId?: number;
 
   @IsOptional()
   @IsString()
@@ -34,4 +38,10 @@ export class CreateProductCategoryDto {
   @IsOptional()
   @IsBoolean()
   status?: boolean;
+
+  @IsOptional()
+  @IsArray()
+  @Type(() => Number)
+  @IsNumber({}, { each: true })
+  attributes?: number[];
 }

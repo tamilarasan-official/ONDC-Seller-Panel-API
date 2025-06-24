@@ -5,9 +5,11 @@ import { DashboardController } from './dashboard.controller';
 import { Store } from 'src/stores/entities/store.entity';
 import { Order } from 'src/orders/entities/order.entity';
 import { Customer } from 'src/customers/entities/customer.entity';
+import { Product } from 'src/products/entities/product.entity';
+import { OrderItem } from 'src/orders/entities/order-item.entity';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Store, Order, Customer])],
+  imports: [TypeOrmModule.forFeature([Store, Order, Customer, Product, OrderItem])],
   controllers: [DashboardController],
   providers: [DashboardService],
 })
