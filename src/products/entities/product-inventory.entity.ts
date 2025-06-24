@@ -8,6 +8,8 @@ import {
 } from 'typeorm';
 import { Product } from './product.entity';
 import { Variant } from 'src/attributes/entities/variant.entity';
+import { ProductVariantCombination } from './product-variant-combination.entity';
+import { ProductCustomization } from './product-customization.entity';
 
 @Entity()
 export class ProductInventory {
@@ -23,6 +25,16 @@ export class ProductInventory {
     onDelete: 'CASCADE',
   })
   product_inventory: Variant;
+
+  @ManyToOne(() => ProductVariantCombination, {
+    onDelete: 'CASCADE'
+  })
+  combination: ProductVariantCombination;
+
+  @ManyToOne(() => ProductCustomization, {
+    onDelete: 'CASCADE'
+  })
+  customization: ProductCustomization;
 
   @Column({ type: 'int', default: 0 })
   quantity: number;

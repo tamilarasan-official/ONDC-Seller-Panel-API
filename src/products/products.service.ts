@@ -251,10 +251,7 @@ export class ProductsService {
         'customizations.customizationCategory',
         'customization_category',
       )
-      .leftJoinAndSelect(
-        'customizations.addons',
-        'customization_addons',
-      )
+      .leftJoinAndSelect('customizations.addons', 'customization_addons')
       .leftJoinAndSelect(
         'customization_addons.customizationCategory',
         'customization_addon_customization_category',
@@ -453,6 +450,8 @@ export class ProductsService {
       variants.map(async (variantDto) => {
         let variant: ProductVariant;
 
+        const { combinations, id, image, ...restDto } = variantDto;
+
         if (variantDto.id) {
           // Update existing variant
           const existingVariant = await this.productVariantRepository.findOne({
@@ -471,12 +470,7 @@ export class ProductsService {
           variant = existingVariant;
 
           // Update variant properties
-          Object.assign(variant, {
-            price: variantDto.price,
-            original_price: variantDto.original_price,
-            stock_quantity: variantDto.stock_quantity,
-            barcode: variantDto.barcode,
-          });
+          Object.assign(variant, restDto);
 
           // Handle image upload if provided
           if (variantDto.image) {
@@ -502,10 +496,7 @@ export class ProductsService {
         } else {
           // Create new variant
           variant = this.productVariantRepository.create({
-            price: variantDto.price,
-            original_price: variantDto.original_price,
-            stock_quantity: variantDto.stock_quantity,
-            barcode: variantDto.barcode,
+            ...restDto,
             product,
           });
 
@@ -777,13 +768,16 @@ export class ProductsService {
     };
 
     if (restDto.name !== undefined) updateData.name = restDto.name;
-    if (restDto.description !== undefined) updateData.description = restDto.description;
+    if (restDto.description !== undefined)
+      updateData.description = restDto.description;
     if (restDto.price !== undefined) updateData.price = restDto.price;
     if (restDto.default !== undefined) updateData.default = restDto.default;
 
-    if (restDto.original_price !== undefined) updateData.original_price = restDto.original_price;
+    if (restDto.original_price !== undefined)
+      updateData.original_price = restDto.original_price;
     if (restDto.price !== undefined) updateData.price = restDto.price;
-    if (restDto.gst_percentage !== undefined) updateData.gst_percentage = restDto.gst_percentage;
+    if (restDto.gst_percentage !== undefined)
+      updateData.gst_percentage = restDto.gst_percentage;
     if (restDto.stock !== undefined) updateData.stock = restDto.stock;
     if (restDto.is_veg !== undefined) updateData.is_veg = restDto.is_veg;
 
@@ -829,21 +823,26 @@ export class ProductsService {
       }
     }
 
-    const updatedCustomization = await this.productCustomizationRepository.findOne({
-      where: { id: customization_id },
-      relations: [
-        'customizationCategory',
-        'customizationCategory.config',
-        'product',
-        'product.store',
-        'addons',
-        'addons.customizationCategory',
-        'addons.customizationCategory.config',
-      ],
-    });
+    const updatedCustomization =
+      await this.productCustomizationRepository.findOne({
+        where: { id: customization_id },
+        relations: [
+          'customizationCategory',
+          'customizationCategory.config',
+          'product',
+          'product.store',
+          'addons',
+          'addons.customizationCategory',
+          'addons.customizationCategory.config',
+        ],
+      });
 
     if (!updatedCustomization) {
-      return new ResponseDto(false, 'Failed to fetch updated customization', 500);
+      return new ResponseDto(
+        false,
+        'Failed to fetch updated customization',
+        500,
+      );
     }
 
     const result = DtoFactory.productCustomizationDto(updatedCustomization);
@@ -852,7 +851,7 @@ export class ProductsService {
       true,
       'Product customization updated successfully',
       200,
-      result
+      result,
     );
   }
 
@@ -943,7 +942,9 @@ export class ProductsService {
       .fields as FieldAttributeType[];
 
     const excelDateToJSDate = (excelDate: number): string => {
-      const date = new Date((excelDate - 1) * 24 * 60 * 60 * 1000 + Date.UTC(1900, 0, 1));
+      const date = new Date(
+        (excelDate - 1) * 24 * 60 * 60 * 1000 + Date.UTC(1900, 0, 1),
+      );
       const year = date.getUTCFullYear();
       const month = String(date.getUTCMonth() + 1).padStart(2, '0');
       const day = String(date.getUTCDate()).padStart(2, '0');
@@ -1140,32 +1141,35 @@ export class ProductsService {
               const numValue = Number(value);
               if (!isNaN(numValue)) {
                 try {
-                  const date = new Date((numValue - 1) * 24 * 60 * 60 * 1000 + Date.UTC(1900, 0, 1));
-                  
+                  const date = new Date(
+                    (numValue - 1) * 24 * 60 * 60 * 1000 + Date.UTC(1900, 0, 1),
+                  );
+
                   const formattedDate = date.toISOString().slice(0, 10);
-                  
-                  console.log('Original value:', value);
-                  console.log('Converted date:', date);
-                  console.log('Formatted date:', formattedDate);
-                  
+
                   customFields[field.field_key] = formattedDate;
                 } catch (error) {
-                  console.error('Date conversion error:', error);
-                  rowErrors[field.field_name] = `${field.field_name} must be a valid date`;
+                  rowErrors[field.field_name] =
+                    `${field.field_name} must be a valid date`;
                 }
               } else if (typeof value === 'string') {
                 try {
                   const date = new Date(value);
                   if (!isNaN(date.getTime())) {
-                    customFields[field.field_key] = date.toISOString().slice(0, 10);
+                    customFields[field.field_key] = date
+                      .toISOString()
+                      .slice(0, 10);
                   } else {
-                    rowErrors[field.field_name] = `${field.field_name} must be a valid date`;
+                    rowErrors[field.field_name] =
+                      `${field.field_name} must be a valid date`;
                   }
                 } catch {
-                  rowErrors[field.field_name] = `${field.field_name} must be a valid date`;
+                  rowErrors[field.field_name] =
+                    `${field.field_name} must be a valid date`;
                 }
               } else {
-                rowErrors[field.field_name] = `${field.field_name} must be a valid date`;
+                rowErrors[field.field_name] =
+                  `${field.field_name} must be a valid date`;
               }
               break;
           }
@@ -1191,7 +1195,7 @@ export class ProductsService {
         };
 
         let gst_price = 0;
-        if(product.gst_percentage != 0) {
+        if (product.gst_percentage != 0) {
           gst_price = (product.price * product.gst_percentage) / 100;
         }
 
@@ -1220,7 +1224,7 @@ export class ProductsService {
             typeof product.gst_percentage === 'number'
               ? product.gst_percentage
               : 0,
-              
+
           gst_price: gst_price,
 
           stock_quantity:
@@ -1251,7 +1255,7 @@ export class ProductsService {
               : 0,
 
           uom: String(product.uom || 'unit'),
-          uom_value: String(product.uom_value || 'unit'),
+          uom_value: Number(product.uom_value || 0),
 
           have_variant: convertToBoolean(product.have_variant),
           have_customization: convertToBoolean(product.have_customization),

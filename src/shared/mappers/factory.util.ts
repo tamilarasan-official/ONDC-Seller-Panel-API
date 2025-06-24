@@ -53,8 +53,17 @@ import { User } from 'src/users/entities/user.entity';
 import { UserResponseDto } from 'src/users/dto/response/user-response.dto';
 import { ProductCustomizationAddon } from 'src/products/entities/product-customization-addon.entity';
 import { ProductCustomization } from 'src/products/entities/product-customization.entity';
+import { Repository } from 'typeorm';
+import { ProductInventory } from '../../products/entities/product-inventory.entity';
+import { InjectRepository } from '@nestjs/typeorm';
 
 export class DtoFactory {
+
+  constructor(
+    @InjectRepository(ProductInventory)
+    private productInventoryRepository: Repository<ProductInventory>,
+  ) { }
+
   static storeListDto(store: Store): StoreListResponseDto {
     const dto = new StoreListResponseDto();
     dto.id = store.id;
@@ -413,7 +422,7 @@ export class DtoFactory {
       const isGstInclusive = order_item.is_gst_inclusive;
 
       let discountAmountPerUnit = discountValue;
-      if(discountType == 'percentage') {
+      if (discountType == 'percentage') {
         discountAmountPerUnit = (discountValue / 100) * originalPrice;
       }
 
@@ -560,8 +569,8 @@ export class DtoFactory {
     };
   }
 
-  static productCustomizationDtoArray(productCustomizations: ProductCustomization[]): ProductCustomizationResponseDto[]
-  {
+  static productCustomizationDtoArray(productCustomizations: ProductCustomization[]): ProductCustomizationResponseDto[] {
     return productCustomizations.map((productCustomization) => this.productCustomizationDto(productCustomization));
   }
+
 }

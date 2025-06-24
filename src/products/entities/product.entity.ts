@@ -114,8 +114,8 @@ export class Product {
   @Column({ type: 'varchar', length: 20, default: 'unit' })
   uom: string;
 
-  @Column({ type: 'varchar', length: 20, default: 'unit' })
-  uom_value: string;
+  @Column({ type: 'int', default: 0 })
+  uom_value: number;
 
   @Column({ type: 'text', nullable: true })
   thumbnail_image: string;

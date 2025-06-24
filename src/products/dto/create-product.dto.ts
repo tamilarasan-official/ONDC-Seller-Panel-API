@@ -147,7 +147,7 @@ export class CreateProductDto {
 
   @IsOptional()
   @IsString()
-  uom_value?: string;
+  uom_value?: number;
 
   @IsOptional()
   @IsString()

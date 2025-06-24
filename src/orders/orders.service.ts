@@ -21,7 +21,8 @@ import {
   ReturnInvoiceDto,
 } from './dto/generate-invoice.dto';
 import { DtoFactory } from 'src/shared/mappers/factory.util';
-
+import { ProductInventory } from 'src/products/entities/product-inventory.entity';
+import { StockService } from 'src/shared/stock.service';
 @Injectable()
 export class OrdersService {
   constructor(
@@ -56,7 +57,12 @@ export class OrdersService {
     private readonly invoiceItemRepository: Repository<InvoiceItem>,
 
     private readonly invoiceService: InvoicesService,
-  ) { }
+
+    @InjectRepository(ProductInventory)
+    private readonly productInventoryRepository: Repository<ProductInventory>,
+
+    private readonly stockService: StockService,
+  ) {}
 
   async create(createOrderDto: CreateOrderDto) {
     const order = this.orderRepository.create(createOrderDto);
@@ -150,6 +156,21 @@ export class OrdersService {
               400,
             );
           }
+
+          //   const stockQuantity = await this.stockService.stockCheck(
+          //     item.quantity,
+          //     item.product_id,
+          //     item.combination_id,
+          //     item.customization_id
+          //   );
+
+          //   if (stockQuantity < item.quantity) {
+          //     throw new ResponseDto(
+          //       false,
+          //       `Product with id ${item.product_id} has insufficient stock`,
+          //       400,
+          //     );
+          //   }
         }
 
         const basePrice = Number(product.price);
@@ -254,17 +275,11 @@ export class OrdersService {
           quantity: item.quantity,
         })),
         cancel_entire_order: false,
-        type: 'bill'
+        type: 'bill',
       };
 
       await this.invoiceService.generate(generateInvoiceDto);
-
     }
-
-
-
-
-
     return new ResponseDto(true, `Order created successfully`, 201, order);
   }
 

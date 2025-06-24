@@ -453,6 +453,7 @@ export class StoresService {
 
       // Update Config
       if (updateStoreDto.config) {
+        
         let storeConfig =
           store.config || this.storeConfigRepository.create({ store });
         Object.assign(storeConfig, updateStoreDto.config);

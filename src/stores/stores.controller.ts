@@ -46,7 +46,7 @@ export class StoresController {
     @Param('id', ParseIntPipe) id: number,
     @Body() updateStoreDto: UpdateStoreDto,
     @UploadedFiles() files: Express.Multer.File[]
-  ) {
+  ) {    
     return this.storesService.updateStore(id, updateStoreDto, files);
   }
 }
