@@ -8,6 +8,7 @@ import {
   IsNotEmpty,
   IsArray,
   ValidateNested,
+  IsNumber,
 } from 'class-validator';
 import { Expose, Transform, Type } from 'class-transformer';
 
@@ -32,6 +33,15 @@ export class FieldDto {
   @Transform(({ value }) => value === 'true' || value === true)
   @IsBoolean()
   status: boolean;
+
+  @IsNumber()
+  @Type(() => Number)
+  order: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  parent_id?: number;
 }
 
 export class CreateFieldAttributeDto {
