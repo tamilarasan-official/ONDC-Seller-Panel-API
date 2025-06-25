@@ -138,7 +138,7 @@ export class ProductCategoriesService {
   async findOne(id: number): Promise<ResponseDto<ProductCategory>> {
     const productCategory = await this.productCategoryRepository.findOne({
       where: { id },
-      relations: ['parentCategory', 'children'],
+      relations: ['parentCategory', 'children', 'attributes', 'attributes.attribute'],
     });
     if (!productCategory) {
       throw new NotFoundException(
