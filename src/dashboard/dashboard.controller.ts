@@ -1,7 +1,7 @@
 import { Controller, Get, Post, Body, Patch, Param, Delete, Query, ParseIntPipe, UseGuards, Req } from '@nestjs/common';
 import { DashboardService } from './dashboard.service';
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
-import { DashboardOverviewDto } from './dto/create-dashboard.dto';
+import { CreateDashboardDto } from './dto/create-dashboard.dto';
 
 @Controller('dashboard')
 export class DashboardController {
@@ -11,7 +11,7 @@ export class DashboardController {
   @Get()
   async getDashboardOverview(
     @Req() req: any,
-    @Query() query: DashboardOverviewDto,
+    @Query() query: CreateDashboardDto,
   ) {
     return this.dashboardService.getDashboardOverview(req.user, query);
   }

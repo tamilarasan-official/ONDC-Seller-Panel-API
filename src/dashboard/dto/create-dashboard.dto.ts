@@ -3,7 +3,7 @@
 import { IsOptional, IsIn, IsISO8601 } from 'class-validator';
 import { Type } from 'class-transformer';
 
-export class DashboardOverviewDto {
+export class CreateDashboardDto {
   @IsOptional()
   @IsISO8601()
   start?: string;

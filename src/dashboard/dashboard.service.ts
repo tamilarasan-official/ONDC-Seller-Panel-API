@@ -1,7 +1,6 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
-import { DashboardOverviewDto } from './dto/create-dashboard.dto';
-import { UpdateDashboardDto } from './dto/update-dashboard.dto';
-import { Between, In, LessThanOrEqual, MoreThan, MoreThanOrEqual, Repository } from 'typeorm';
+import { CreateDashboardDto } from './dto/create-dashboard.dto';
+import { Between, In, LessThanOrEqual, Repository } from 'typeorm';
 import { Store } from 'src/stores/entities/store.entity';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Order } from 'src/orders/entities/order.entity';
@@ -9,7 +8,6 @@ import { Customer } from 'src/customers/entities/customer.entity';
 import { Product } from 'src/products/entities/product.entity';
 import { OrderItem } from 'src/orders/entities/order-item.entity';
 import { Invoice } from 'src/invoices/entities/invoice.entity';
-import { log } from 'console';
 import { generateDateList, generateDateRange } from 'src/shared/utils/util';
 import { Role } from 'src/config/constants';
 
@@ -338,19 +336,18 @@ export class DashboardService {
       }));
     }
 
-    const invoiceCategoryQuery = this.invoiceRepository
-      .createQueryBuilder('inv')
-      .leftJoin('inv.order', 'o')
+    const orderStatusQuery = this.orderRepository
+      .createQueryBuilder('o')
       .where('o.storeId = :id', { id: storeId });
 
     if (start && end) {
-      invoiceCategoryQuery.andWhere('inv.created_at BETWEEN :start AND :end', { start, end });
+      orderStatusQuery.andWhere('o.created_at BETWEEN :start AND :end', { start, end });
     }
 
-    const invoiceCategoryRaw = await invoiceCategoryQuery
-      .select('inv.type', 'type')
-      .addSelect('COUNT(inv.id)', 'count')
-      .groupBy('inv.type')
+    const orderStatusRaw = await orderStatusQuery
+      .select('o.status', 'status')
+      .addSelect('COUNT(o.id)', 'count')
+      .groupBy('o.status')
       .getRawMany();
 
     const sales_category_list: Record<string, number> = {
@@ -359,16 +356,34 @@ export class DashboardService {
       in_progress: 0,
     };
 
-    invoiceCategoryRaw.forEach((r) => {
-      const type = (r.type as string).toLowerCase();
-      if (type === 'pending') {
-        sales_category_list['new'] += Number(r.count);
-      } else if (type === 'part-completed') {
-        sales_category_list['completed'] += Number(r.count);
-      } else {
-        sales_category_list['in_progress'] += Number(r.count);
+    orderStatusRaw.forEach((r) => {
+      const status = (r.status as string).toLowerCase();
+      const count = Number(r.count);
+
+      if (status === 'pending') {
+        sales_category_list['new'] += count;
+      }
+
+      if (status !== 'pending' && status !== 'part-completed') {
+        sales_category_list['in_progress'] += count;
       }
     });
+
+    const invoiceCompletedQuery = this.invoiceRepository
+      .createQueryBuilder('inv')
+      .leftJoin('inv.order', 'o')
+      .where('o.storeId = :id', { id: storeId })
+      .andWhere('inv.status = :status', { status: 'completed' });
+
+    if (start && end) {
+      invoiceCompletedQuery.andWhere('inv.created_at BETWEEN :start AND :end', { start, end });
+    }
+
+    const invoiceCompletedRaw = await invoiceCompletedQuery
+      .select('COUNT(inv.id)', 'count')
+      .getRawOne();
+
+    sales_category_list['completed'] += Number(invoiceCompletedRaw?.count || 0);
 
     const invoiceQuery = this.invoiceRepository
       .createQueryBuilder('inv')
@@ -404,17 +419,17 @@ export class DashboardService {
       data: dateList.map((d) => ({ x: d, y: dm.get(d) || 0 })),
     }));
 
-    const bestSellingQ = this.orderItemRepository
+    const bestSellingQuery = this.orderItemRepository
       .createQueryBuilder('oi')
       .leftJoin('oi.product', 'p')
       .leftJoin('oi.order', 'o')
       .where('p.storeId = :id', { id: storeId });
 
     if (start && end) {
-      bestSellingQ.andWhere('o.created_at BETWEEN :start AND :end', { start, end });
+      bestSellingQuery.andWhere('o.created_at BETWEEN :start AND :end', { start, end });
     }
 
-    const bestSellingRaw = await bestSellingQ
+    const bestSellingRaw = await bestSellingQuery
       .select('p.id', 'productId')
       .addSelect('oi.product_name', 'productName')
       .addSelect('SUM(oi.quantity - oi.cancelled_quantity - oi.returned_quantity)', 'quantitySold')
@@ -442,36 +457,9 @@ export class DashboardService {
     };
   }
 
-  // async getDashboardOverview(
-  //   user: any,
-  //   params: DashboardOverviewDto
-  // ): Promise<any> {
-  //   const { start, end, groupBy = 'day' } = params;
-
-  //   const isSuperAdmin = user.roles.some(r => [1, 2].includes(r));
-  //   const isSeller = user.roles.some(r => [3, 4].includes(r));
-
-  //   const startDate = start && !isNaN(Date.parse(start)) ? new Date(start) : undefined;
-  //   const endDate = end && !isNaN(Date.parse(end)) ? new Date(end) : undefined;
-
-  //   if (isSuperAdmin) {
-  //     return this.getSuperAdminOverview(startDate, endDate);
-  //   }
-
-  //   if (isSeller) {
-  //     if (!user.stores?.length) {
-  //       throw new ForbiddenException('Seller does not belong to any store');
-  //     }
-  //     const dateRange = startDate && endDate ? { start: startDate, end: endDate } : undefined;
-  //     return this.getSellerOverview(user, dateRange, groupBy);
-  //   }
-
-  //   throw new ForbiddenException('User does not have access to dashboard data');
-  // }
-
   async getDashboardOverview(
     user: any,
-    params: DashboardOverviewDto
+    params: CreateDashboardDto
   ): Promise<any> {
     const { start, end, groupBy = 'day' } = params;
 
