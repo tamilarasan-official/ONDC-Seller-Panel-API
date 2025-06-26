@@ -7,9 +7,10 @@ import { Order } from 'src/orders/entities/order.entity';
 import { Customer } from 'src/customers/entities/customer.entity';
 import { Product } from 'src/products/entities/product.entity';
 import { OrderItem } from 'src/orders/entities/order-item.entity';
+import { Invoice } from 'src/invoices/entities/invoice.entity';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Store, Order, Customer, Product, OrderItem])],
+  imports: [TypeOrmModule.forFeature([Store, Order, Customer, Product, OrderItem, Invoice])],
   controllers: [DashboardController],
   providers: [DashboardService],
 })
