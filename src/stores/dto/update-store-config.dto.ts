@@ -1,43 +1,50 @@
+import { ArrayNotEmpty, IsArray, IsBoolean, IsDecimal, IsNotEmpty, IsNumber, IsOptional, IsString, ValidateIf, ValidateNested } from "class-validator";
+import { StoreZoneDto } from "./create-store.dto";
 import { Type } from "class-transformer";
-import { ArrayNotEmpty, IsArray, IsBoolean, IsDecimal, IsNotEmpty, IsNumber, IsOptional, IsString, ValidateNested } from "class-validator";
-import { UpdateStoreConfigPincodeDto } from "./update-store-config-pincode.dto";
 
 export class UpdateStoreConfigDto {
-    @IsBoolean()
-    @IsOptional()
-    is_ondc_enabled?: boolean;
-  
-    @IsBoolean()
-    @IsOptional()
-    is_auto_invoice?: boolean;
-  
-    @IsBoolean()
-    @IsOptional()
-    is_gst_inclusive?: boolean;
-  
-    @IsBoolean()
-    @IsOptional()
-    is_stock_check?: boolean;
-  
-    @IsBoolean()
-    @IsOptional()
-    is_pickup_available?: boolean;
-  
-    @IsNumber()
-    @IsOptional()
-    minimum_purchase_amount?: number;
-  
-    @IsNumber()
-    @IsOptional()
-    delivery_type: number;
-  
-    @IsString()
-    @IsOptional()
-    delivery_tat?: string;
-  
-    @IsArray()
-    @IsOptional()
-    @ArrayNotEmpty({ message: "Pincodes array cannot be empty if provided" })
-    @IsString({ each: true })
-    pincodes?: string[]; 
-  }
+  @IsBoolean()
+  @IsOptional()
+  is_ondc_enabled?: boolean;
+
+  @IsBoolean()
+  @IsOptional()
+  is_auto_invoice?: boolean;
+
+  @IsBoolean()
+  @IsOptional()
+  is_gst_inclusive?: boolean;
+
+  @IsBoolean()
+  @IsOptional()
+  is_stock_check?: boolean;
+
+  @IsBoolean()
+  @IsOptional()
+  is_pickup_available?: boolean;
+
+  @IsNumber()
+  @IsOptional()
+  minimum_purchase_amount?: number;
+
+  @IsNumber()
+  @IsOptional()
+  delivery_type: number;
+
+  @IsString()
+  @IsOptional()
+  delivery_tat?: string;
+
+  @ValidateIf((o) => o.delivery_type === 1)
+  @IsArray()
+  @ArrayNotEmpty({ message: "Pincodes array cannot be empty if provided" })
+  @IsString({ each: true })
+  pincodes?: string[];
+
+  @ValidateIf((o) => o.delivery_type === 2)
+  @IsArray()
+  @ArrayNotEmpty({ message: "Zones array cannot be empty if provided" })
+  @ValidateNested({ each: true })
+  @Type(() => StoreZoneDto)
+  zones?: StoreZoneDto[];
+}

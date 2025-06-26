@@ -45,6 +45,8 @@ export class OndcService {
       .leftJoinAndSelect('store.address', 'address')
       .leftJoinAndSelect('store.category', 'category')
       .leftJoinAndSelect('store.config', 'config')
+      .leftJoinAndSelect('config.zones', 'zones')
+      .leftJoinAndSelect('zones.cities', 'cities')
       .leftJoinAndSelect('config.pincodes', 'pincodes')
       .leftJoinAndSelect('store.bankDetail', 'bankDetail')
       .leftJoinAndSelect('store.kycDocument', 'kycDocument')
