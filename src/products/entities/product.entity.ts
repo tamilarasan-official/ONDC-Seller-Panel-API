@@ -87,7 +87,7 @@ export class Product {
   @Column({ type: 'varchar', length: 10, default: 'cm' })
   dimension_uom: string;
 
-  @Column({ type: 'decimal', precision: 10, scale: 2, default: 0 })
+  @Column({ type: 'decimal', precision: 10, scale: 2, nullable: true })
   weight: number;
 
   @Column({ type: 'varchar', length: 10, default: 'kg' })
