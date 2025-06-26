@@ -125,13 +125,15 @@ export class CreateProductDto {
   @IsOptional()
   stock_quantity?: number;
 
+  @IsOptional()
   @IsNumber()
   @Type(() => Number)
-  original_price: number;
+  original_price?: number;
 
+  @IsOptional()
   @IsNumber()
   @Type(() => Number)
-  price: number;
+  price?: number;
 
   @IsOptional()
   @IsString()
@@ -243,10 +245,11 @@ export class CreateProductDto {
   @IsBoolean()
   have_customization?: boolean;
 
+  @IsOptional()
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => VariantDto)
-  variants: VariantDto[];
+  variants?: VariantDto[];
 
   @IsOptional()
   @ApiPropertyOptional({ type: 'string', format: 'binary', isArray: true })
