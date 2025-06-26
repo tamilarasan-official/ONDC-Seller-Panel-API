@@ -10,6 +10,7 @@ import {
   ValidateNested,
   IsObject,
 } from 'class-validator';
+import { Variant } from 'src/attributes/entities/variant.entity';
 
 class ProductInventoryDto {
   @IsNumber()
@@ -24,7 +25,74 @@ class ProductInventoryDto {
 class ProductVariantCombinationDto {
   @IsNumber()
   @Type(() => Number)
-  variantId: number;
+  variant_id: number;
+
+  @IsNumber()
+  @Type(() => Number)
+  attribute_id: number;
+}
+
+class VariantDto {
+  @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  id?: number;
+
+  @IsNumber()
+  @Type(() => Number)
+  price: number;
+
+  @IsNumber()
+  @Type(() => Number)
+  original_price: number;
+
+  @IsNumber()
+  @Type(() => Number)
+  stock_quantity: number;
+
+  @IsOptional()
+  @IsString()
+  barcode?: string;
+
+  @IsOptional()
+  @IsString()
+  format_id?: string;
+
+  @IsOptional()
+  @IsString()
+  name?: string;
+
+  @IsOptional()
+  @IsString()
+  discount_type?: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  discount_value?: number;
+
+  @IsOptional()
+  @IsString()
+  uom?: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  uom_value?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  gst_percentage: number;
+
+  @ApiPropertyOptional({ type: 'string', format: 'binary' })
+  @IsOptional()
+  image?: any;
+
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ProductVariantCombinationDto)
+  combinations: ProductVariantCombinationDto[];
 }
 
 export class CreateProductDto {
@@ -57,13 +125,15 @@ export class CreateProductDto {
   @IsOptional()
   stock_quantity?: number;
 
+  @IsOptional()
   @IsNumber()
   @Type(() => Number)
-  original_price: number;
+  original_price?: number;
 
+  @IsOptional()
   @IsNumber()
   @Type(() => Number)
-  price: number;
+  price?: number;
 
   @IsOptional()
   @IsString()
@@ -175,6 +245,11 @@ export class CreateProductDto {
   @IsBoolean()
   have_customization?: boolean;
 
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => VariantDto)
+  variants?: VariantDto[];
 
   @IsOptional()
   @ApiPropertyOptional({ type: 'string', format: 'binary', isArray: true })
