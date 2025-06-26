@@ -133,15 +133,15 @@ export class ProductsService {
       );
     }
 
+    const { images, tags, inventory, variants, thumbnail_image, ...restDto } =
+      createProductDto;
+
     const product = this.productRepository.create({
-      ...createProductDto,
-      store: { id: store.id } as DeepPartial<Store>,
-      category: { id: category.id } as DeepPartial<ProductCategory>,
-      images: undefined,
-      tags: undefined,
-      manufacturer: undefined,
-      inventory: undefined,
+      store,
+      category,
+      ...restDto,
     });
+
     await this.productRepository.save(product);
 
     const productDir = `stores/${createProductDto.store_id}/products/${product.id}`;
@@ -194,6 +194,65 @@ export class ProductsService {
         product,
       });
       await this.productInventoryRepository.save(productInventory);
+    }
+
+    if (restDto.have_variant) {
+      if (!variants || variants.length === 0) {
+        throw new BadRequestException(
+          'Variants are required when have_variant is enabled',
+        );
+      }
+
+      await Promise.all(
+        variants.map(async (variantData) => {
+          let variant: ProductVariant;
+
+          const { combinations, id, image, ...restVariant } = variantData;
+
+          variant = this.productVariantRepository.create({
+            ...restVariant,
+            product,
+          });
+
+          const imageFile = files.find(
+            (f) =>
+              f.fieldname ===
+              `variants[${variants.indexOf(variantData)}][image]`,
+          );
+
+          if (imageFile) {
+            const productDir = `stores/${product.store.id}/products/${product.id}/variants`;
+            variant.image = await this.uploadFile(
+              imageFile,
+              productDir,
+              'variant',
+            );
+          }
+
+          variant = await this.productVariantRepository.save(variant);
+
+          if (variantData.combinations && variantData.combinations.length > 0) {
+            const combinations = await Promise.all(
+              variantData.combinations.map(async (combo) => {
+                const combination =
+                  this.productVariantCombinationRepository.create({
+                    productVariant: variant,
+                    attribute: { id: combo.attribute_id },
+                    variant: { id: combo.variant_id },
+                  });
+                return await this.productVariantCombinationRepository.save(
+                  combination,
+                );
+              }),
+            );
+
+            variant.combinations = combinations;
+            await this.productVariantRepository.save(variant);
+          }
+
+          return variant;
+        }),
+      );
     }
 
     const savedProduct = await this.findOne(product.id);
@@ -339,8 +398,13 @@ export class ProductsService {
       );
     }
 
-    const { category_id, store_id, thumbnail_image, ...shallowProductFields } =
-      updateProductDto;
+    const {
+      category_id,
+      store_id,
+      thumbnail_image,
+      variants,
+      ...shallowProductFields
+    } = updateProductDto;
 
     Object.assign(product, shallowProductFields);
 
@@ -374,6 +438,119 @@ export class ProductsService {
         this.productTagRepository.create({ name: tag, product }),
       );
       await this.productTagRepository.save(productTags);
+    }
+
+    if (product.have_variant) {
+      if (!variants || variants.length === 0) {
+        throw new BadRequestException(
+          'Variants are required when have_variant is enabled',
+        );
+      }
+
+      const existingVariantIds =
+        product.variants?.map((variant) => variant.id) || [];
+
+      const incomingVariantIds = variants
+        .filter((variant) => variant.id !== undefined)
+        .map((variant) => +(variant.id as number));
+
+      const variantsToDelete = existingVariantIds.filter(
+        (id) => !incomingVariantIds.includes(id),
+      );
+
+      if (variantsToDelete.length > 0) {
+        await this.productVariantRepository.delete(variantsToDelete);
+      }
+
+
+      await Promise.all(
+        variants.map(async (variantData) => {
+          let variant: ProductVariant;
+
+          const { combinations, id, image, ...restVariant } = variantData;
+          console.log('Processing variant data:', variantData);
+          if (variantData.id) {
+            const existingVariant = await this.productVariantRepository.findOne(
+              {
+                where: { id: variantData.id },
+                relations: ['combinations'],
+              },
+            );
+
+            if (!existingVariant) {
+              throw new ResponseDto(
+                false,
+                `Variant with ID ${variantData.id} not found`,
+                404,
+              );
+            }
+
+            variant = existingVariant;
+
+            Object.assign(variant, restVariant);
+
+            const imageFile = files.find(
+              (f) =>
+                f.fieldname ===
+                `variants[${variants.indexOf(variantData)}][image]`,
+            );
+            if (imageFile) {
+              const productDir = `stores/${product.store.id}/products/${product.id}`;
+              variant.image = await this.uploadFile(
+                imageFile,
+                productDir,
+                'variant',
+              );
+            }
+
+            await this.productVariantCombinationRepository.delete({
+              productVariant: { id: variant.id },
+            });
+          } else {
+            console.log('Creating new variant', restVariant);
+            variant = this.productVariantRepository.create({
+              ...restVariant,
+              product,
+            });
+
+            const imageFile = files.find(
+              (f) =>
+                f.fieldname ===
+                `variants[${variants.indexOf(variantData)}][image]`,
+            );
+            if (imageFile) {
+              const productDir = `stores/${product.store.id}/products/${product.id}/variants`;
+              variant.image = await this.uploadFile(
+                imageFile,
+                productDir,
+                'variant',
+              );
+            }
+            console.log('New variant created', variant);
+          }
+
+          variant = await this.productVariantRepository.save(variant);
+
+          if (variantData.combinations && variantData.combinations.length > 0) {
+            const combinations = await Promise.all(
+              variantData.combinations.map(async (combo) => {
+                const combination =
+                  this.productVariantCombinationRepository.create({
+                    productVariant: variant,
+                    attribute: { id: combo.attribute_id },
+                    variant: { id: combo.variant_id },
+                  });
+                return await this.productVariantCombinationRepository.save(
+                  combination,
+                );
+              }),
+            );
+
+            variant.combinations = combinations;
+            await this.productVariantRepository.save(variant);
+          }
+        }),
+      );
     }
 
     const savedProduct = await this.productRepository
