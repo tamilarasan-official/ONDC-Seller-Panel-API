@@ -129,9 +129,9 @@ export class OndcService {
 
     const query = this.productRepository
       .createQueryBuilder('product')
-      .leftJoinAndSelect('product.category', 'category')
       .leftJoinAndSelect('product.tags', 'tags')
       .leftJoinAndSelect('product.category', 'product_category')
+      .leftJoinAndSelect('product_category.category', 'parent_category')
       .leftJoinAndSelect('product.images', 'product_images')
       .leftJoinAndSelect('product.tags', 'product_tags')
       .leftJoinAndSelect('product.variants', 'product_variants')
@@ -164,11 +164,10 @@ export class OndcService {
       .andWhere('product.status = :status', { status: true })
 
     if (product_ids && product_ids.length > 0) {
-      query.andWhere(new Brackets(qb => {
-        qb.where('CAST(product.id AS TEXT) IN (:...product_ids)', { product_ids }
-        ).orWhere('product_variants.format_id IN (:...product_ids)', { product_ids });
-      })
-      )
+      query.andWhere(new Brackets((qb) => {
+        qb.where('product.id IN (:...product_ids)', { product_ids })
+          .orWhere('product_variants.format_id IN (:...product_ids)', { product_ids });
+      }));
     }
 
     if (last_updated_at) {
@@ -180,6 +179,15 @@ export class OndcService {
     const products = await query.getMany();
 
     return products.map(product => {
+
+      product.category = {
+        id: product.category.id,
+        name: product.category.name,
+        description: product.category.description,
+        icon: product.category.icon,
+        parent: product.category.category
+      } as any;
+
       if (product.variants) {
         product.variants = product.variants.map(variant => {
           if (variant.combinations && variant.combinations.length > 0) {
