@@ -29,6 +29,7 @@ import {
   ProductIdResponseDto,
   ProductListResponseDto,
   productPriceResponseDto,
+  ProductVariantResponseDto,
 } from 'src/products/dto/response/product-response.dto';
 import { CustomizationCategory } from 'src/customization-categories/entities/customization-category.entity';
 import {
@@ -56,6 +57,7 @@ import { ProductCustomization } from 'src/products/entities/product-customizatio
 import { Repository } from 'typeorm';
 import { ProductInventory } from '../../products/entities/product-inventory.entity';
 import { InjectRepository } from '@nestjs/typeorm';
+import { ProductVariant } from 'src/products/entities/product-variants.entity';
 
 export class DtoFactory {
 
@@ -104,11 +106,26 @@ export class DtoFactory {
       category: this.subCategoryListDto(product.category),
       stock: product.stock_quantity,
       status: product.status,
+      variants: product.variants.map((variant) => this.productVariantListDto(variant)),
+
     };
   }
 
   static productListDtoArray(products: Product[]): ProductListResponseDto[] {
     return products.map((product) => this.productListDto(product));
+  }
+
+  static productVariantListDto(productVariant: ProductVariant): ProductVariantResponseDto {
+    return {
+      id: productVariant.id,
+      format_id: productVariant.format_id,
+      name: productVariant.name,
+      image: productVariant.image ?? '',
+      original_price: productVariant.original_price,
+      price: productVariant.price,
+      stock: productVariant.stock_quantity,
+      status: true,
+    };
   }
 
   static productIdDto(product: Product): ProductIdResponseDto {
