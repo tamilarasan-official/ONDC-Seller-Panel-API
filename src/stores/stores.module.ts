@@ -18,9 +18,13 @@ import { StoreDeliveryCharge } from './entities/store-delivery-charge.entity';
 import { StoreDeliveryChargeType } from './entities/store-delivery-charge-type.entity';
 import { UploadService } from 'src/shared/upload.service';
 import { UsersModule } from 'src/users/users.module';
-
+import { StoreConfigZone } from './entities/store-config-zone.entity';
+import { StoreConfigZoneCity } from './entities/store-config-zone-city.entity';
+import { Location } from 'src/locations/entities/location.entity';
 @Module({
-  imports: [TypeOrmModule.forFeature([Category, Store, StoreKYCDocument, StoreTiming, StoreHoliday, StoreAvailableDay, StoreConfig, StoreConfigPincode, StoreAddress, StoreBankDetail, StoreDeliveryCharge, StoreDeliveryChargeType]), UsersModule],
+  imports: [TypeOrmModule.forFeature([Category, Store, StoreKYCDocument, StoreTiming, StoreHoliday, 
+    StoreAvailableDay, StoreConfig, StoreConfigPincode, StoreAddress, StoreBankDetail, 
+    StoreDeliveryCharge, StoreDeliveryChargeType,StoreConfigZone,StoreConfigZoneCity, Location]), UsersModule],
   controllers: [StoresController],
   providers: [StoresService, MailService, UploadService],
   exports: [StoresService]
