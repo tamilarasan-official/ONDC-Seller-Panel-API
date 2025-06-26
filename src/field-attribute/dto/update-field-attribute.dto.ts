@@ -33,6 +33,16 @@ export class UpdateFieldDto {
 
   @IsBoolean()
   status: boolean;
+
+  @IsNumber()
+  @Type(() => Number)
+  order: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  parent_id?: number;
+
 }
 
 export class UpdateFieldAttributeDto {
