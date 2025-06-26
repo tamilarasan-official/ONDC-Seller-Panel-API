@@ -15,6 +15,7 @@ import {
   Length,
   Matches,
   MaxLength,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import { Unique } from 'typeorm';
@@ -117,10 +118,40 @@ export class StoreConfigDto {
   @IsString({ each: true })
   pincodes?: string[];
 
-  @IsOptional()
+  @ValidateIf((o) => o.delivery_type === 1)
   @IsNumber()
   @Type(() => Number)
   delivery_radius?: number;
+
+  @ValidateIf((o) => o.delivery_type === 2)
+  @IsArray()
+  @ArrayNotEmpty()
+  @ValidateNested({ each: true })
+  @Type(() => StoreZoneDto)
+  zones?: StoreZoneDto[];
+}
+
+export class StoreZoneCityDto {
+  @IsString()
+  @IsNotEmpty()
+  name: string;
+
+  @IsArray()
+  @IsOptional()
+  @IsString({ each: true })
+  pincodes: string[];
+}
+
+export class StoreZoneDto {
+  @IsString()
+  @IsNotEmpty()
+  state: string;
+
+  @IsArray()
+  @ArrayNotEmpty()
+  @ValidateNested({ each: true })
+  @Type(() => StoreZoneCityDto)
+  cities: StoreZoneCityDto[];
 }
 
 export class StoreConfigPincodeDto {
@@ -218,7 +249,7 @@ export class StoreTimingDto {
 }
 
 export class StoreDeliveryChargeDto {
-  
+
   @IsOptional()
   @IsNumber()
   @Type(() => Number)
@@ -304,7 +335,7 @@ export class CreateStoreDto {
   @IsOptional()
   @IsString()
   udhayam_id?: string;
-  
+
   @IsOptional()
   @IsString()
   status?: string;

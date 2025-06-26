@@ -28,6 +28,9 @@ import { UploadService } from 'src/shared/upload.service';
 import { DtoFactory } from 'src/shared/mappers/factory.util';
 import { UsersService } from 'src/users/users.service';
 import { StorePaymentMethod } from './entities/store-payment-method.entity';
+import { StoreConfigZone } from './entities/store-config-zone.entity';
+import { StoreConfigZoneCity } from './entities/store-config-zone-city.entity';
+import { Location } from '../locations/entities/location.entity';
 
 @Injectable()
 export class StoresService {
@@ -60,7 +63,13 @@ export class StoresService {
     private storeDeliveryChargeTypeRepository: Repository<StoreDeliveryChargeType>,
     private readonly uploadService: UploadService,
     private readonly userService: UsersService,
-  ) {}
+    @InjectRepository(StoreConfigZone)
+    private storeConfigZoneRepository: Repository<StoreConfigZone>,
+    @InjectRepository(StoreConfigZoneCity)
+    private storeConfigZoneCityRepository: Repository<StoreConfigZoneCity>,
+    @InjectRepository(Location)
+    private locationRepository: Repository<Location>,
+  ) { }
 
   async create(createStoreDto: CreateStoreDto, files: Express.Multer.File[]) {
     const queryRunner = this.dataSource.createQueryRunner();
@@ -72,11 +81,11 @@ export class StoresService {
         ...createStoreDto,
         config: createStoreDto.config
           ? {
-              ...createStoreDto.config,
-              pincodes: createStoreDto.config.pincodes?.map((pincode) => ({
-                pincode,
-              })),
-            }
+            ...createStoreDto.config,
+            pincodes: createStoreDto.config.pincodes?.map((pincode) => ({
+              pincode,
+            })),
+          }
           : undefined,
       });
 
@@ -356,6 +365,8 @@ export class StoresService {
         'config.pincodes',
         'deliveryType',
         'deliveryType.deliveryCharges',
+        'config.zones',
+        'config.zones.cities',
       ],
     });
 
@@ -405,6 +416,8 @@ export class StoresService {
           'holidays',
           'config.pincodes',
           'deliveryType',
+          'config.zones',
+          'config.zones.cities'
         ],
       });
 
@@ -453,7 +466,7 @@ export class StoresService {
 
       // Update Config
       if (updateStoreDto.config) {
-        
+
         let storeConfig =
           store.config || this.storeConfigRepository.create({ store });
         Object.assign(storeConfig, updateStoreDto.config);
@@ -473,6 +486,56 @@ export class StoresService {
           );
           await this.storeConfigPincodeRepository.save(pincodes);
         }
+
+        // Handle zones update
+        if (updateStoreDto.config.zones) {
+          const existingZones = await this.storeConfigZoneRepository.find({
+            where: { config: { id: storeConfig.id } },
+            relations: ['cities'],
+          });
+
+          for (const zone of existingZones) {
+            if (zone.cities && zone.cities.length > 0) {
+              await this.storeConfigZoneCityRepository.delete({
+                zone: { id: zone.id },
+              });
+            }
+          }
+
+          await this.storeConfigZoneRepository.delete({
+            config: { id: storeConfig.id },
+          });
+
+          const zones = await Promise.all(updateStoreDto.config.zones.map(async (zone) => {
+
+            const zoneEntity = this.storeConfigZoneRepository.create({
+              config: storeConfig,
+              state: zone.state,
+            });
+            
+            if (zone.cities && zone.cities.length > 0) {
+              zoneEntity.cities = await Promise.all(zone.cities.map(async (city) => {
+                let pincodes = city.pincodes || [];
+
+                if (!pincodes || pincodes.length === 0) {
+                  const locations = await this.locationRepository.find({
+                    where: { state: zone.state.toUpperCase(), city: city.name.toUpperCase() },
+                    select: ['pincode']
+                  });
+                  pincodes = [...new Set(locations.map((loc) => loc.pincode))];
+                }
+
+                return this.storeConfigZoneCityRepository.create({
+                  name: city.name,
+                  pincodes,
+                });
+              }));
+            }
+            return zoneEntity;
+          }));
+          await this.storeConfigZoneRepository.save(zones);
+        }
+
       }
 
       // Update Store Timing

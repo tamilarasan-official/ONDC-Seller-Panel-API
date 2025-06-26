@@ -5,7 +5,7 @@ import { Type } from 'class-transformer';
 
 export class UpdateStoreDto extends PartialType(CreateStoreDto) {
 
-    @ValidateNested()
+  @ValidateNested()
   @Type(() => StoreConfigDto)
   config?: StoreConfigDto;
 

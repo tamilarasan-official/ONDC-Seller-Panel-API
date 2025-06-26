@@ -45,6 +45,8 @@ export class OndcService {
       .leftJoinAndSelect('store.address', 'address')
       .leftJoinAndSelect('store.category', 'category')
       .leftJoinAndSelect('store.config', 'config')
+      .leftJoinAndSelect('config.zones', 'zones')
+      .leftJoinAndSelect('zones.cities', 'cities')
       .leftJoinAndSelect('config.pincodes', 'pincodes')
       .leftJoinAndSelect('store.bankDetail', 'bankDetail')
       .leftJoinAndSelect('store.kycDocument', 'kycDocument')
@@ -162,12 +164,11 @@ export class OndcService {
       .andWhere('product.status = :status', { status: true })
 
     if (product_ids && product_ids.length > 0) {
-      // query.andWhere(new Brackets(qb => {
-      //   qb.where('product.id IN (:...product_ids)', { product_ids }
-      //   ).orWhere('product_variants.id IN (:...product_ids)', { product_ids });
-      // })
-      // )
-      query.andWhere('product.id IN (:...product_ids)', { product_ids });
+      query.andWhere(new Brackets(qb => {
+        qb.where('CAST(product.id AS TEXT) IN (:...product_ids)', { product_ids }
+        ).orWhere('product_variants.format_id IN (:...product_ids)', { product_ids });
+      })
+      )
     }
 
     if (last_updated_at) {
