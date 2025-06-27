@@ -16,6 +16,7 @@ import { DtoFactory } from 'src/shared/mappers/factory.util';
 import { UpdateInvoiceStatusDto } from './dto/update-invoice-status.dto';
 import { OrdersService } from 'src/orders/orders.service';
 import { Product } from 'src/products/entities/product.entity';
+import { CreateLogisticDto } from './dto/create-invoice.dto';
 
 @Injectable()
 export class InvoicesService {
@@ -45,7 +46,7 @@ export class InvoicesService {
 
     @InjectRepository(Product)
     private readonly productRepository: Repository<Product>,
-  ) {}
+  ) { }
 
   async generate(generateInvoiceDto: GenerateInvoiceDto) {
     const { order_id, items, cancel_reason_id, type } = generateInvoiceDto;
@@ -172,6 +173,13 @@ export class InvoicesService {
         [],
       );
     }
+  }
+
+  async create(createLogisticDto: CreateLogisticDto) {
+    return {
+      message: 'This action adds a new logistic',
+      data: createLogisticDto
+    };
   }
 
   async findAll(page: number, limit: number, type: string, store_id: number) {
