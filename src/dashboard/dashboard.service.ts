@@ -29,117 +29,6 @@ export class DashboardService {
     private invoiceRepository: Repository<Invoice>
   ) { }
 
-  // async getSuperAdminOverview(
-  //   startDate?: Date,
-  //   endDate?: Date
-  // ): Promise<{
-  //   dataset: {
-  //     summary: {
-  //       new_seller: number;
-  //       total_sellers: number;
-  //       total_orders: number;
-  //       total_customers: number;
-  //     };
-  //     new_seller_last_30days: { x: string; y: number }[];
-  //     total_seller_last_30days: { x: string; y: number }[];
-  //     sales_last_7days: { x: string; y: number }[];
-  //   };
-  // }> {
-  //   const now = new Date();
-
-  //   const start = startDate ? new Date(startDate) : new Date(now);
-  //   const end = endDate ? new Date(endDate) : new Date(now);
-
-  //   start.setHours(0, 0, 0, 0);
-  //   end.setHours(23, 59, 59, 999);
-
-  //   const [total_sellers, total_orders, total_customers] = await Promise.all([
-  //     this.storeRepository.count(),
-  //     this.orderRepository.count(),
-  //     this.customerRepository.count(),
-  //   ]);
-
-  //   const new_seller = await this.storeRepository.count({
-  //     where: {
-  //       created_at: Between(start, end),
-  //     },
-  //   });
-
-  //   function generateDateList(from: Date, to: Date): string[] {
-  //     const list: string[] = [];
-  //     const current = new Date(from);
-  //     while (current <= to) {
-  //       list.push(current.toISOString().split('T')[0]);
-  //       current.setDate(current.getDate() + 1);
-  //     }
-  //     return list;
-  //   }
-
-  //   const dateList = generateDateList(start, end);
-
-  //   const newSellerCounts: number[] = [];
-  //   for (const d of dateList) {
-  //     const dayStart = new Date(d);
-  //     dayStart.setHours(0, 0, 0, 0);
-  //     const dayEnd = new Date(d);
-  //     dayEnd.setHours(23, 59, 59, 999);
-
-  //     const count = await this.storeRepository.count({
-  //       where: {
-  //         created_at: Between(dayStart, dayEnd),
-  //       },
-  //     });
-  //     newSellerCounts.push(count);
-  //   }
-
-  //   const totalSellerCounts: number[] = [];
-  //   for (const d of dateList) {
-  //     const dayEnd = new Date(d);
-  //     dayEnd.setHours(23, 59, 59, 999);
-
-  //     const count = await this.storeRepository.count({
-  //       where: {
-  //         created_at: LessThanOrEqual(dayEnd),
-  //       },
-  //     });
-  //     totalSellerCounts.push(count);
-  //   }
-
-  //   const salesCounts: number[] = [];
-  //   for (const d of dateList.slice(-7)) { 
-  //     const dayStart = new Date(d);
-  //     dayStart.setHours(0, 0, 0, 0);
-  //     const dayEnd = new Date(d);
-  //     dayEnd.setHours(23, 59, 59, 999);
-
-  //     const raw = await this.orderRepository
-  //       .createQueryBuilder('order')
-  //       .select('SUM(order.total_amount)', 'sum')
-  //       .where('order.created_at BETWEEN :start AND :end', { start: dayStart, end: dayEnd })
-  //       .getRawOne();
-
-  //     salesCounts.push(Number(raw?.sum || 0));
-  //   }
-
-  //   const formatXY = (counts: number[], dates: string[]): { x: string; y: number }[] => {
-  //     return counts.map((y, i) => ({ x: dates[i], y }));
-  //   };
-
-  //   return {
-  //     dataset: {
-  //       summary: {
-  //         new_seller,
-  //         total_sellers,
-  //         total_orders,
-  //         total_customers,
-  //       },
-  //       new_seller_last_30days: formatXY(newSellerCounts, dateList),
-  //       total_seller_last_30days: formatXY(totalSellerCounts, dateList),
-  //       sales_last_7days: formatXY(salesCounts, dateList.slice(-7)),
-  //     },
-  //   };
-  // }
-
   async getSuperAdminOverview(
     startDate?: Date,
     endDate?: Date
@@ -261,7 +150,7 @@ export class DashboardService {
     const storeId = user.stores[0];
     const { start, end } = dateRange || {};
 
-    const dateList = start && end ? generateDateRange(start, end, groupBy) : [];
+    const dateList = start && end ? generateDateRange(start, end, groupBy) : []; // should return Date[]
 
     const sku_count = await this.productRepository.count({
       where: { store: { id: storeId } },
@@ -310,7 +199,7 @@ export class DashboardService {
       .getRawOne();
     const total_sales_value = Number(totalSalesRaw?.totalSales) || 0;
 
-    let sales_over_time: { x: string; y: number }[] = [];
+    let sales_over_time: { x: Date; y: number }[] = [];
 
     if (start && end) {
       const salesOverTimeRaw = await salesQuery
@@ -320,19 +209,13 @@ export class DashboardService {
         .orderBy('date', 'ASC')
         .getRawMany();
 
-      const salesMap = new Map(
-        salesOverTimeRaw.map((r) => [
-          (r.date as Date).toISOString().split('T')[0].substring(
-            0,
-            groupBy === 'year' ? 4 : groupBy === 'month' ? 7 : 10
-          ),
-          Number(r.total),
-        ]),
+      const salesMap = new Map<number, number>(
+        salesOverTimeRaw.map((r) => [new Date(r.date).getTime(), Number(r.total)])
       );
 
       sales_over_time = dateList.map((d) => ({
-        x: d,
-        y: salesMap.get(d) || 0,
+        x: new Date(d),
+        y: salesMap.get(new Date(d).getTime()) || 0,
       }));
     }
 
@@ -403,12 +286,9 @@ export class DashboardService {
       .orderBy('date', 'ASC')
       .getRawMany();
 
-    const statusMap = new Map<string, Map<string, number>>();
+    const statusMap = new Map<string, Map<number, number>>();
     for (const r of invoiceRaw) {
-      const d = (r.date as Date).toISOString().split('T')[0].substring(
-        0,
-        groupBy === 'year' ? 4 : groupBy === 'month' ? 7 : 10
-      );
+      const d = new Date(r.date).getTime();
       const st = (r.type as string)?.toLowerCase() || 'unknown';
       if (!statusMap.has(st)) statusMap.set(st, new Map());
       statusMap.get(st)!.set(d, Number(r.count));
@@ -416,7 +296,10 @@ export class DashboardService {
 
     const order_status_list = Array.from(statusMap.entries()).map(([type, dm]) => ({
       type,
-      data: dateList.map((d) => ({ x: d, y: dm.get(d) || 0 })),
+      data: dateList.map((d) => ({
+        x: new Date(d),
+        y: dm.get(new Date(d).getTime()) || 0,
+      })),
     }));
 
     const bestSellingQuery = this.orderItemRepository
@@ -456,6 +339,7 @@ export class DashboardService {
       best_selling_products,
     };
   }
+
 
   async getDashboardOverview(
     user: any,
