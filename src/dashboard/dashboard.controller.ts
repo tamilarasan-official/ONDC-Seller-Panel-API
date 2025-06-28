@@ -8,7 +8,7 @@ export class DashboardController {
   constructor(private readonly dashboardService: DashboardService) { }
 
   @UseGuards(JwtAuthGuard)
-  @Get()
+  @Post()
   async getDashboardOverview(
     @Req() req: any,
     @Body() body: CreateDashboardDto
