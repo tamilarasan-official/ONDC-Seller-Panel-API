@@ -1524,4 +1524,22 @@ export class ProductsService {
       uploadedProducts: savedProducts.length,
     });
   }
+
+  async deleteImage(id: number) {
+    const productImage = await this.productImageRepository.findOne({
+      where: { id: id },
+    });
+
+    if (!productImage) {
+      throw new ResponseDto(
+        false,
+        `Product Image with ID ${id} not found`,
+        404,
+      );
+    }
+
+    await this.productImageRepository.remove(productImage);
+
+    return new ResponseDto(true, 'Product image deleted successfully', 200);
+  }
 }
