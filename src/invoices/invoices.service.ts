@@ -175,15 +175,14 @@ export class InvoicesService {
     }
   }
 
-  async create(createLogisticDto: CreateLogisticDto) {
-    const { invoiceId, shippingDirection } = createLogisticDto;
+  async calculateRate(createLogisticDto: CreateLogisticDto) {
+    const { invoice_id, shipping_direction } = createLogisticDto;
 
     const invoice = await this.invoiceRepository.findOne({
-      where: { id: invoiceId },
+      where: { id: invoice_id },
       relations: [
         'order',
-        'order.customer',
-        'order.customer.billing_address',
+        'order.shipping_address',
         'invoice_items',
         'invoice_items.order_item',
         'invoice_items.order_item.product'
@@ -191,14 +190,14 @@ export class InvoicesService {
     });
 
     if (!invoice) {
-      throw new NotFoundException(`Invoice with id ${invoiceId} not found`);
+      throw new NotFoundException(`Invoice with id ${invoice_id} not found`);
     }
 
     const order = invoice.order;
     const storeData = (order.store_data as any)?.address?.pincode;
-    const customerPincode = order.customer?.billing_address?.pincode;
-
-    const isForward = shippingDirection === 'FORWARD';
+    const customerPincode = order.shipping_address?.pincode;
+    
+    const isForward = shipping_direction === 'FORWARD';    
     const pickupPincode = isForward ? storeData : customerPincode;
     const dropPincode = isForward ? customerPincode : storeData;
 
@@ -223,11 +222,13 @@ export class InvoicesService {
       width: createLogisticDto.dimensions.width,
       height: createLogisticDto.dimensions.height,
       weight: weightInGrams,
-      paymentType: createLogisticDto.paymentType,
+      paymentType: "Prepaid",
       invoiceAmount: totalAmount,
     };
-
-    const url = 'http://172.235.25.246/logistics/public/goswift/shipments/calculate-rate';
+    
+    console.log("params", params);
+    
+    const url = `${process.env.LOGISTICS_BASE_URL}/goswift/shipments/calculate-rate`;
 
     try {
       const response = await axios.post(url, params);

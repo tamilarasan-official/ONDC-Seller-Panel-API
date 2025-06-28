@@ -31,13 +31,10 @@ class DimensionsDto {
 
 export class CreateLogisticDto {
   @IsInt()
-  invoiceId: number;
+  invoice_id: number;
 
   @IsString()
-  shippingDirection: string;
-
-  @IsString()
-  paymentType: string;
+  shipping_direction: string;
 
   @ValidateNested()
   @Type(() => WeightDto)

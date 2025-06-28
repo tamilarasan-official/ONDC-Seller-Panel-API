@@ -13,9 +13,9 @@ export class InvoicesController {
     return this.invoicesService.generate(generateInvoiceDto);
   }
 
-  @Post('logistics')
-  create(@Body() createLogisticDto: CreateLogisticDto) {
-    return this.invoicesService.create(createLogisticDto);
+  @Post('calculate-rate')
+  calculateRate(@Body() createLogisticDto: CreateLogisticDto) {
+    return this.invoicesService.calculateRate(createLogisticDto);
   }
 
   @Get()
