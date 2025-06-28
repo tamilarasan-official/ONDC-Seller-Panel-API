@@ -2,6 +2,7 @@ import { Controller, Get, Post, Body, Patch, Param, Delete, Query } from '@nestj
 import { InvoicesService } from './invoices.service';
 import { GenerateInvoiceDto } from 'src/orders/dto/generate-invoice.dto';
 import { UpdateInvoiceStatusDto } from './dto/update-invoice-status.dto';
+import { CreateLogisticDto } from './dto/create-invoice.dto';
 
 @Controller('invoices')
 export class InvoicesController {
@@ -10,6 +11,11 @@ export class InvoicesController {
   @Post('generate')
   generate(@Body() generateInvoiceDto: GenerateInvoiceDto) {
     return this.invoicesService.generate(generateInvoiceDto);
+  }
+
+  @Post('calculate-rate')
+  calculateRate(@Body() createLogisticDto: CreateLogisticDto) {
+    return this.invoicesService.calculateRate(createLogisticDto);
   }
 
   @Get()

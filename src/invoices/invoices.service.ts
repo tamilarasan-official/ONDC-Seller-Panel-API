@@ -1,4 +1,5 @@
-import { forwardRef, Inject, Injectable } from '@nestjs/common';
+import axios from 'axios'
+import { forwardRef, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Order } from 'src/orders/entities/order.entity';
 import { Invoice } from './entities/invoice.entity';
@@ -16,7 +17,7 @@ import { DtoFactory } from 'src/shared/mappers/factory.util';
 import { UpdateInvoiceStatusDto } from './dto/update-invoice-status.dto';
 import { OrdersService } from 'src/orders/orders.service';
 import { Product } from 'src/products/entities/product.entity';
-
+import { CreateLogisticDto } from './dto/create-invoice.dto';
 @Injectable()
 export class InvoicesService {
   constructor(
@@ -45,7 +46,7 @@ export class InvoicesService {
 
     @InjectRepository(Product)
     private readonly productRepository: Repository<Product>,
-  ) {}
+  ) { }
 
   async generate(generateInvoiceDto: GenerateInvoiceDto) {
     const { order_id, items, cancel_reason_id, type } = generateInvoiceDto;
@@ -171,6 +172,74 @@ export class InvoicesService {
         400,
         [],
       );
+    }
+  }
+
+  async calculateRate(createLogisticDto: CreateLogisticDto) {
+    const { invoice_id, shipping_direction } = createLogisticDto;
+
+    const invoice = await this.invoiceRepository.findOne({
+      where: { id: invoice_id },
+      relations: [
+        'order',
+        'order.shipping_address',
+        'invoice_items',
+        'invoice_items.order_item',
+        'invoice_items.order_item.product'
+      ],
+    });
+
+    if (!invoice) {
+      throw new NotFoundException(`Invoice with id ${invoice_id} not found`);
+    }
+
+    const order = invoice.order;
+    const storeData = (order.store_data as any)?.address?.pincode;
+    const customerPincode = order.shipping_address?.pincode;
+    
+    const isForward = shipping_direction === 'FORWARD';    
+    const pickupPincode = isForward ? storeData : customerPincode;
+    const dropPincode = isForward ? customerPincode : storeData;
+
+    const { summary } = await DtoFactory.itemPriceCalculation(invoice.invoice_items);
+    const totalAmount = summary.total.toFixed(2);
+
+    const unit = createLogisticDto.weight.unit?.toLowerCase();
+    let weightInGrams = 0;
+
+    if (unit === 'kg') {
+      weightInGrams = createLogisticDto.weight.value * 1000;
+    }
+    if (unit === 'g' || unit === 'gram' || unit === 'grams') {
+      weightInGrams = createLogisticDto.weight.value;
+    }
+
+    const params = {
+      shippingDirection: 'FORWARD',
+      pickupPincode,
+      dropPincode,
+      length: createLogisticDto.dimensions.length,
+      width: createLogisticDto.dimensions.width,
+      height: createLogisticDto.dimensions.height,
+      weight: weightInGrams,
+      paymentType: "Prepaid",
+      invoiceAmount: totalAmount,
+    };
+    
+    console.log("params", params);
+    
+    const url = `${process.env.LOGISTICS_BASE_URL}/goswift/shipments/calculate-rate`;
+
+    try {
+      const response = await axios.post(url, params);
+
+      return {
+        message: 'Logistic data fetched successfully',
+        data: response.data,
+      };
+    } catch (error) {
+      console.error('Error calling logistics API:', error.response?.data || error.message);
+      throw new Error('Failed to fetch logistics rate');
     }
   }
 
