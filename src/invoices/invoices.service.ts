@@ -1,4 +1,5 @@
-import { forwardRef, Inject, Injectable } from '@nestjs/common';
+import axios from 'axios'
+import { forwardRef, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Order } from 'src/orders/entities/order.entity';
 import { Invoice } from './entities/invoice.entity';
@@ -17,7 +18,6 @@ import { UpdateInvoiceStatusDto } from './dto/update-invoice-status.dto';
 import { OrdersService } from 'src/orders/orders.service';
 import { Product } from 'src/products/entities/product.entity';
 import { CreateLogisticDto } from './dto/create-invoice.dto';
-
 @Injectable()
 export class InvoicesService {
   constructor(
@@ -176,10 +176,70 @@ export class InvoicesService {
   }
 
   async create(createLogisticDto: CreateLogisticDto) {
-    return {
-      message: 'This action adds a new logistic',
-      data: createLogisticDto
+    const { invoiceId, shippingDirection } = createLogisticDto;
+
+    const invoice = await this.invoiceRepository.findOne({
+      where: { id: invoiceId },
+      relations: [
+        'order',
+        'order.customer',
+        'order.customer.billing_address',
+        'invoice_items',
+        'invoice_items.order_item',
+        'invoice_items.order_item.product'
+      ],
+    });
+
+    if (!invoice) {
+      throw new NotFoundException(`Invoice with id ${invoiceId} not found`);
+    }
+
+    const order = invoice.order;
+    const storeData = (order.store_data as any)?.address?.pincode;
+    const customerPincode = order.customer?.billing_address?.pincode;
+
+    const isForward = shippingDirection === 'FORWARD';
+    const pickupPincode = isForward ? storeData : customerPincode;
+    const dropPincode = isForward ? customerPincode : storeData;
+
+    const { summary } = await DtoFactory.itemPriceCalculation(invoice.invoice_items);
+    const totalAmount = summary.total.toFixed(2);
+
+    const unit = createLogisticDto.weight.unit?.toLowerCase();
+    let weightInGrams = 0;
+
+    if (unit === 'kg') {
+      weightInGrams = createLogisticDto.weight.value * 1000;
+    }
+    if (unit === 'g' || unit === 'gram' || unit === 'grams') {
+      weightInGrams = createLogisticDto.weight.value;
+    }
+
+    const params = {
+      shippingDirection: 'FORWARD',
+      pickupPincode,
+      dropPincode,
+      length: createLogisticDto.dimensions.length,
+      width: createLogisticDto.dimensions.width,
+      height: createLogisticDto.dimensions.height,
+      weight: weightInGrams,
+      paymentType: createLogisticDto.paymentType,
+      invoiceAmount: totalAmount,
     };
+
+    const url = 'http://172.235.25.246/logistics/public/goswift/shipments/calculate-rate';
+
+    try {
+      const response = await axios.post(url, params);
+
+      return {
+        message: 'Logistic data fetched successfully',
+        data: response.data,
+      };
+    } catch (error) {
+      console.error('Error calling logistics API:', error.response?.data || error.message);
+      throw new Error('Failed to fetch logistics rate');
+    }
   }
 
   async findAll(page: number, limit: number, type: string, store_id: number) {
