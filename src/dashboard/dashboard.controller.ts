@@ -11,8 +11,8 @@ export class DashboardController {
   @Get()
   async getDashboardOverview(
     @Req() req: any,
-    @Query() query: CreateDashboardDto,
+    @Body() body: CreateDashboardDto
   ) {
-    return this.dashboardService.getDashboardOverview(req.user, query);
+    return this.dashboardService.getDashboardOverview(req.user, body);
   }
 }
