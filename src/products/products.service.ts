@@ -270,19 +270,15 @@ export class ProductsService {
   }
 
   async findAll(page: number = 1, limit: number = 10, storeId?: number) {
-    const query = this.productRepository
-      .createQueryBuilder('product')
-      .leftJoinAndSelect('product.category', 'category')
-      .leftJoinAndSelect('product.variants', 'variants')
-      .orderBy('product.id', 'DESC')
-      .skip((page - 1) * limit)
-      .take(limit);
-
-    if (storeId) {
-      query.where('product.storeId = :storeId', { storeId });
-    }
-
-    const [results, total] = await query.getManyAndCount();
+    const [results, total] = await this.productRepository.findAndCount({
+      where: storeId ? { store: { id: storeId } } : {},
+      relations: ['category'],
+      skip: (page - 1) * limit,
+      take: limit,
+      order: {
+        id: 'DESC',
+      },
+    });
 
     if (!results.length) {
       return new ResponseDto(true, 'No products found', 200, []);
