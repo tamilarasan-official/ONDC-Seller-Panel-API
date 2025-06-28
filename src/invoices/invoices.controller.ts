@@ -13,7 +13,7 @@ export class InvoicesController {
     return this.invoicesService.generate(generateInvoiceDto);
   }
 
-  @Post()
+  @Post('logistics')
   create(@Body() createLogisticDto: CreateLogisticDto) {
     return this.invoicesService.create(createLogisticDto);
   }
