@@ -1,6 +1,8 @@
 import {
+  AfterInsert,
   Column,
   Entity,
+  Index,
   ManyToOne,
   OneToMany,
   PrimaryGeneratedColumn,
@@ -13,6 +15,10 @@ import { CustomizationCategory } from 'src/customization-categories/entities/cus
 export class ProductAddon {
   @PrimaryGeneratedColumn()
   id: number;
+
+  @Column({ type: 'varchar', length: 50, nullable: true })
+  @Index()
+  fid: string;
 
   @ManyToOne(
     () => CustomizationCategory,
@@ -41,4 +47,9 @@ export class ProductAddon {
     eager: true,
   })
   inventories: ProductInventory[];
+
+  @AfterInsert()
+  async setFormatId() {
+    this.fid = `a-${this.product.id}-${this.id}`;
+  }
 }

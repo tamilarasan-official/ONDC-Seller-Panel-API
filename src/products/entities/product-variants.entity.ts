@@ -52,7 +52,7 @@ export class ProductVariant {
   image: string | null;
 
   @Column({ type: 'varchar', nullable: true })
-  format_id: string;
+  fid: string;
 
   @Column({ type: 'varchar', length: 255, nullable: true })
   @Index()
@@ -80,6 +80,6 @@ export class ProductVariant {
 
   @AfterInsert()
   async setFormatId() {
-    this.format_id = `${this.product.id}-${this.id}`;
+    this.fid = `v-${this.product.id}-${this.id}`;
   }
 }

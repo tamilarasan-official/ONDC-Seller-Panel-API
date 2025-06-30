@@ -33,6 +33,11 @@ export class AlterProductTableChangeIsCustomizationToIsAddonItem1751260996331 im
         await queryRunner.query(`ALTER TABLE "customization_category" ADD "productId" integer`);
         await queryRunner.query(`ALTER TABLE "product_inventory" ADD "productVariantId" integer`);
         await queryRunner.query(`ALTER TABLE "product_inventory" ADD "productAddonId" integer`);
+        await queryRunner.query(`ALTER TABLE "product_variant" RENAME COLUMN "format_id" TO "fid"`);
+        await queryRunner.query(`ALTER TABLE "product_addon" ADD "fid" character varying(50)`);
+        await queryRunner.query(`ALTER TABLE "product" ADD "fid" character varying(50)`);
+        await queryRunner.query(`CREATE INDEX "IDX_607f68ba822c7175d2c576d92f" ON "product_addon" ("fid") `);
+        await queryRunner.query(`CREATE INDEX "IDX_0639c95bc302edfca6d295d1ae" ON "product" ("fid") `);
         await queryRunner.query(`ALTER TABLE "customization_category" ADD CONSTRAINT "FK_066396bbfbefac523b6790de0c0" FOREIGN KEY ("productId") REFERENCES "product"("id") ON DELETE CASCADE ON UPDATE NO ACTION`);
         await queryRunner.query(`ALTER TABLE "product_addon" ADD CONSTRAINT "FK_4c2c8b114ab946cd65352c17277" FOREIGN KEY ("customizationCategoryId") REFERENCES "customization_category"("id") ON DELETE CASCADE ON UPDATE NO ACTION`);
         await queryRunner.query(`ALTER TABLE "product_addon" ADD CONSTRAINT "FK_a3dbd505518d797c7b06b872612" FOREIGN KEY ("productId") REFERENCES "product"("id") ON DELETE CASCADE ON UPDATE NO ACTION`);
@@ -71,6 +76,11 @@ export class AlterProductTableChangeIsCustomizationToIsAddonItem1751260996331 im
         await queryRunner.query(`ALTER TABLE "product_inventory" ADD "customizationId" integer`);
         await queryRunner.query(`ALTER TABLE "product_inventory" ADD "combinationId" integer`);
         await queryRunner.query(`ALTER TABLE "product_inventory" ADD "productInventoryId" integer`);
+        await queryRunner.query(`DROP INDEX "public"."IDX_0639c95bc302edfca6d295d1ae"`);
+        await queryRunner.query(`DROP INDEX "public"."IDX_607f68ba822c7175d2c576d92f"`);
+        await queryRunner.query(`ALTER TABLE "product" DROP COLUMN "fid"`);
+        await queryRunner.query(`ALTER TABLE "product_addon" DROP COLUMN "fid"`);
+        await queryRunner.query(`ALTER TABLE "product_variant" RENAME COLUMN "fid" TO "format_id"`);
         await queryRunner.query(`DROP TABLE "product_addon"`);
         await queryRunner.query(`ALTER TABLE "product_customization" ADD CONSTRAINT "FK_d888fbcf2be6b00c3b476c8e68c" FOREIGN KEY ("productId") REFERENCES "product"("id") ON DELETE CASCADE ON UPDATE NO ACTION`);
         await queryRunner.query(`ALTER TABLE "product_customization" ADD CONSTRAINT "FK_422d94c2fcf609e2214d1ceac65" FOREIGN KEY ("customizationCategoryId") REFERENCES "customization_category"("id") ON DELETE CASCADE ON UPDATE NO ACTION`);

@@ -10,6 +10,7 @@ import {
   Index,
   CreateDateColumn,
   UpdateDateColumn,
+  AfterInsert,
 } from 'typeorm';
 
 import { Store } from 'src/stores/entities/store.entity';
@@ -26,6 +27,10 @@ import { ProductAddon } from './product-addon.entity';
 export class Product {
   @PrimaryGeneratedColumn()
   id: number;
+
+  @Column({ type: 'varchar', length: 50, nullable: true})
+  @Index()
+  fid: string;
 
   @ManyToOne(() => Store, (store) => store.products, {
     nullable: false,
@@ -178,4 +183,9 @@ export class Product {
 
   @UpdateDateColumn({ type: 'timestamp', default: () => 'CURRENT_TIMESTAMP' })
   updated_at: Date;
+
+  @AfterInsert()
+    async setFormatId() {
+      this.fid = `${this.id}`;
+    }
 }
