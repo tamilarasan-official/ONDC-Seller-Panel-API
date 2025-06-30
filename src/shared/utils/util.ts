@@ -1,3 +1,5 @@
+import axios from 'axios';
+
 export function generateDateList(from: Date, to: Date): string[] {
     const list: string[] = [];
     const current = new Date(from);
@@ -29,3 +31,20 @@ export function generateDateRange(from: Date, to: Date, mode: 'day' | 'month' | 
     }
     return dates;
 };
+
+export async function postToLogistics(path: string, payload: any): Promise<any> {
+  try {
+    const url = `${process.env.LOGISTICS_BASE_URL}${path}`;
+    const response = await axios.post(url, payload, {
+      headers: {
+        'Content-Type': 'application/json',
+      },
+    });
+    return response.data;
+  } catch (error: any) {
+    console.error('Axios Logistics Error:', error?.response?.data || error.message);
+    throw new Error(
+      `Logistics API Error: ${error?.response?.data?.message || 'Request failed'}`
+    );
+  }
+}
