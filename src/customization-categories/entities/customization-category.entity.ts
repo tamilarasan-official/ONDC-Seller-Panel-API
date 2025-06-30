@@ -1,12 +1,24 @@
-import { Column, Entity, OneToMany, PrimaryGeneratedColumn } from 'typeorm';
+import {
+  Column,
+  Entity,
+  ManyToOne,
+  OneToMany,
+  PrimaryGeneratedColumn,
+} from 'typeorm';
 import { CustomizationCategoryConfig } from './customization-category-config.entity';
 import { OneToOne, JoinColumn } from 'typeorm';
-import { ProductCustomization } from 'src/products/entities/product-customization.entity';
+import { Product } from 'src/products/entities/product.entity';
+import { ProductAddon } from 'src/products/entities/product-addon.entity';
 
 @Entity()
 export class CustomizationCategory {
   @PrimaryGeneratedColumn()
   id: number;
+
+  @ManyToOne(() => Product, (product) => product.customization_categories, {
+    onDelete: 'CASCADE',
+  })
+  product: Product;
 
   @Column({ type: 'varchar', length: 255, nullable: false })
   name: string;
@@ -27,12 +39,10 @@ export class CustomizationCategory {
   @JoinColumn({ name: 'customization_category_config_id' })
   config: CustomizationCategoryConfig;
 
-  @OneToMany(
-    () => ProductCustomization,
-    (customization) => customization.product,
-    {
-      cascade: true,
-    },
-  )
-  productCustomizations: ProductCustomization[];
+  @OneToMany(() => ProductAddon, (addon) => addon.customization_category, {
+    cascade: true,
+  })
+  addons: ProductAddon[];
+
+
 }

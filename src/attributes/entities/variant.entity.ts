@@ -20,10 +20,4 @@ export class Variant {
   })
   attribute: Attribute;
 
-  @OneToMany(
-    () => ProductInventory,
-    (inventory) => inventory.product_inventory,
-    { cascade: true, eager: true },
-  )
-  product_inventories: ProductInventory;
 }

@@ -56,33 +56,6 @@ export class ProductsController {
     return this.productsService.variants(+id, variants, files);
   }
 
-  @Get(':id/customizations')
-  customizationList(@Param('id') id: number) {
-    return this.productsService.customizationList(+id);
-  } 
-
-  @Get(':id/customizations/:customization_id')
-  customizationView(@Param('id') id: number, @Param('customization_id') customization_id: number) {
-    return this.productsService.customizationView(+id, customization_id);
-  } 
-
-  @Post(':id/customizations')
-  @UseInterceptors(AnyFilesInterceptor())
-  customizationCreate(@Param('id') id: number, @Body() createProductCustomizationDto: CreateProductCustomizationDto, @UploadedFiles() files: Express.Multer.File[]) {
-    return this.productsService.customizationCreate(+id, createProductCustomizationDto, files)
-  }
-
-  @Patch(':id/customizations/:customization_id')
-  @UseInterceptors(AnyFilesInterceptor())
-  customizationUpdate(@Param('id') id: number, @Param('customization_id') customization_id: number,  @Body() updateProductCustomizationDto: UpdateProductCustomizationDto, @UploadedFiles() files: Express.Multer.File[]) {
-    return this.productsService.customizationUpdate(+id, +customization_id, updateProductCustomizationDto, files)
-  }
-
-  @Delete(':id/customizations/:customization_id')
-  customizationDelete(@Param('id') id: number, @Param('customization_id') customization_id: number) {
-    return this.productsService.customizationDelete(+id, +customization_id);
-  }
-
   @Post('bulk-upload')
   @UseInterceptors(FileInterceptor('file'))
   async bulkUpload(

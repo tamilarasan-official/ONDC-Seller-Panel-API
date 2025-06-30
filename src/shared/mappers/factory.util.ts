@@ -51,18 +51,11 @@ import { Role } from 'src/roles/entities/role.entity';
 import { RoleResponseDto } from 'src/roles/dto/response/role-response.dto';
 import { User } from 'src/users/entities/user.entity';
 import { UserResponseDto } from 'src/users/dto/response/user-response.dto';
-import { ProductCustomizationAddon } from 'src/products/entities/product-customization-addon.entity';
-import { ProductCustomization } from 'src/products/entities/product-customization.entity';
 import { Repository } from 'typeorm';
 import { ProductInventory } from '../../products/entities/product-inventory.entity';
 import { InjectRepository } from '@nestjs/typeorm';
 
 export class DtoFactory {
-
-  constructor(
-    @InjectRepository(ProductInventory)
-    private productInventoryRepository: Repository<ProductInventory>,
-  ) { }
 
   static storeListDto(store: Store): StoreListResponseDto {
     const dto = new StoreListResponseDto();
@@ -522,55 +515,6 @@ export class DtoFactory {
 
   static userDtoArray(users: User[]): UserResponseDto[] {
     return users.map((user) => this.userDto(user));
-  }
-
-  static productCustomizationAddonDto(
-    productCustomizationAddon: ProductCustomizationAddon,
-  ): ProductCustomizationAddonResponseDto {
-    return {
-      id: productCustomizationAddon.id,
-      customization_category: this.customizationCategoryListDto(
-        productCustomizationAddon.customizationCategory,
-      ),
-    };
-  }
-
-  static productCustomizationAddonDtoArray(
-    productCustomizationAddons: ProductCustomizationAddon[],
-  ): ProductCustomizationAddonResponseDto[] {
-    return productCustomizationAddons.map((productCustomization) =>
-      this.productCustomizationAddonDto(productCustomization),
-    );
-  }
-
-  static productCustomizationDto(
-    productCustomization: ProductCustomization,
-  ): ProductCustomizationResponseDto {
-    return {
-      id: productCustomization.id,
-      product_id: this.productIdDto(productCustomization.product),
-      customization_category: this.customizationCategoryListDto(
-        productCustomization.customizationCategory,
-      ),
-      name: productCustomization.name,
-      description: productCustomization.description ?? '',
-      image: productCustomization.image ?? '',
-      stock: productCustomization.stock,
-      original_price: productCustomization.original_price,
-      price: productCustomization.price,
-      gst_percentage: productCustomization.gst_percentage,
-      is_veg: productCustomization.is_veg,
-      default: productCustomization.default,
-      addons: this.productCustomizationAddonDtoArray(
-        Array.isArray(productCustomization.addons)
-          ? productCustomization.addons
-          : [],
-      ),
-    };
-  }
-
-  static productCustomizationDtoArray(productCustomizations: ProductCustomization[]): ProductCustomizationResponseDto[] {
-    return productCustomizations.map((productCustomization) => this.productCustomizationDto(productCustomization));
   }
 
 }

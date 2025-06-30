@@ -11,6 +11,7 @@ import {
 } from 'typeorm';
 import { Product } from './product.entity';
 import { ProductVariantCombination } from './product-variant-combination.entity';
+import { ProductInventory } from './product-inventory.entity';
 
 @Entity()
 export class ProductVariant {
@@ -71,6 +72,11 @@ export class ProductVariant {
 
   @Column({ type: 'int', default: 0 })
   gst_percentage: number;
+
+  @OneToMany(() => ProductInventory, (inventory) => inventory.product_variant, {
+    cascade: true,
+  })
+  inventories: ProductInventory[];
 
   @AfterInsert()
   async setFormatId() {

@@ -19,7 +19,8 @@ import { ProductTag } from './product-tag.entity';
 import { ProductManufacturer } from './product-manufacturer.entity';
 import { ProductVariant } from './product-variants.entity';
 import { ProductInventory } from './product-inventory.entity';
-import { ProductCustomization } from './product-customization.entity';
+import { CustomizationCategory } from 'src/customization-categories/entities/customization-category.entity';
+import { ProductAddon } from './product-addon.entity';
 
 @Entity()
 export class Product {
@@ -133,7 +134,7 @@ export class Product {
   have_variant: boolean;
 
   @Column({ type: 'boolean', default: false})
-  have_customization: boolean;
+  is_addon_item: boolean;
 
   @OneToMany(() => ProductImage, (image) => image.product, { cascade: true, eager: true })
   images: ProductImage[];
@@ -158,13 +159,19 @@ export class Product {
     cascade: true,
     eager: true,
   })
-  inventory: ProductInventory[];
+  inventories: ProductInventory[];
 
-  @OneToMany(() => ProductCustomization, (customization) => customization.product, {
+  @OneToMany(() => CustomizationCategory, (customizationCategory) => customizationCategory.product, {
     cascade: true,
     eager: true,
   })
-  customizations: ProductCustomization[];
+  customization_categories: CustomizationCategory[];
+
+  @OneToMany(() => ProductAddon, (addon) => addon.product, {
+    cascade: true,
+    eager: true,
+  })
+  addons: ProductAddon[];
 
   @CreateDateColumn({ type: 'timestamp', default: () => 'CURRENT_TIMESTAMP' })
   created_at: Date;
