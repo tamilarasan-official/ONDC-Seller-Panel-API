@@ -278,8 +278,8 @@ export class InvoicesService {
     const combinedReturnReason = returnReasons.join('; ');
 
     let payload: any = {
-      sellerName: store.name,
-      seller_address: `${storeAddress.address1}, ${storeAddress.address2}, ${storeAddress.city}, ${storeAddress.state} - ${storeAddress.pincode}`,
+      sellerName: 'Test Store',
+      seller_address: `${storeAddress.address1}, ${storeAddress.address2}, ${storeAddress.address3}, ${storeAddress.city}, ${storeAddress.state} - ${storeAddress.pincode}`,
       seller_gst_tin: store.gst_no,
 
       order_number: `${invoice.order.id}-${timestamp}`,
@@ -312,7 +312,7 @@ export class InvoicesService {
         drop_location: {
           name: customer.name,
           phone: Number(customer.phone),
-          address: `${shippingAddress.address1}, ${shippingAddress.address2}, ${shippingAddress.city}, ${shippingAddress.state} - ${shippingAddress.pincode}`,
+          address: `${shippingAddress.address1}, ${shippingAddress.address2}, ${shippingAddress.address3}, ${shippingAddress.city}, ${shippingAddress.state} - ${shippingAddress.pincode}`,
           city: shippingAddress.city,
           state: shippingAddress.state,
           country: 'India',
@@ -324,9 +324,9 @@ export class InvoicesService {
     payload = {
       ...payload,
       pickup_location: {
-        name: store.name,
+        name: 'Test Store',
         phone: storeAddress.phone_number,
-        address: `${storeAddress.address1}, ${storeAddress.address2}, ${storeAddress.city}, ${storeAddress.state} - ${storeAddress.pincode}`,
+        address: `${storeAddress.address1}, ${storeAddress.address2}, ${storeAddress.address3}, ${storeAddress.city}, ${storeAddress.state} - ${storeAddress.pincode}`,
         city: storeAddress.city,
         state: storeAddress.state,
         country: storeAddress.country,
@@ -350,8 +350,54 @@ export class InvoicesService {
       };
     }
 
-    const response = await postToLogistics('goswift/shipments', payload);
+    const response = await postToLogistics('/goswift/shipments', payload);
+    invoice.tracking_id = response.data.tracking_id;
+    await this.invoiceRepository.save(invoice);
+
     return response.data;
+  }
+
+  async getTrackingDetails(invoiceId: number): Promise<Buffer> {
+    const invoice = await this.invoiceRepository.findOne({
+      where: { id: invoiceId },
+      select: ['id', 'tracking_id'],
+    });
+
+    if (!invoice) {
+      throw new NotFoundException(`Invoice with ID ${invoiceId} not found`);
+    }
+
+    if (!invoice.tracking_id) {
+      throw new NotFoundException(`No tracking ID found for invoice ${invoiceId}`);
+    }
+
+    const response = await postToLogistics('/goswift/shipments/packing-label', {
+      ids: [invoice.tracking_id],
+    });
+
+    return response
+  }
+
+  async createCancelShipment(invoiceId: number): Promise<any> {
+    const invoice = await this.invoiceRepository.findOne({
+      where: { id: invoiceId },
+      select: ['id', 'tracking_id'],
+    });
+
+    if (!invoice) {
+      throw new NotFoundException(`Invoice with ID ${invoiceId} not found`);
+    }
+
+    if (!invoice.tracking_id) {
+      throw new NotFoundException(`No tracking ID found for invoice ${invoiceId}`);
+    }
+
+    const cancelResponse = await postToLogistics(`/goswift/shipments/${invoice.tracking_id}/cancel`);
+
+    return {
+      message: 'Shipment cancelled successfully',
+      data: cancelResponse,
+    };
   }
 
   async findAll(page: number, limit: number, type: string, store_id: number) {

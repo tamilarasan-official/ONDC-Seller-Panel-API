@@ -45,6 +45,9 @@ export class Invoice {
     @Column({ type: 'boolean', nullable: true})
     is_from_buyer: boolean;
     
+    @Column({ type: 'varchar', nullable: true })
+    tracking_id: string;
+
     @CreateDateColumn({ type: 'timestamp' })
     created_at: Date;
 

@@ -32,7 +32,7 @@ export function generateDateRange(from: Date, to: Date, mode: 'day' | 'month' | 
     return dates;
 };
 
-export async function postToLogistics(path: string, payload: any): Promise<any> {
+export async function postToLogistics(path: string, payload?: any): Promise<any> {
   try {
     const url = `${process.env.LOGISTICS_BASE_URL}${path}`;
     const response = await axios.post(url, payload, {

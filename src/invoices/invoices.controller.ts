@@ -25,6 +25,16 @@ export class InvoicesController {
     return this.invoicesService.createShipment(createShipmentDimensionsDto);
   }
 
+  @Get(':invoiceid/packing-label')
+  async getTrackingDetails(@Param('invoiceid') invoiceId: number) {
+    return this.invoicesService.getTrackingDetails(invoiceId);
+  }
+
+  @Post(':invoiceid/cancel-shipment')
+  async cancelShipment(@Param('invoiceid') invoiceId: number) {
+    return this.invoicesService.createCancelShipment(invoiceId);
+  }
+
   @Get()
   findAll(@Query('page') page: number = 1, @Query('limit') limit: number = 10, @Query('type') type: string = 'bill', @Query('store_id') store_id: number) {
     return this.invoicesService.findAll(page, limit, type, store_id);
