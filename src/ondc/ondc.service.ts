@@ -147,19 +147,6 @@ export class OndcService {
         'product_variant_combinations.attribute',
         'product_variant_combinations_attribute',
       )
-      .leftJoinAndSelect('product.customizations', 'product_customizations')
-      .leftJoinAndSelect(
-        'product_customizations.customizationCategory',
-        'customization_category',
-      )
-      .leftJoinAndSelect(
-        'product_customizations.addons',
-        'product_customization_addons',
-      )
-      .leftJoinAndSelect(
-        'product_customization_addons.customizationCategory',
-        'product_customization_addon_customization_category',
-      )
       .where('product.storeId = :store_id', { store_id })
       .andWhere('product.status = :status', { status: true })
 
