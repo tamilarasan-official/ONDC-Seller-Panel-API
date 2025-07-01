@@ -278,7 +278,7 @@ export class InvoicesService {
     const combinedReturnReason = returnReasons.join('; ');
 
     let payload: any = {
-      sellerName: 'Test Store',
+      sellerName: store.name,
       seller_address: `${storeAddress.address1}, ${storeAddress.address2}, ${storeAddress.address3}, ${storeAddress.city}, ${storeAddress.state} - ${storeAddress.pincode}`,
       seller_gst_tin: store.gst_no,
 
@@ -324,7 +324,7 @@ export class InvoicesService {
     payload = {
       ...payload,
       pickup_location: {
-        name: 'Test Store',
+        name: store.name,
         phone: storeAddress.phone_number,
         address: `${storeAddress.address1}, ${storeAddress.address2}, ${storeAddress.address3}, ${storeAddress.city}, ${storeAddress.state} - ${storeAddress.pincode}`,
         city: storeAddress.city,
@@ -350,11 +350,31 @@ export class InvoicesService {
       };
     }
 
-    const response = await postToLogistics('/goswift/shipments', payload);
-    invoice.tracking_id = response.data.tracking_id;
+    // Dummy Response (No API Call)
+    const dummyResponse = {
+      isSelfWbn: true,
+      remark: 'Successfully created shipment',
+      tracking_id: '510697FH6783904',
+      status: true,
+      barcodes: {
+        wbn: '29612821930704',
+        order: `${invoice.order.id}-${timestamp}`,
+      },
+      vendor: 'DELHIVERY',
+    };
+
+    // Store dummy tracking ID in invoice
+    invoice.tracking_id = dummyResponse.tracking_id;
     await this.invoiceRepository.save(invoice);
 
-    return response.data;
+
+    return dummyResponse;
+
+    // const response = await postToLogistics('/goswift/shipments', payload);
+    // invoice.tracking_id = response.data.tracking_id;
+    // await this.invoiceRepository.save(invoice);
+
+    // return response.data;
   }
 
   async getTrackingDetails(invoiceId: number): Promise<Buffer> {
@@ -375,7 +395,7 @@ export class InvoicesService {
       ids: [invoice.tracking_id],
     });
 
-    return response
+    return response;
   }
 
   async createCancelShipment(invoiceId: number): Promise<any> {
