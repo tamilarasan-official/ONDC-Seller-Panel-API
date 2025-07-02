@@ -1,4 +1,7 @@
 import axios from 'axios'
+import * as fs from 'fs';
+import * as path from 'path';
+import { v4 as uuidv4 } from 'uuid';
 import { forwardRef, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Order } from 'src/orders/entities/order.entity';
@@ -377,7 +380,7 @@ export class InvoicesService {
     // return response.data;
   }
 
-  async getTrackingDetails(invoiceId: number): Promise<Buffer> {
+  async getTrackingDetails(invoiceId: number): Promise<any> {
     const invoice = await this.invoiceRepository.findOne({
       where: { id: invoiceId },
       select: ['id', 'tracking_id'],
@@ -395,7 +398,21 @@ export class InvoicesService {
       ids: [invoice.tracking_id],
     });
 
-    return response;
+    const fileName = `${uuidv4()}.pdf`;
+  const uploadDir = path.join(__dirname, '..', '..', 'uploads', 'packing-labels');
+
+  // ✅ Create the directory if it doesn't exist
+  if (!fs.existsSync(uploadDir)) {
+    fs.mkdirSync(uploadDir, { recursive: true });
+  }
+
+  const savePath = path.join(uploadDir, fileName);
+  const publicUrl = `/uploads/packing-labels/${fileName}`;
+
+  // Save the file
+  fs.writeFileSync(savePath, response);
+
+  return publicUrl;
   }
 
   async createCancelShipment(invoiceId: number): Promise<any> {
