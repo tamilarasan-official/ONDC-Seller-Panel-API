@@ -258,7 +258,7 @@ export class CreateProductDto {
   @IsArray()
   @IsOptional()
   @IsString({ each: true })
-  tags?: string[];  
+  tags?: string[];
 
   @IsOptional()
   @IsArray()
@@ -267,59 +267,50 @@ export class CreateProductDto {
   inventory?: ProductInventoryDto[];
 }
 
-class CustomizationAddonDto {
+class ProductAddonDto {
+
+  @IsOptional()
   @IsNumber()
   @Type(() => Number)
-  customization_category_id: number;
-}
+  id?: number;
 
-export class CreateProductCustomizationDto {
   @IsNumber()
   @Type(() => Number)
-  customization_category_id: number;
+  product_id: number;
 
-  @IsString()
-  name: string;
+  @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  original_price?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  price?: number;
 
   @IsOptional()
   @IsString()
-  description: string;
+  discount_type?: string;
 
   @IsOptional()
-  @IsString()
-  image: string;
-
   @IsNumber()
   @Type(() => Number)
-  original_price: number;
-
-  @IsNumber()
-  @Type(() => Number)
-  price: number;
-
-  @IsNumber()
-  @Type(() => Number)
-  gst_percentage: number;
-
-  @IsNumber()
-  @Type(() => Number)
-  stock: number;
+  discount_value?: number;
 
   @Transform(({ value }) => value === 'true' || value === true)
   @IsBoolean()
-  is_veg: boolean;
+  is_default: boolean;
+}
 
-  @IsOptional()
+export class CreateProductAddonDto {
+  @IsNumber()
+  @Type(() => Number)
+  customization_category_id: number;
+
   @IsArray()
   @ValidateNested({ each: true })
-  @Type(() => CustomizationAddonDto)
-  addons?: CustomizationAddonDto[];
-
-  @Transform(({ value }) => value === 'true' || value === true)
-  @IsBoolean()
-  default: boolean;
+  @Type(() => ProductAddonDto)
+  addons: ProductAddonDto[];
 }
 
-export class UpdateProductCustomizationDto extends PartialType(
-  CreateProductCustomizationDto,
-) {}
+export class UpdateProductAddonDto extends PartialType(CreateProductAddonDto) {}
