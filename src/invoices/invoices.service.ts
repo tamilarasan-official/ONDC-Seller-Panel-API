@@ -1,4 +1,4 @@
-import axios from 'axios'
+import { ConfigService } from '@nestjs/config';
 import * as fs from 'fs';
 import * as path from 'path';
 import { v4 as uuidv4 } from 'uuid';
@@ -50,6 +50,8 @@ export class InvoicesService {
 
     @InjectRepository(Product)
     private readonly productRepository: Repository<Product>,
+
+    private readonly configService: ConfigService,
   ) { }
 
   async generate(generateInvoiceDto: GenerateInvoiceDto) {
@@ -353,34 +355,37 @@ export class InvoicesService {
       };
     }
 
-    // Dummy Response (No API Call)
-    const dummyResponse = {
-      isSelfWbn: true,
-      remark: 'Successfully created shipment',
-      tracking_id: '510697FH6783904',
-      status: true,
-      barcodes: {
-        wbn: '29612821930704',
-        order: `${invoice.order.id}-${timestamp}`,
-      },
-      vendor: 'DELHIVERY',
-    };
+    // Check environment
+    const env: any = this.configService.get<string>('NODE_ENV')?.toUpperCase();
 
-    // Store dummy tracking ID in invoice
-    invoice.tracking_id = dummyResponse.tracking_id;
+    if (['LOCAL', 'DEV', 'DEMO'].includes(env)) {
+      const dummyResponse = {
+        isSelfWbn: true,
+        remark: "Successfully created shipment",
+        tracking_id: "510697FH6F783904",
+        status: true,
+        barcodes: {
+          wbn: "29612821930704",
+          order: "168-20250701094712"
+        },
+        vendor: "DELHIVERY"
+      }
+
+
+      invoice.tracking_id = dummyResponse.tracking_id;
+      await this.invoiceRepository.save(invoice);
+
+      return dummyResponse;
+    }
+
+    const response = await postToLogistics('/goswift/shipments', payload);
+    invoice.tracking_id = response.data.tracking_id;
     await this.invoiceRepository.save(invoice);
 
-
-    return dummyResponse;
-
-    // const response = await postToLogistics('/goswift/shipments', payload);
-    // invoice.tracking_id = response.data.tracking_id;
-    // await this.invoiceRepository.save(invoice);
-
-    // return response.data;
+    return response.data;
   }
 
-  async getTrackingDetails(invoiceId: number): Promise<any> {
+  async getTrackingDetails(invoiceId: number): Promise<string> {
     const invoice = await this.invoiceRepository.findOne({
       where: { id: invoiceId },
       select: ['id', 'tracking_id'],
@@ -391,28 +396,42 @@ export class InvoicesService {
     }
 
     if (!invoice.tracking_id) {
-      throw new NotFoundException(`No tracking ID found for invoice ${invoiceId}`);
+      throw new NotFoundException(`No tracking ID for invoice ${invoiceId}`);
     }
 
-    const response = await postToLogistics('/goswift/shipments/packing-label', {
-      ids: [invoice.tracking_id],
-    });
+    const env: any = this.configService.get<string>('NODE_ENV')?.toUpperCase();
+
+    let response: Buffer;
+
+    if (['LOCAL', 'DEV', 'DEMO'].includes(env)) {
+      const dummyPath = path.join(__dirname, '..', '..', 'uploads', 'packing-labels', 'c81d0b67-6696-4bd9-a17e-d4c4c66c80db.pdf');
+      if (!fs.existsSync(dummyPath)) {
+        throw new NotFoundException('Dummy PDF not found in assets directory');
+      }
+      response = fs.readFileSync(dummyPath);
+    } else {
+      const realResponse = await postToLogistics('/goswift/shipments/packing-label', {
+        ids: [invoice.tracking_id],
+      });
+
+      if (!realResponse || !Buffer.isBuffer(realResponse)) {
+        throw new NotFoundException('Invalid response from logistics API');
+      }
+
+      response = realResponse;
+    }
 
     const fileName = `${uuidv4()}.pdf`;
-  const uploadDir = path.join(__dirname, '..', '..', 'uploads', 'packing-labels');
+    const uploadDir = path.join(__dirname, '..', '..', 'uploads', 'packing-labels');
 
-  // ✅ Create the directory if it doesn't exist
-  if (!fs.existsSync(uploadDir)) {
-    fs.mkdirSync(uploadDir, { recursive: true });
-  }
+    if (!fs.existsSync(uploadDir)) {
+      fs.mkdirSync(uploadDir, { recursive: true });
+    }
 
-  const savePath = path.join(uploadDir, fileName);
-  const publicUrl = `/uploads/packing-labels/${fileName}`;
+    const filePath = path.join(uploadDir, fileName);
+    fs.writeFileSync(filePath, response);
 
-  // Save the file
-  fs.writeFileSync(savePath, response);
-
-  return publicUrl;
+    return filePath;
   }
 
   async createCancelShipment(invoiceId: number): Promise<any> {
@@ -429,7 +448,20 @@ export class InvoicesService {
       throw new NotFoundException(`No tracking ID found for invoice ${invoiceId}`);
     }
 
-    const cancelResponse = await postToLogistics(`/goswift/shipments/${invoice.tracking_id}/cancel`);
+    const env: any = this.configService.get<string>('NODE_ENV')?.toUpperCase();
+
+    let cancelResponse: any;
+
+    if (['LOCAL', 'DEV', 'DEMO'].includes(env)) {
+      cancelResponse = {
+        tracking_id: invoice.tracking_id,
+        status: 'cancelled',
+        cancelled_at: new Date().toISOString(),
+        message: 'This is a dummy response in non-prod environment.',
+      };
+    } else {
+      cancelResponse = await postToLogistics(`/goswift/shipments/${invoice.tracking_id}/cancel`);
+    }
 
     return {
       message: 'Shipment cancelled successfully',
