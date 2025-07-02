@@ -356,9 +356,9 @@ export class InvoicesService {
     }
 
     // Check environment
-    const env: any = this.configService.get<string>('NODE_ENV')?.toUpperCase();
+    const env: any = this.configService.get<string>('NODE_ENV')?.toLowerCase();
 
-    if (['LOCAL', 'DEV', 'DEMO'].includes(env)) {
+    if (['local', 'dev', 'demo'].includes(env)) {
       const dummyResponse = {
         isSelfWbn: true,
         remark: "Successfully created shipment",
@@ -399,11 +399,11 @@ export class InvoicesService {
       throw new NotFoundException(`No tracking ID for invoice ${invoiceId}`);
     }
 
-    const env: any = this.configService.get<string>('NODE_ENV')?.toUpperCase();
+    const env: any = this.configService.get<string>('NODE_ENV')?.toLowerCase();
 
     let response: Buffer;
 
-    if (['LOCAL', 'DEV', 'DEMO'].includes(env)) {
+    if (['local', 'dev', 'demo'].includes(env)) {
       const dummyPath = path.join(__dirname, '..', '..', 'uploads', 'packing-labels', 'c81d0b67-6696-4bd9-a17e-d4c4c66c80db.pdf');
       if (!fs.existsSync(dummyPath)) {
         throw new NotFoundException('Dummy PDF not found in assets directory');
@@ -448,16 +448,16 @@ export class InvoicesService {
       throw new NotFoundException(`No tracking ID found for invoice ${invoiceId}`);
     }
 
-    const env: any = this.configService.get<string>('NODE_ENV')?.toUpperCase();
+    const env: any = this.configService.get<string>('NODE_ENV')?.toLowerCase();
 
     let cancelResponse: any;
 
-    if (['LOCAL', 'DEV', 'DEMO'].includes(env)) {
+    if (['local', 'dev', 'demo'].includes(env)) {
       cancelResponse = {
         tracking_id: invoice.tracking_id,
         status: 'cancelled',
         cancelled_at: new Date().toISOString(),
-        message: 'This is a dummy response in non-prod environment.',
+        message: 'Shipment cancelled successfully',
       };
     } else {
       cancelResponse = await postToLogistics(`/goswift/shipments/${invoice.tracking_id}/cancel`);

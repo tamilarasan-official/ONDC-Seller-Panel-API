@@ -30,34 +30,9 @@ export class InvoicesController {
     return this.invoicesService.createShipment(createShipmentDimensionsDto);
   }
 
-  // @Get(':invoiceid/packing-label')
-  // async getTrackingDetails(@Param('invoiceid') invoiceId: number) {
-  //   console.log("invoiceId", invoiceId);
-  //   return this.invoicesService.getTrackingDetails(invoiceId);
-  // }
-
-  //  @Get(':invoiceid/packing-label')
-  // @Header('Content-Type', 'application/pdf')
-  // async getPackingLabel(
-  //   @Param('invoiceid') invoiceId: number,
-  // ): Promise<StreamableFile> {
-  //   const filePath = await this.invoicesService.getTrackingDetails(invoiceId);
-
-  //   if (!existsSync(filePath)) {
-  //     throw new NotFoundException('Packing label not found');
-  //   }
-
-  //   const fileStream = createReadStream(filePath);
-  //   return new StreamableFile(fileStream, {
-  //     type: 'application/pdf',
-  //     disposition: `attachment; filename="${filePath.split('/').pop()}"`,
-  //   });
-  // }
-
   @Get(':invoiceid/packing-label')
   @Header('Content-Type', 'application/pdf')
-  async getPackingLabel(@Param('invoiceid') invoiceId: number)
-  // : Promise<StreamableFile> 
+  async getPackingLabel(@Param('invoiceid') invoiceId: number): Promise<StreamableFile> 
   {
     const filePath = await this.invoicesService.getTrackingDetails(invoiceId);
 
