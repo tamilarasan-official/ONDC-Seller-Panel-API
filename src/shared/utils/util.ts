@@ -10,27 +10,31 @@ export function generateDateList(from: Date, to: Date): string[] {
   return list;
 }
 
-export function generateDateRange(from: Date, to: Date, mode: 'day' | 'month' | 'year'): string[] {
-  const dates: string[] = [];
-  const cur = new Date(from);
-  const endDate = new Date(to);
 
-  while (cur <= endDate) {
-    let formatted = '';
-    if (mode === 'day') {
-      formatted = cur.toISOString().split('T')[0];
-      cur.setDate(cur.getDate() + 1);
-    } else if (mode === 'month') {
-      formatted = `${cur.getFullYear()}-${String(cur.getMonth() + 1).padStart(2, '0')}`;
-      cur.setMonth(cur.getMonth() + 1);
-    } else if (mode === 'year') {
-      formatted = `${cur.getFullYear()}`;
-      cur.setFullYear(cur.getFullYear() + 1);
+export function generateDateRange(
+  start: Date,
+  end: Date,
+  groupBy: 'day' | 'month' | 'year'
+): string[] {
+  const dates: string[] = [];
+  const current = new Date(start);
+
+  while (current <= end) {
+    // Format as 'YYYY-MM-DD'
+    const isoDate = current.toISOString().split('T')[0];
+    dates.push(isoDate);
+
+    if (groupBy === 'day') {
+      current.setDate(current.getDate() + 1);
+    } else if (groupBy === 'month') {
+      current.setMonth(current.getMonth() + 1);
+    } else if (groupBy === 'year') {
+      current.setFullYear(current.getFullYear() + 1);
     }
-    dates.push(formatted);
   }
+
   return dates;
-};
+}
 
 export async function postToLogistics(path: string, payload?: any): Promise<any> {
   try {

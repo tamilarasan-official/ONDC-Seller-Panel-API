@@ -43,7 +43,7 @@ export class DashboardService {
       chart: {
         new_seller: { x: string; y: number }[];
         total_seller: { x: string; y: number }[];
-        sales_last_7days: { x: string; y: number }[];
+        sales_record: { x: string; y: number }[];
       }
     };
   }> {
@@ -136,7 +136,7 @@ export class DashboardService {
         chart: {
           new_seller: formatXY(newSellerCounts, dateList),
           total_seller: formatXY(totalSellerCounts, dateList),
-          sales_last_7days: formatXY(salesCounts, dateList.slice(-7)),
+          sales_record: formatXY(salesCounts, dateList.slice(-7)),
         },
       }
     };
@@ -148,9 +148,15 @@ export class DashboardService {
     groupBy: 'day' | 'month' | 'year' = 'day',
   ): Promise<any> {
     const storeId = user.stores[0];
-    const { start, end } = dateRange || {};
+    let { start, end } = dateRange || {};
 
-    const dateList = start && end ? generateDateRange(start, end, groupBy) : []; // should return Date[]
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
+
+    const todayEnd = new Date();
+    todayEnd.setHours(23, 59, 59, 999);
+
+    const dateList = start && end ? generateDateRange(start, end, groupBy) : [];
 
     const sku_count = await this.productRepository.count({
       where: { store: { id: storeId } },
@@ -199,7 +205,7 @@ export class DashboardService {
       .getRawOne();
     const total_sales_value = Number(totalSalesRaw?.totalSales) || 0;
 
-    let sales_over_time: { x: Date; y: number }[] = [];
+    let sales_over_time: { x: string; y: number }[] = [];
 
     if (start && end) {
       const salesOverTimeRaw = await salesQuery
@@ -214,7 +220,7 @@ export class DashboardService {
       );
 
       sales_over_time = dateList.map((d) => ({
-        x: new Date(d),
+        x: d,
         y: salesMap.get(new Date(d).getTime()) || 0,
       }));
     }
@@ -224,7 +230,7 @@ export class DashboardService {
       .where('o.storeId = :id', { id: storeId });
 
     if (start && end) {
-      orderStatusQuery.andWhere('o.created_at BETWEEN :start AND :end', { start, end });
+      orderStatusQuery.andWhere('o.created_at BETWEEN :start AND :end', { start: todayStart, end: todayEnd });
     }
 
     const orderStatusRaw = await orderStatusQuery
@@ -256,10 +262,10 @@ export class DashboardService {
       .createQueryBuilder('inv')
       .leftJoin('inv.order', 'o')
       .where('o.storeId = :id', { id: storeId })
-      .andWhere('inv.status = :status', { status: 'completed' });
+      .andWhere('inv.status = :status', { status: 'delivered' });
 
     if (start && end) {
-      invoiceCompletedQuery.andWhere('inv.created_at BETWEEN :start AND :end', { start, end });
+      invoiceCompletedQuery.andWhere('inv.created_at BETWEEN :start AND :end', { start: todayStart, end: todayEnd });
     }
 
     const invoiceCompletedRaw = await invoiceCompletedQuery
@@ -286,6 +292,23 @@ export class DashboardService {
       .orderBy('date', 'ASC')
       .getRawMany();
 
+    const completedInvoiceQuery = this.invoiceRepository
+      .createQueryBuilder('inv')
+      .leftJoin('inv.order', 'o')
+      .where('o.storeId = :id', { id: storeId })
+      .andWhere('inv.status = :status', { status: 'delivered' });
+
+    if (start && end) {
+      completedInvoiceQuery.andWhere('inv.created_at BETWEEN :start AND :end', { start, end });
+    }
+
+    const completedInvoiceRaw = await completedInvoiceQuery
+      .select(`DATE_TRUNC('${groupBy}', inv.created_at)`, 'date')
+      .addSelect('COUNT(inv.id)', 'count')
+      .groupBy('date')
+      .orderBy('date', 'ASC')
+      .getRawMany();
+
     const statusMap = new Map<string, Map<number, number>>();
     for (const r of invoiceRaw) {
       const d = new Date(r.date).getTime();
@@ -294,13 +317,22 @@ export class DashboardService {
       statusMap.get(st)!.set(d, Number(r.count));
     }
 
-    const order_status_list = Array.from(statusMap.entries()).map(([type, dm]) => ({
-      type,
-      data: dateList.map((d) => ({
-        x: new Date(d),
-        y: dm.get(new Date(d).getTime()) || 0,
-      })),
-    }));
+    for (const r of completedInvoiceRaw) {
+      const d = new Date(r.date).getTime();
+      const type = 'delivered';
+      if (!statusMap.has(type)) statusMap.set(type, new Map());
+      statusMap.get(type)!.set(d, Number(r.count));
+    }
+
+    const order_status_list = Array.from(statusMap.entries())
+      .filter(([type]) => type !== 'bill')
+      .map(([type, dm]) => ({
+        type,
+        data: dateList.map((d) => ({
+          x: d,
+          y: dm.get(new Date(d).getTime()) || 0,
+        })),
+      }));
 
     const bestSellingQuery = this.orderItemRepository
       .createQueryBuilder('oi')

@@ -24,7 +24,4 @@ export class ProductVariantCombination {
         onDelete: 'CASCADE',
     })
     attribute: Attribute;
-
-    @OneToMany(() => ProductInventory, (inventory) => inventory.combination)
-    product_inventories: ProductInventory[];
 }

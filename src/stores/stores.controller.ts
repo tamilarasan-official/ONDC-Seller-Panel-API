@@ -49,4 +49,9 @@ export class StoresController {
   ) {    
     return this.storesService.updateStore(id, updateStoreDto, files);
   }
+
+  @Delete(':id/delete-image')
+  async deleteImage(@Param('id') id: number) {
+    return this.storesService.deleteImage(id);
+  }
 }
