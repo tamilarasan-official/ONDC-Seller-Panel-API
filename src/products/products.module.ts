@@ -17,6 +17,7 @@ import { Variant } from 'src/attributes/entities/variant.entity';
 import { CustomizationCategory } from 'src/customization-categories/entities/customization-category.entity';
 import { CustomizationCategoriesModule } from 'src/customization-categories/customization-categories.module';
 import { UploadModule } from 'src/shared/upload.module';
+import { ProductAddon } from './entities/product-addon.entity';
 
 @Module({
   imports: [
@@ -33,6 +34,7 @@ import { UploadModule } from 'src/shared/upload.module';
       Category,
       Variant,
       CustomizationCategory,
+      ProductAddon,
     ]),
     FieldAttributeModule,
     CustomizationCategoriesModule,

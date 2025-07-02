@@ -36,6 +36,7 @@ export class AlterProductTableChangeIsCustomizationToIsAddonItem1751260996331 im
         await queryRunner.query(`ALTER TABLE "product_variant" RENAME COLUMN "format_id" TO "fid"`);
         await queryRunner.query(`ALTER TABLE "product_addon" ADD "fid" character varying(50)`);
         await queryRunner.query(`ALTER TABLE "product" ADD "fid" character varying(50)`);
+        await queryRunner.query(`ALTER TABLE "product_addon" ADD "is_deleted" boolean NOT NULL DEFAULT false`);
         await queryRunner.query(`CREATE INDEX "IDX_607f68ba822c7175d2c576d92f" ON "product_addon" ("fid") `);
         await queryRunner.query(`CREATE INDEX "IDX_0639c95bc302edfca6d295d1ae" ON "product" ("fid") `);
         await queryRunner.query(`ALTER TABLE "customization_category" ADD CONSTRAINT "FK_066396bbfbefac523b6790de0c0" FOREIGN KEY ("productId") REFERENCES "product"("id") ON DELETE CASCADE ON UPDATE NO ACTION`);
@@ -57,6 +58,7 @@ export class AlterProductTableChangeIsCustomizationToIsAddonItem1751260996331 im
         await queryRunner.query(`ALTER TABLE "product_addon" DROP CONSTRAINT "FK_a3dbd505518d797c7b06b872612"`);
         await queryRunner.query(`ALTER TABLE "product_addon" DROP CONSTRAINT "FK_4c2c8b114ab946cd65352c17277"`);
         await queryRunner.query(`ALTER TABLE "customization_category" DROP CONSTRAINT "FK_066396bbfbefac523b6790de0c0"`);
+        await queryRunner.query(`ALTER TABLE "product_addon" DROP COLUMN "is_deleted"`);
         await queryRunner.query(`ALTER TABLE "product_inventory" DROP COLUMN "productAddonId"`);
         await queryRunner.query(`ALTER TABLE "product_inventory" DROP COLUMN "productVariantId"`);
         await queryRunner.query(`ALTER TABLE "customization_category" DROP COLUMN "productId"`);

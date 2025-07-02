@@ -4,9 +4,8 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import {
-  CreateProductCustomizationDto,
+  CreateProductAddonDto,
   CreateProductDto,
-  UpdateProductCustomizationDto,
 } from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -36,6 +35,8 @@ import {
 } from './dto/bulk-product.dto';
 import { FieldAttributeService } from '../field-attribute/field-attribute.service';
 import { Category } from 'src/category/entities/category.entity';
+import { ProductAddon } from './entities/product-addon.entity';
+import { query } from 'express';
 
 interface ProductRow {
   [key: string]: string | number;
@@ -89,6 +90,9 @@ export class ProductsService {
 
     @InjectRepository(Category)
     private readonly categoryRepository: Repository<Category>,
+
+    @InjectRepository(ProductAddon)
+    private readonly productAddonRepository: Repository<ProductAddon>,
 
     private readonly uploadService: UploadService,
     private readonly fieldAttributeService: FieldAttributeService,
@@ -148,6 +152,8 @@ export class ProductsService {
         'thumbnail_image',
       );
     }
+
+    product.fid = `${product.id}`;
 
     await this.productRepository.save(product);
 
@@ -260,16 +266,39 @@ export class ProductsService {
     );
   }
 
-  async findAll(page: number = 1, limit: number = 10, storeId?: number) {
-    const [results, total] = await this.productRepository.findAndCount({
-      where: storeId ? { store: { id: storeId } } : {},
-      relations: ['category'],
-      skip: (page - 1) * limit,
-      take: limit,
-      order: {
-        id: 'DESC',
-      },
-    });
+  async findAll(
+    page: number = 1,
+    limit: number = 10,
+    storeId?: number,
+    type?: string,
+    group?: string,
+  ) {
+    const queryBuilder = this.productRepository
+      .createQueryBuilder('product')
+      .leftJoinAndSelect('product.category', 'category');
+
+    if (storeId) {
+      queryBuilder.where('product.storeId = :storeId', { storeId });
+    }
+
+    if (type && type == 'addon') {
+      queryBuilder.andWhere('product.is_addon_item = :isAddon', {
+        isAddon: true,
+      });
+    }
+
+    queryBuilder.orderBy('product.id', 'DESC');
+
+    let results: Product[] = [];
+    let total = 0;
+
+    total = await queryBuilder.getCount();
+
+    if (!group || (group !== 'all' && !type) || type !== 'addon') {
+      queryBuilder.skip((page - 1) * limit).take(limit);
+    }
+
+    results = await queryBuilder.getMany();
 
     if (!results.length) {
       return new ResponseDto(true, 'No products found', 200, []);
@@ -298,6 +327,10 @@ export class ProductsService {
       .leftJoinAndSelect('product.images', 'images')
       .leftJoinAndSelect('product.tags', 'tags')
       .leftJoinAndSelect('product.variants', 'variants')
+      .leftJoinAndSelect('product.addons', 'addons', 'addons.is_deleted = false')
+      .leftJoinAndSelect('addons.customization_category', 'addon_customization_category')
+      .leftJoinAndSelect('addons.addon', 'productAddon')
+      .leftJoinAndSelect('product.customization_categories', 'customization_categories')
       .leftJoinAndSelect('variants.combinations', 'combinations')
       .leftJoinAndSelect('combinations.attribute', 'attribute')
       .leftJoinAndSelect('combinations.variant', 'variant')
@@ -454,7 +487,6 @@ export class ProductsService {
             let variant: ProductVariant;
 
             const { combinations, id, image, ...restVariant } = variantData;
-            console.log('Processing variant data:', variantData);
             if (variantData.id) {
               const existingVariant =
                 await this.productVariantRepository.findOne({
@@ -492,7 +524,6 @@ export class ProductsService {
                 productVariant: { id: variant.id },
               });
             } else {
-              console.log('Creating new variant', restVariant);
               variant = this.productVariantRepository.create({
                 ...restVariant,
                 product,
@@ -511,10 +542,11 @@ export class ProductsService {
                   'variant',
                 );
               }
-              console.log('New variant created', variant);
             }
 
             variant = await this.productVariantRepository.save(variant);
+
+            variant.fid = `v-${product.id}-${variant.id}`;
 
             if (
               variantData.combinations &&
@@ -881,7 +913,7 @@ export class ProductsService {
         'is_cancellable',
         'is_returnable',
         'have_variant',
-        'have_customization',
+        'is_addon_item',
       ];
       for (const field of booleanFields) {
         if (product[field] !== undefined && product[field] !== '') {
@@ -1097,7 +1129,7 @@ export class ProductsService {
           uom_value: Number(product.uom_value || 0),
 
           have_variant: convertToBoolean(product.have_variant),
-          is_addon_item: convertToBoolean(product.have_customization),
+          is_addon_item: convertToBoolean(product.is_addon_item),
 
           custom_fields: customFields,
         };
@@ -1173,5 +1205,127 @@ export class ProductsService {
       totalProducts: products.length,
       uploadedProducts: savedProducts.length,
     });
+  }
+
+  async addons(
+    productId: number,
+    createProductAddonDto: CreateProductAddonDto,
+  ) {
+    const { customization_category_id, addons } = createProductAddonDto;
+
+    const product = await this.productRepository.findOne({
+      where: { id: productId },
+    });
+
+    if (!product) {
+      throw new NotFoundException(
+        new ResponseDto(false, `Product with ID ${productId} not found`, 404),
+      );
+    }
+
+    const customizationCategory =
+      await this.customizationCategoryRepository.findOne({
+        where: { id: customization_category_id },
+      });
+
+    if (!customizationCategory) {
+      throw new NotFoundException(
+        new ResponseDto(false, `Category not found`, 404),
+      );
+    }
+
+    if (addons && addons.length === 0) {
+      throw new BadRequestException(
+        new ResponseDto(false, 'At least one addon is required', 400),
+      );
+    }
+
+    await Promise.all(
+      addons.map(async (addon) => {
+        const { id, product_id, is_default, ...restAddonDto } = addon;
+
+        const addonProduct = await this.productRepository.findOne({
+          where: { id: product_id },
+        });
+
+        if (!addonProduct) {
+          throw new NotFoundException(
+            new ResponseDto(
+              false,
+              `Addon product with ID ${product_id} not found`,
+              404,
+            ),
+          );
+        }
+
+        if (addon.id) {
+          const existingAddon = await this.productAddonRepository.findOne({
+            where: { id: addon.id },
+          });
+
+          if (!existingAddon) {
+            throw new NotFoundException(
+              new ResponseDto(
+                false,
+                `Addon with ID ${addon.id} not found`,
+                404,
+              ),
+            );
+          }
+
+          Object.assign(existingAddon, {
+            is_default,
+          });
+
+          await this.productAddonRepository.save(existingAddon);
+        } else {
+          const newAddon = this.productAddonRepository.create({
+            product,
+            customization_category: customizationCategory,
+            addon: addonProduct,
+            is_default: addon.is_default || false,
+          });
+          const savedAddon = await this.productAddonRepository.save(newAddon);
+
+          savedAddon.fid = `a-${product.id}-${savedAddon.id}`;
+          await this.productAddonRepository.save(savedAddon);
+        }
+
+        const { original_price, price, discount_type, discount_value } =
+          restAddonDto;
+
+        if (
+          original_price !== undefined &&
+          price !== undefined &&
+          discount_type !== undefined &&
+          discount_value !== undefined
+        ) {
+          Object.assign(addonProduct, restAddonDto);
+          await this.productRepository.save(addonProduct);
+        }
+      }),
+    );
+
+    return new ResponseDto(true, 'Product addons created successfully', 201);
+  }
+
+  async deleteAddon(id: number, addonId: number) {
+    const productAddon = await this.productAddonRepository.findOne({
+      where: {
+        id: addonId,
+        product: { id: id },
+      },
+    });
+
+    if (!productAddon) {
+      throw new NotFoundException(
+        new ResponseDto(false, `Addon with ID ${addonId} not found`, 404),
+      );
+    }
+
+    productAddon.is_deleted = true;
+    await this.productAddonRepository.save(productAddon);
+
+    return new ResponseDto(true, 'Product addon deleted successfully', 200);
   }
 }

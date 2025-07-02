@@ -78,8 +78,4 @@ export class ProductVariant {
   })
   inventories: ProductInventory[];
 
-  @AfterInsert()
-  async setFormatId() {
-    this.fid = `v-${this.product.id}-${this.id}`;
-  }
 }

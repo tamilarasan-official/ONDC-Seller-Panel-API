@@ -1,6 +1,21 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete, UseInterceptors, UploadedFiles, UploadedFile, Query } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Patch,
+  Param,
+  Delete,
+  UseInterceptors,
+  UploadedFiles,
+  UploadedFile,
+  Query,
+} from '@nestjs/common';
 import { ProductsService } from './products.service';
-import { CreateProductCustomizationDto, CreateProductDto, UpdateProductCustomizationDto } from './dto/create-product.dto';
+import {
+  CreateProductAddonDto,
+  CreateProductDto,
+} from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
 import { AnyFilesInterceptor, FileInterceptor } from '@nestjs/platform-express';
 import { CreateVariantDto, ProductVariantDto } from './dto/product-variant.dto';
@@ -12,13 +27,22 @@ export class ProductsController {
 
   @Post()
   @UseInterceptors(AnyFilesInterceptor())
-  create(@Body() createProductDto: CreateProductDto, @UploadedFiles() files: Express.Multer.File[]) {
+  create(
+    @Body() createProductDto: CreateProductDto,
+    @UploadedFiles() files: Express.Multer.File[],
+  ) {
     return this.productsService.create(createProductDto, files);
   }
 
   @Get()
-  findAll(@Query('page') page: number = 1, @Query('limit') limit: number = 10, @Query('store_id') storeId: number) {
-    return this.productsService.findAll(page, limit, +storeId);
+  findAll(
+    @Query('page') page: number = 1,
+    @Query('limit') limit: number = 10,
+    @Query('store_id') storeId: number,
+    @Query('type') type?: string,
+    @Query('group') group?: string,
+  ) {
+    return this.productsService.findAll(page, limit, +storeId, type, group);
   }
 
   @Get(':id')
@@ -28,7 +52,11 @@ export class ProductsController {
 
   @Patch(':id')
   @UseInterceptors(AnyFilesInterceptor())
-  update(@Param('id') id: string, @Body() updateProductDto: UpdateProductDto, @UploadedFiles() files: Express.Multer.File[]) {
+  update(
+    @Param('id') id: string,
+    @Body() updateProductDto: UpdateProductDto,
+    @UploadedFiles() files: Express.Multer.File[],
+  ) {
     return this.productsService.update(+id, updateProductDto, files);
   }
 
@@ -44,10 +72,11 @@ export class ProductsController {
     @Body('variants') variants: CreateVariantDto[],
     @UploadedFiles() files: Express.Multer.File[],
   ) {
-    // Map image files to variants
     if (files?.length) {
       variants.forEach((variant, index) => {
-        const imageFile = files.find(f => f.fieldname === `variants[${index}][image]`);
+        const imageFile = files.find(
+          (f) => f.fieldname === `variants[${index}][image]`,
+        );
         if (imageFile) {
           variant.image = imageFile;
         }
@@ -63,5 +92,21 @@ export class ProductsController {
     @UploadedFile() file: Express.Multer.File,
   ) {
     return this.productsService.bulkUpload(bulkProductUploadDto, file);
+  }
+
+  @Post(':id/addons')
+  async addons(
+    @Param('id') id: string,
+    @Body() createProductAddonDto: CreateProductAddonDto,
+  ) {
+    return this.productsService.addons(+id, createProductAddonDto);
+  }
+
+  @Delete(':id/addons/:addon_id')
+  async deleteAddon(
+    @Param('id') id: string,
+    @Param('addon_id') addonId: string,
+  ) {
+    return this.productsService.deleteAddon(+id, +addonId);
   }
 }

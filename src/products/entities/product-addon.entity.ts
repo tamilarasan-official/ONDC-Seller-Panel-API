@@ -48,8 +48,7 @@ export class ProductAddon {
   })
   inventories: ProductInventory[];
 
-  @AfterInsert()
-  async setFormatId() {
-    this.fid = `a-${this.product.id}-${this.id}`;
-  }
+  @Column({ type: 'boolean', default: false })
+  is_deleted: boolean;
+
 }

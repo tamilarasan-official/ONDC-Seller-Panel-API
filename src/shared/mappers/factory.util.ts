@@ -24,8 +24,6 @@ import { Product } from 'src/products/entities/product.entity';
 import { ProductCategory } from 'src/product-categories/entities/product-category.entity';
 import { SubCategoryResponseDto } from 'src/product-categories/dto/response/subcategory-response.dto';
 import {
-  ProductCustomizationAddonResponseDto,
-  ProductCustomizationResponseDto,
   ProductIdResponseDto,
   ProductListResponseDto,
   productPriceResponseDto,
@@ -51,9 +49,6 @@ import { Role } from 'src/roles/entities/role.entity';
 import { RoleResponseDto } from 'src/roles/dto/response/role-response.dto';
 import { User } from 'src/users/entities/user.entity';
 import { UserResponseDto } from 'src/users/dto/response/user-response.dto';
-import { Repository } from 'typeorm';
-import { ProductInventory } from '../../products/entities/product-inventory.entity';
-import { InjectRepository } from '@nestjs/typeorm';
 
 export class DtoFactory {
 
@@ -93,6 +88,8 @@ export class DtoFactory {
       name: product.name,
       thumbnail_image: product.thumbnail_image,
       original_price: product.original_price,
+      discount_type: product.discount_type,
+      discount_value: product.discount_value,
       price: product.price,
       category: this.subCategoryListDto(product.category),
       stock: product.stock_quantity,
