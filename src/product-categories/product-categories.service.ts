@@ -138,7 +138,12 @@ export class ProductCategoriesService {
   async findOne(id: number): Promise<ResponseDto<ProductCategory>> {
     const productCategory = await this.productCategoryRepository.findOne({
       where: { id },
-      relations: ['parentCategory', 'children', 'attributes', 'attributes.attribute'],
+      relations: [
+        'parentCategory',
+        'children',
+        'attributes',
+        'attributes.attribute',
+      ],
     });
     if (!productCategory) {
       throw new NotFoundException(
@@ -290,5 +295,24 @@ export class ProductCategoriesService {
       200,
       `Category with ID ${id} deleted`,
     );
+  }
+
+  async deleteIcon(id: number): Promise<ResponseDto<string>> {
+    const productCategory = await this.productCategoryRepository.findOne({
+      where: { id },
+    });
+    
+    if (!productCategory) {
+      throw new NotFoundException(
+        new ResponseDto(false, `Product category with ID ${id} not found`, 404),
+      );
+    }
+
+    if (productCategory.icon) {
+      productCategory.icon = '';
+      await this.productCategoryRepository.save(productCategory);
+    }
+
+    return new ResponseDto(true, 'Icon deleted successfully', 200);
   }
 }

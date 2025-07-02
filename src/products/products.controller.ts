@@ -109,4 +109,9 @@ export class ProductsController {
   ) {
     return this.productsService.deleteAddon(+id, +addonId);
   }
+
+  @Delete(':id/delete-image')
+  async deleteImage(@Param('id') id: number) {
+    return this.productsService.deleteImage(+id);
+  }
 }

@@ -704,4 +704,21 @@ export class StoresService {
 
     return this.uploadService.uploadFile(file.buffer, file.mimetype, s3Key);
   }
+
+  async deleteImage(id: number): Promise<ResponseDto<any>> {
+    const store = await this.storeRepository.findOne({
+      where: { id },
+    });
+
+    if (!store) {
+      throw new NotFoundException(
+        new ResponseDto(false, `Store with ID ${id} not found`, 404),
+      );
+    }
+
+    store.logo = '';
+    await this.storeRepository.save(store);
+
+    return new ResponseDto(true, 'Image deleted successfully', 200);
+  }
 }

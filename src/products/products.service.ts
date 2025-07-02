@@ -300,7 +300,7 @@ export class ProductsService {
     }
 
     results = await queryBuilder.getMany();
-  
+
     if (!results.length) {
       return new ResponseDto(true, 'No products found', 200, []);
     }
@@ -328,10 +328,20 @@ export class ProductsService {
       .leftJoinAndSelect('product.images', 'images')
       .leftJoinAndSelect('product.tags', 'tags')
       .leftJoinAndSelect('product.variants', 'variants')
-      .leftJoinAndSelect('product.addons', 'addons', 'addons.is_deleted = false')
-      .leftJoinAndSelect('addons.customization_category', 'addon_customization_category')
+      .leftJoinAndSelect(
+        'product.addons',
+        'addons',
+        'addons.is_deleted = false',
+      )
+      .leftJoinAndSelect(
+        'addons.customization_category',
+        'addon_customization_category',
+      )
       .leftJoinAndSelect('addons.addon', 'productAddon')
-      .leftJoinAndSelect('product.customization_categories', 'customization_categories')
+      .leftJoinAndSelect(
+        'product.customization_categories',
+        'customization_categories',
+      )
       .leftJoinAndSelect('variants.combinations', 'combinations')
       .leftJoinAndSelect('combinations.attribute', 'attribute')
       .leftJoinAndSelect('combinations.variant', 'variant')
@@ -1328,5 +1338,23 @@ export class ProductsService {
     await this.productAddonRepository.save(productAddon);
 
     return new ResponseDto(true, 'Product addon deleted successfully', 200);
+  }
+
+  async deleteImage(id: number) {
+    const productImage = await this.productImageRepository.findOne({
+      where: { id: id },
+    });
+
+    if (!productImage) {
+      throw new ResponseDto(
+        false,
+        `Product Image with ID ${id} not found`,
+        404,
+      );
+    }
+
+    await this.productImageRepository.remove(productImage);
+
+    return new ResponseDto(true, 'Product image deleted successfully', 200);
   }
 }
