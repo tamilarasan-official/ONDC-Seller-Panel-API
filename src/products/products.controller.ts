@@ -91,4 +91,9 @@ export class ProductsController {
   ) {
     return this.productsService.bulkUpload(bulkProductUploadDto, file);
   }
+
+  @Delete(':id/delete-image')
+  async deleteImage(@Param('id') id: number) {
+    return this.productsService.deleteImage(+id);
+  }
 }

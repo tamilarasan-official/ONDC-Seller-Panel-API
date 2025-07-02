@@ -213,4 +213,19 @@ export class CategoryService {
     await this.categoryRepository.remove(category);
     return new ResponseDto(true, 'Category deleted successfully', 200);
   }
+
+  async deleteIcon(id: number) {
+    const category = await this.categoryRepository.findOne({ where: { id } });
+    if (!category)
+      throw new NotFoundException(
+        new ResponseDto(false, 'Category not found', 404),
+      );
+
+    if (category.icon) {
+      category.icon = '';
+      await this.categoryRepository.save(category);
+    }
+
+    return new ResponseDto(true, 'Icon deleted successfully', 200);
+  }
 }

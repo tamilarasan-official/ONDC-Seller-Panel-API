@@ -45,4 +45,9 @@ export class CategoryController {
   remove(@Param('id') id: string) {
     return this.categoryService.remove(+id);
   }
+
+  @Delete(':id/delete-icon')
+  async deleteIcon(@Param('id') id: string) {
+    return this.categoryService.deleteIcon(+id);
+  }
 }
