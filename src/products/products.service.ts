@@ -275,7 +275,8 @@ export class ProductsService {
   ) {
     const queryBuilder = this.productRepository
       .createQueryBuilder('product')
-      .leftJoinAndSelect('product.category', 'category');
+      .leftJoinAndSelect('product.category', 'category')
+      .leftJoinAndSelect('product.variants', 'variants');
 
     if (storeId) {
       queryBuilder.where('product.storeId = :storeId', { storeId });
@@ -299,7 +300,7 @@ export class ProductsService {
     }
 
     results = await queryBuilder.getMany();
-
+  
     if (!results.length) {
       return new ResponseDto(true, 'No products found', 200, []);
     }

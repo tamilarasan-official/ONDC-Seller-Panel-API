@@ -11,7 +11,20 @@ export class ProductListResponseDto {
     category: SubCategoryResponseDto;
     stock: number;
     status: boolean;
+    have_variant: boolean;
+    variants: ProductVariantResponseDto[];
 }   
+
+export class ProductVariantResponseDto {
+    id: number;
+    fid: string;
+    name: string;
+    image: string;
+    original_price: number;
+    price: number;
+    stock: number;
+    status: boolean;
+}
 
 export class ProductIdResponseDto {
     id: number;

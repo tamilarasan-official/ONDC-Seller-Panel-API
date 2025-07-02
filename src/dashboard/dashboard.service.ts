@@ -148,8 +148,16 @@ export class DashboardService {
     groupBy: 'day' | 'month' | 'year' = 'day',
   ): Promise<any> {
     const storeId = user.stores[0];
-    const { start, end } = dateRange || {};
+    let { start, end } = dateRange || {};
 
+     if (start) {
+      start = new Date(start);
+      start.setHours(0, 0, 0, 0);
+    }
+    if (end) {
+      end = new Date(end);
+      end.setHours(23, 59, 59, 999);
+    }
     const dateList = start && end ? generateDateRange(start, end, groupBy) : []; // should return Date[]
 
     const sku_count = await this.productRepository.count({

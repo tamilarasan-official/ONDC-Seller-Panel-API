@@ -27,6 +27,7 @@ import {
   ProductIdResponseDto,
   ProductListResponseDto,
   productPriceResponseDto,
+  ProductVariantResponseDto,
 } from 'src/products/dto/response/product-response.dto';
 import { CustomizationCategory } from 'src/customization-categories/entities/customization-category.entity';
 import {
@@ -49,6 +50,7 @@ import { Role } from 'src/roles/entities/role.entity';
 import { RoleResponseDto } from 'src/roles/dto/response/role-response.dto';
 import { User } from 'src/users/entities/user.entity';
 import { UserResponseDto } from 'src/users/dto/response/user-response.dto';
+import { ProductVariant } from 'src/products/entities/product-variants.entity';
 
 export class DtoFactory {
 
@@ -94,6 +96,21 @@ export class DtoFactory {
       category: this.subCategoryListDto(product.category),
       stock: product.stock_quantity,
       status: product.status,
+      have_variant: product.have_variant,
+      variants: product.variants.map((variant) => this.productVariantListDto(variant)),
+    };
+  }
+
+  static productVariantListDto(productVariant: ProductVariant): ProductVariantResponseDto {
+    return {
+      id: productVariant.id,
+      fid: productVariant.fid,
+      name: productVariant.name,
+      image: productVariant.image ?? '',
+      original_price: productVariant.original_price,
+      price: productVariant.price,
+      stock: productVariant.stock_quantity,
+      status: true,
     };
   }
 
