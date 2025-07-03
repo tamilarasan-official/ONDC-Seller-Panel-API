@@ -31,7 +31,8 @@ export class DashboardService {
 
   async getSuperAdminOverview(
     startDate?: Date,
-    endDate?: Date
+    endDate?: Date,
+    groupBy: 'day' | 'week' | 'month' = 'day'
   ): Promise<{
     dataset: {
       summary: {
@@ -44,22 +45,22 @@ export class DashboardService {
         new_seller: { x: string; y: number }[];
         total_seller: { x: string; y: number }[];
         sales_record: { x: string; y: number }[];
-      }
+        total_orders: { x: string; y: number }[];
+      };
     };
   }> {
     const now = new Date();
 
-    const start = startDate ? new Date(startDate) : new Date(now);
-    const end = endDate ? new Date(endDate) : new Date(now);
-
-    start.setHours(0, 0, 0, 0);
-    end.setHours(23, 59, 59, 999);
+    const start = startDate
+      ? new Date(`${startDate.toISOString().split('T')[0]}T00:00:00Z`)
+      : new Date(`${now.toISOString().split('T')[0]}T00:00:00Z`);
+    const end = endDate
+      ? new Date(`${endDate.toISOString().split('T')[0]}T23:59:59Z`)
+      : new Date(`${now.toISOString().split('T')[0]}T23:59:59Z`);
 
     const [total_sellers, total_orders, total_customers] = await Promise.all([
       this.storeRepository.count({
-        where: {
-          status: In(['active', 'inactive']),
-        },
+        where: { status: In(['active', 'inactive']) },
       }),
       this.orderRepository.count(),
       this.customerRepository.count(),
@@ -67,60 +68,71 @@ export class DashboardService {
 
     const new_seller = await this.storeRepository.count({
       where: {
-        status: 'pending',
-        created_at: Between(start, end),
+        status: 'pending'
       },
     });
 
-    const dateList = generateDateList(start, end);
+    const dateList = generateDateRange(start, end, 'day');
 
     const newSellerCounts: number[] = [];
-    for (const d of dateList) {
-      const dayStart = new Date(d);
-      dayStart.setHours(0, 0, 0, 0);
-      const dayEnd = new Date(d);
-      dayEnd.setHours(23, 59, 59, 999);
-
-      const count = await this.storeRepository.count({
-        where: {
-          status: 'pending',
-          created_at: Between(dayStart, dayEnd),
-        },
-      });
-
-      newSellerCounts.push(count);
-    }
-
     const totalSellerCounts: number[] = [];
-    for (const d of dateList) {
-      const dayEnd = new Date(d);
-      dayEnd.setHours(23, 59, 59, 999);
-
-      const count = await this.storeRepository.count({
-        where: {
-          status: In(['active', 'inactive']),
-          created_at: LessThanOrEqual(dayEnd),
-        },
-      });
-
-      totalSellerCounts.push(count);
-    }
-
+    const orderCounts: number[] = [];
     const salesCounts: number[] = [];
-    for (const d of dateList.slice(-7)) {
-      const dayStart = new Date(d);
-      dayStart.setHours(0, 0, 0, 0);
-      const dayEnd = new Date(d);
-      dayEnd.setHours(23, 59, 59, 999);
 
-      const raw = await this.orderRepository
-        .createQueryBuilder('order')
-        .select('SUM(order.total_amount)', 'sum')
-        .where('order.created_at BETWEEN :start AND :end', { start: dayStart, end: dayEnd })
-        .getRawOne();
+    for (const d of dateList) {
+      const dayStart = new Date(`${d}T00:00:00Z`);
+      const dayEnd = new Date(`${d}T23:59:59Z`);
 
-      salesCounts.push(Number(raw?.sum || 0));
+      const [newCount, totalCount, orderCount, salesRaw] = await Promise.all([
+        this.storeRepository.count({
+          where: {
+            status: 'pending',
+            created_at: Between(dayStart, dayEnd),
+          },
+        }),
+        this.storeRepository.count({
+          where: {
+            status: In(['active', 'inactive']),
+            created_at: LessThanOrEqual(dayEnd),
+          },
+        }),
+        this.orderRepository.count({
+          where: {
+            created_at: Between(dayStart, dayEnd),
+          },
+        }),
+        this.orderRepository
+          .createQueryBuilder('order')
+          .select('SUM(order.total_amount)', 'sum')
+          .where('order.created_at BETWEEN :start AND :end', { start: dayStart, end: dayEnd })
+          .getRawOne(),
+      ]);
+
+      newSellerCounts.push(newCount);
+      totalSellerCounts.push(totalCount);
+      orderCounts.push(orderCount);
+      salesCounts.push(Number(salesRaw?.sum || 0));
     }
+
+    const totalOrdersGroupedRaw = await this.orderRepository
+      .createQueryBuilder('order')
+      .select(`DATE_TRUNC(:groupBy, order.created_at)`, 'date')
+      .setParameter('groupBy', groupBy)
+      .addSelect('COUNT(order.id)', 'count')
+      .where('order.created_at BETWEEN :start AND :end', { start, end })
+      .groupBy('date')
+      .orderBy('date', 'ASC')
+      .getRawMany();
+
+    const groupedDateList = generateDateRange(start, end, groupBy);
+    const orderMap = new Map<number, number>(
+      totalOrdersGroupedRaw.map((r) => [new Date(r.date).getTime(), Number(r.count)])
+    );
+
+    const totalOrdersGrouped = groupedDateList.map((d) => ({
+      x: d,
+      y: orderMap.get(new Date(d).getTime()) || 0,
+    }));
 
     const formatXY = (counts: number[], dates: string[]): { x: string; y: number }[] =>
       counts.map((y, i) => ({ x: dates[i], y }));
@@ -136,11 +148,13 @@ export class DashboardService {
         chart: {
           new_seller: formatXY(newSellerCounts, dateList),
           total_seller: formatXY(totalSellerCounts, dateList),
-          sales_record: formatXY(salesCounts, dateList.slice(-7)),
+          sales_record: formatXY(salesCounts, dateList),
+          total_orders: totalOrdersGrouped,
         },
-      }
+      },
     };
   }
+
 
   async getSellerOverview(
     user: any,
@@ -149,7 +163,7 @@ export class DashboardService {
   ): Promise<any> {
     const storeId = user.stores[0];
     let { start, end } = dateRange || {};
-
+    
     const todayStart = new Date();
     todayStart.setHours(0, 0, 0, 0);
 
