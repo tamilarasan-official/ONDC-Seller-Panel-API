@@ -9,7 +9,7 @@ import { Product } from 'src/products/entities/product.entity';
 import { OrderItem } from 'src/orders/entities/order-item.entity';
 import { Invoice } from 'src/invoices/entities/invoice.entity';
 import { generateDateList, generateDateRange } from 'src/shared/utils/util';
-import { Role } from 'src/config/constants';
+import { UserRole } from 'src/config/constants';
 
 @Injectable()
 export class DashboardService {
@@ -384,9 +384,9 @@ export class DashboardService {
     );
 
     const isSuperAdmin =
-      roleIds.includes(Role.SuperAdmin) || roleIds.includes(Role.SuperUser);
+      roleIds.includes(UserRole.SuperAdmin) || roleIds.includes(UserRole.SuperUser);
     const isSeller =
-      roleIds.includes(Role.StoreAdmin) || roleIds.includes(Role.StoreUser);
+      roleIds.includes(UserRole.StoreAdmin) || roleIds.includes(UserRole.StoreUser);
 
     const startDate =
       start && !isNaN(Date.parse(start)) ? new Date(start) : undefined;

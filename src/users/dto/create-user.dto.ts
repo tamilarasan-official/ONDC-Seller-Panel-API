@@ -8,7 +8,7 @@ import {
 } from 'class-validator';
 
 export class CreateUserDto {
-  @IsString()
+  @IsOptional()
   @IsNotEmpty()
   name: string;
 
