@@ -405,14 +405,15 @@ export class InvoicesService {
 
     if (['local', 'dev', 'demo'].includes(env)) {
       const dummyPath = path.join(__dirname, '..', '..', 'uploads', 'packing-labels', 'c81d0b67-6696-4bd9-a17e-d4c4c66c80db.pdf');
+      console.log('Dummy path:', dummyPath);
       if (!fs.existsSync(dummyPath)) {
-        throw new NotFoundException('Dummy PDF not found in assets directory');
+        throw new NotFoundException('File not found in assets directory');
       }
       response = fs.readFileSync(dummyPath);
     } else {
       const realResponse = await postToLogistics('/goswift/shipments/packing-label', {
         ids: [invoice.tracking_id],
-      });
+      }, true);
 
       if (!realResponse || !Buffer.isBuffer(realResponse)) {
         throw new NotFoundException('Invalid response from logistics API');

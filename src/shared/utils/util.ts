@@ -36,15 +36,18 @@ export function generateDateRange(
   return dates;
 }
 
-export async function postToLogistics(path: string, payload?: any): Promise<any> {
+export async function postToLogistics(path: string, payload?: any, file?: boolean): Promise<any> {
   try {
     const url = `${process.env.LOGISTICS_BASE_URL}${path}`;
-    const response = await axios.post(url, payload, {
-      responseType: 'arraybuffer',
+    const axiosConfig: any = {
       headers: {
-        'Content-Type': 'application/json',
+      'Content-Type': 'application/json',
       },
-    });
+    };
+    if (file) {
+      axiosConfig.responseType = 'arraybuffer';
+    }
+    const response = await axios.post(url, payload, axiosConfig);
     return response.data;
   } catch (error: any) {
     console.error('Axios Logistics Error:', error?.response?.data || error.message);
