@@ -404,8 +404,7 @@ export class InvoicesService {
     let response: Buffer;
 
     if (['local', 'dev', 'demo'].includes(env)) {
-      const dummyPath = path.join(__dirname, '..', '..', 'uploads', 'packing-labels', 'c81d0b67-6696-4bd9-a17e-d4c4c66c80db.pdf');
-      console.log('Dummy path:', dummyPath);
+      const dummyPath = path.join(__dirname, '..','..', '..', 'uploads', 'packing-labels', 'c81d0b67-6696-4bd9-a17e-d4c4c66c80db.pdf');
       if (!fs.existsSync(dummyPath)) {
         throw new NotFoundException('File not found in assets directory');
       }
