@@ -7,9 +7,10 @@ import { Repository } from 'typeorm';
 import * as bcrypt from 'bcrypt';
 import { ResponseDto } from 'src/shared/response.dto';
 import { UserStore } from './entities/user-store.entity';
-import { Role } from 'src/roles/entities/role.entity';
 import { Store } from 'src/stores/entities/store.entity';
 import { DtoFactory } from 'src/shared/mappers/factory.util';
+import { Role } from 'src/roles/entities/role.entity';
+import { UserRole } from 'src/config/constants';
 
 @Injectable()
 export class UsersService {
@@ -22,15 +23,17 @@ export class UsersService {
     private readonly roleRepository: Repository<Role>,
     @InjectRepository(Store)
     private readonly storeRepository: Repository<Store>,
-  ) {}
+  ) { }
 
   async create(createUserDto: CreateUserDto) {
     // const plainPassword = 'Store@Valar2025'
     const plainPassword = Math.random().toString(36).slice(-8);
     const hashedPassword = await bcrypt.hash(plainPassword, 10);
 
+    const roleName = UserRole[createUserDto.role];
+
     const user = this.userRepository.create({
-      name: createUserDto.name,
+      name: roleName,
       email: createUserDto.email,
       phone_number: createUserDto.phone_number,
       password: hashedPassword,
@@ -168,7 +171,7 @@ export class UsersService {
       relations: ['stores', 'stores.store']
     });
 
-    if(!user) return null;
+    if (!user) return null;
 
     const store_ids = user.stores?.map((userStore) => userStore.store?.id) || [];
 
@@ -181,7 +184,7 @@ export class UsersService {
   async profile(user: any) {
 
     const profile = await this.userRepository.findOne({
-      where: {id: user.id},
+      where: { id: user.id },
       relations: ['roles', 'stores', 'stores.store']
     });
 
@@ -194,7 +197,7 @@ export class UsersService {
     return new ResponseDto(true, 'Profile fetched successfully', 200, result);
   }
 
-  async changePassword (user: any, changePasswordDto: any) {
+  async changePassword(user: any, changePasswordDto: any) {
     const { old_password, new_password, confirm_password } = changePasswordDto;
 
     if (new_password !== confirm_password) {
