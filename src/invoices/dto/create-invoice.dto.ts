@@ -1,11 +1,9 @@
-
+import { IsInt, IsNumber, IsString, ValidateNested } from 'class-validator';
+import { Type } from 'class-transformer';
 
 export class CreateInvoiceDto {
 
 }
-
-import { IsInt, IsNumber, IsString, ValidateNested } from 'class-validator';
-import { Type } from 'class-transformer';
 
 class WeightDto {
   @IsNumber()
@@ -43,4 +41,21 @@ export class CreateLogisticDto {
   @ValidateNested()
   @Type(() => DimensionsDto)
   dimensions: DimensionsDto;
+}
+
+export class CreateShipmentDimensionsDto {
+  @IsInt()
+  invoice_id: number;
+
+  @IsNumber()
+  weight?: number | 1;
+
+  @IsNumber()
+  length?: number | 1;
+
+  @IsNumber()
+  height?: number | 1;
+
+  @IsNumber()
+  width?: number | 1;
 }
