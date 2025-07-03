@@ -372,7 +372,6 @@ export class ProductsService {
         'category',
         'images',
         'tags',
-        'inventory',
         'manufacturer',
         'variants'
       ],
