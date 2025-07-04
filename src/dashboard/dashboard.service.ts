@@ -153,204 +153,208 @@ export class DashboardService {
       },
     };
   }
-
-   async getSellerOverview(
+  
+  async getSellerOverview(
     user: any,
     dateRange?: { start?: Date; end?: Date },
     groupBy: 'day' | 'month' | 'year' = 'day',
   ): Promise<any> {
     const storeId = user.stores[0];
-    let { start, end } = dateRange || {};
 
-    const todayStart = new Date();
-    todayStart.setHours(0, 0, 0, 0);
+    let start: Date | undefined = dateRange?.start ? new Date(dateRange.start) : undefined;
+    let end: Date | undefined = dateRange?.end ? new Date(dateRange.end) : undefined;
 
-    const todayEnd = new Date();
-    todayEnd.setHours(23, 59, 59, 999);
+    const generateDateRange = (start: Date, end: Date, groupBy: string): string[] => {
+      const dates: string[] = [];
+      let current = new Date(start);
+
+      while (current <= end) {
+        if (groupBy === 'day') {
+          dates.push(`${current.getUTCFullYear()}-${String(current.getUTCMonth() + 1).padStart(2, '0')}-${String(current.getUTCDate()).padStart(2, '0')}`);
+          current.setUTCDate(current.getUTCDate() + 1);
+        } else if (groupBy === 'month') {
+          dates.push(`${current.getUTCFullYear()}-${String(current.getUTCMonth() + 1).padStart(2, '0')}`);
+          current.setUTCMonth(current.getUTCMonth() + 1);
+        } else if (groupBy === 'year') {
+          dates.push(`${current.getUTCFullYear()}`);
+          current.setUTCFullYear(current.getUTCFullYear() + 1);
+        }
+      }
+
+      return dates;
+    };
+
+    const formatDateKey = (d: Date) => {
+      if (groupBy === 'day') {
+        return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+      } else if (groupBy === 'month') {
+        return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+      } else {
+        return `${d.getUTCFullYear()}`;
+      }
+    };
 
     const dateList = start && end ? generateDateRange(start, end, groupBy) : [];
+
+    const applyDateRange = (query: any, alias = 'created_at') => {
+      if (start && end) {
+        query.andWhere(`${alias} BETWEEN :start AND :end`, { start, end });
+      }
+      return query;
+    };
 
     const sku_count = await this.productRepository.count({
       where: { store: { id: storeId } },
     });
 
-    const totalOrdersQuery = this.storeRepository
-      .createQueryBuilder('store')
-      .leftJoin('store.orders', 'o')
-      .where('store.id = :id', { id: storeId });
-
-    if (start && end) {
-      totalOrdersQuery.andWhere('o.created_at BETWEEN :start AND :end', { start, end });
-    }
-
-    const totalOrdersRaw = await totalOrdersQuery
+    // Total orders
+    const totalOrdersRaw = await applyDateRange(
+      this.storeRepository
+        .createQueryBuilder('store')
+        .leftJoin('store.orders', 'o')
+        .where('store.id = :id', { id: storeId }),
+      'o.created_at',
+    )
       .select('COUNT(o.id)', 'totalOrders')
       .getRawOne();
-    const total_orders = Number(totalOrdersRaw?.totalOrders || 0);
 
-    const totalCustomersQuery = this.storeRepository
-      .createQueryBuilder('store')
-      .leftJoin('store.orders', 'o')
-      .leftJoin('o.customer', 'c')
-      .where('store.id = :id', { id: storeId });
-
-    if (start && end) {
-      totalCustomersQuery.andWhere('o.created_at BETWEEN :start AND :end', { start, end });
-    }
-
-    const totalCustomersRaw = await totalCustomersQuery
+    const totalCustomersRaw = await applyDateRange(
+      this.storeRepository
+        .createQueryBuilder('store')
+        .leftJoin('store.orders', 'o')
+        .leftJoin('o.customer', 'c')
+        .where('store.id = :id', { id: storeId }),
+      'o.created_at',
+    )
       .select('COUNT(DISTINCT c.id)', 'totalCustomers')
       .getRawOne();
-    const total_customers = Number(totalCustomersRaw?.totalCustomers || 0);
 
-    const salesQuery = this.storeRepository
-      .createQueryBuilder('store')
-      .leftJoin('store.orders', 'o')
-      .where('store.id = :id', { id: storeId });
-
-    if (start && end) {
-      salesQuery.andWhere('o.created_at BETWEEN :start AND :end', { start, end });
-    }
-
-    const totalSalesRaw = await salesQuery
+    const totalSalesRaw = await applyDateRange(
+      this.storeRepository
+        .createQueryBuilder('store')
+        .leftJoin('store.orders', 'o')
+        .where('store.id = :id', { id: storeId }),
+      'o.created_at',
+    )
       .select('SUM(o.total_amount)', 'totalSales')
       .getRawOne();
+
+    const total_orders = Number(totalOrdersRaw?.totalOrders || 0);
+    const total_customers = Number(totalCustomersRaw?.totalCustomers || 0);
     const total_sales_value = Number(totalSalesRaw?.totalSales || 0);
 
+    // Sales over time
     let sales_over_time: { x: string; y: number }[] = [];
-
     if (start && end) {
-      const salesOverTimeRaw = await salesQuery
+      const salesOverTimeRaw = await applyDateRange(
+        this.storeRepository
+          .createQueryBuilder('store')
+          .leftJoin('store.orders', 'o')
+          .where('store.id = :id', { id: storeId }),
+        'o.created_at',
+      )
         .select(`DATE_TRUNC('${groupBy}', o.created_at) AS date`)
         .addSelect('SUM(o.total_amount)', 'total')
         .groupBy('date')
         .orderBy('date', 'ASC')
         .getRawMany();
 
-      const salesMap = new Map<string, number>(
-        salesOverTimeRaw.map((r) => [
-          new Date(r.date).toISOString().slice(0, 10),
-          Number(r.total),
-        ])
-      );
+      const salesMap = new Map<string, number>();
+      salesOverTimeRaw.forEach((r: any) => {
+        salesMap.set(formatDateKey(new Date(r.date)), Number(r.total));
+      });
 
-      sales_over_time = dateList.map((d) => ({
+      sales_over_time = dateList.map(d => ({
         x: d,
         y: salesMap.get(d) || 0,
       }));
     }
 
-    const orderStatusRaw = await this.orderRepository
+    const sales_category_list = { new: 0, completed: 0, in_progress: 0 };
+
+    const now = new Date();
+    const todayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 0, 0, 0));
+    const todayEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 23, 59, 59, 999));
+
+    const orderStatusTodayRaw = await this.orderRepository
       .createQueryBuilder('o')
       .where('o.storeId = :id', { id: storeId })
-      .andWhere('o.created_at BETWEEN :start AND :end', {
-        start: todayStart,
-        end: todayEnd,
-      })
+      .andWhere('o.created_at BETWEEN :start AND :end', { start: todayStart, end: todayEnd })
       .select('o.status', 'status')
       .addSelect('COUNT(o.id)', 'count')
       .groupBy('o.status')
       .getRawMany();
 
-    const sales_category_list: Record<string, number> = {
-      new: 0,
-      completed: 0,
-      in_progress: 0,
-    };
-
-    orderStatusRaw.forEach((r) => {
-      const status = (r.status as string).toLowerCase();
-      const count = Number(r.count);
-      if (status === 'pending') {
-        sales_category_list['new'] += count;
-      } else if (status !== 'part-completed') {
-        sales_category_list['in_progress'] += count;
-      }
+    orderStatusTodayRaw.forEach(({ status, count }) => {
+      const lowerStatus = status.toLowerCase();
+      if (lowerStatus === 'pending') sales_category_list.new += Number(count);
+      else if (lowerStatus !== 'part-completed' && lowerStatus !== 'pending') sales_category_list.in_progress += Number(count);
     });
 
-    const invoiceCompletedRaw = await this.invoiceRepository
+    const invoiceCompletedTodayRaw = await this.invoiceRepository
       .createQueryBuilder('inv')
       .leftJoin('inv.order', 'o')
       .where('o.storeId = :id', { id: storeId })
       .andWhere('inv.status = :status', { status: 'delivered' })
-      .andWhere('inv.created_at BETWEEN :start AND :end', {
-        start: todayStart,
-        end: todayEnd,
-      })
+      .andWhere('inv.created_at BETWEEN :start AND :end', { start: todayStart, end: todayEnd })
       .select('COUNT(inv.id)', 'count')
       .getRawOne();
 
-    sales_category_list['completed'] += Number(invoiceCompletedRaw?.count || 0);
+    sales_category_list.completed += Number(invoiceCompletedTodayRaw?.count || 0);
 
-    const invoiceRawQuery = this.invoiceRepository
-      .createQueryBuilder('inv')
-      .leftJoin('inv.order', 'o')
-      .where('o.storeId = :id', { id: storeId });
+    let order_status_list: { type: string; data: { x: string; y: number }[] }[] = [];
 
     if (start && end) {
-      invoiceRawQuery.andWhere('inv.created_at BETWEEN :start AND :end', { start, end });
-    }
+      const invoiceRaw = await applyDateRange(
+        this.invoiceRepository
+          .createQueryBuilder('inv')
+          .leftJoin('inv.order', 'o')
+          .where('o.storeId = :id', { id: storeId }),
+        'inv.created_at',
+      )
+        .select(`DATE_TRUNC('${groupBy}', inv.created_at) AS date`)
+        .addSelect('inv.type', 'type')
+        .addSelect('COUNT(inv.id)', 'count')
+        .groupBy('date')
+        .addGroupBy('inv.type')
+        .orderBy('date', 'ASC')
+        .getRawMany();
 
-    const invoiceRaw = await invoiceRawQuery
-      .select(`DATE_TRUNC('${groupBy}', inv.created_at) AS date`)
-      .addSelect('inv.type', 'type')
-      .addSelect('COUNT(inv.id)', 'count')
-      .groupBy('date')
-      .addGroupBy('inv.type')
-      .orderBy('date', 'ASC')
-      .getRawMany();
+      const completedInvoiceRaw = await applyDateRange(
+        this.invoiceRepository
+          .createQueryBuilder('inv')
+          .leftJoin('inv.order', 'o')
+          .where('o.storeId = :id', { id: storeId })
+          .andWhere('inv.status = :status', { status: 'delivered' }),
+        'inv.created_at',
+      )
+        .select(`DATE_TRUNC('${groupBy}', inv.created_at) AS date`)
+        .addSelect('COUNT(inv.id)', 'count')
+        .groupBy('date')
+        .orderBy('date', 'ASC')
+        .getRawMany();
 
-    const completedInvoiceQuery = this.invoiceRepository
-      .createQueryBuilder('inv')
-      .leftJoin('inv.order', 'o')
-      .where('o.storeId = :id', { id: storeId })
-      .andWhere('inv.status = :status', { status: 'delivered' });
+      const statusMap = new Map<string, Map<string, number>>();
 
-    if (start && end) {
-      completedInvoiceQuery.andWhere('inv.created_at BETWEEN :start AND :end', { start, end });
-    }
+      invoiceRaw.forEach((r: any) => {
+        const dateStr = formatDateKey(new Date(r.date));
+        const type = (r.type ?? 'delivered').toLowerCase();
+        if (!statusMap.has(type)) statusMap.set(type, new Map());
+        statusMap.get(type)!.set(dateStr, Number(r.count));
+      });
 
-    const completedInvoiceRaw = await completedInvoiceQuery
-      .select(`DATE_TRUNC('${groupBy}', inv.created_at) AS date`)
-      .addSelect('COUNT(inv.id)', 'count')
-      .groupBy('date')
-      .orderBy('date', 'ASC')
-      .getRawMany();
+      completedInvoiceRaw.forEach((r: any) => {
+        const dateStr = formatDateKey(new Date(r.date));
+        const type = 'delivered';
+        if (!statusMap.has(type)) statusMap.set(type, new Map());
+        statusMap.get(type)!.set(dateStr, Number(r.count));
+      });
 
-    const statusMap = new Map<string, Map<string, number>>();
-
-    invoiceRaw.forEach((r) => {
-      const dateObj = new Date(r.date);
-      const year = dateObj.getUTCFullYear();
-      const month = String(dateObj.getUTCMonth() + 1).padStart(2, '0');
-      const day = String(dateObj.getUTCDate()).padStart(2, '0');
-      const dateStr = `${year}-${month}-${day}`;
-
-      const type = r.type.toLowerCase();
-      if (!statusMap.has(type)) statusMap.set(type, new Map());
-      statusMap.get(type)!.set(dateStr, Number(r.count));
-    });
-
-    completedInvoiceRaw.forEach((r) => {
-      const dateObj = new Date(r.date);
-      const year = dateObj.getUTCFullYear();
-      const month = String(dateObj.getUTCMonth() + 1).padStart(2, '0');
-      const day = String(dateObj.getUTCDate()).padStart(2, '0');
-      const dateStr = `${year}-${month}-${day}`;
-
-      const type = 'delivered';
-      if (!statusMap.has(type)) statusMap.set(type, new Map());
-      statusMap.get(type)!.set(dateStr, Number(r.count));
-    });
-
-    const order_status_list = Array.from(statusMap.entries())
-      .map(([type, map]) => ({
+      order_status_list = Array.from(statusMap.entries()).map(([type, map]) => ({
         type,
-        data: dateList.map((d) => ({
-          x: d,
-          y: map.get(d) || 0,
-        })),
+        data: dateList.map(d => ({ x: d, y: map.get(d) || 0 })),
       }));
+    }
 
     const bestSellingRaw = await this.orderItemRepository
       .createQueryBuilder('oi')
@@ -389,7 +393,7 @@ export class DashboardService {
     user: any,
     params: CreateDashboardDto
   ): Promise<any> {
-    
+
     const { start, end, groupBy = 'day' } = params;
 
     const roleIds = user.roles.map(role =>
