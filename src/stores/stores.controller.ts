@@ -21,12 +21,14 @@ import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 
 @Controller('stores')
 export class StoresController {
-  constructor(private readonly storesService: StoresService) {}
+  constructor(private readonly storesService: StoresService) { }
 
-  @Post()
+  @Post(':userid')
   @UseInterceptors(AnyFilesInterceptor())
-  create(@Body() createStoreDto: CreateStoreDto, @UploadedFiles() files: Express.Multer.File[]) {
-    return this.storesService.create(createStoreDto, files);
+  create(
+    @Param('userid') userId: number,
+    @Body() createStoreDto: CreateStoreDto, @UploadedFiles() files: Express.Multer.File[]) {
+    return this.storesService.create(userId, createStoreDto, files);
   }
 
   @UseGuards(JwtAuthGuard)
@@ -46,7 +48,7 @@ export class StoresController {
     @Param('id', ParseIntPipe) id: number,
     @Body() updateStoreDto: UpdateStoreDto,
     @UploadedFiles() files: Express.Multer.File[]
-  ) {    
+  ) {
     return this.storesService.updateStore(id, updateStoreDto, files);
   }
 

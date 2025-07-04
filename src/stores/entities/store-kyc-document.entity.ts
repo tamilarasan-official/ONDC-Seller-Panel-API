@@ -21,6 +21,9 @@ export class StoreKYCDocument {
   @Column({ type: 'text', nullable: true })
   owner_pan_card: string;
 
+  @Column({ type: 'text', nullable: true })
+  store_front_image: string;
+
   @OneToOne(() => Store, (store) => store.kycDocument, {
     onDelete: 'CASCADE',
   })

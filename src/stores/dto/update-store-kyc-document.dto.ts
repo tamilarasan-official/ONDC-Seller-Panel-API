@@ -20,4 +20,8 @@ export class UpdateStoreKYCDocumentDto {
   @IsOptional()
   @IsString()
   owner_pan_card?: string;
+
+  @IsOptional()
+  @IsString()
+  store_front_image?: string;
 }

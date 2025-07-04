@@ -71,7 +71,7 @@ export class StoresService {
     private locationRepository: Repository<Location>,
   ) { }
 
-  async create(createStoreDto: CreateStoreDto, files: Express.Multer.File[]) {
+  async create(userId: number, createStoreDto: CreateStoreDto, files: Express.Multer.File[]) {
     const queryRunner = this.dataSource.createQueryRunner();
     await queryRunner.connect();
     await queryRunner.startTransaction();
@@ -246,20 +246,29 @@ export class StoresService {
       await queryRunner.commitTransaction();
 
       const createdStore = await this.findOne(store.id);
-
-      const createUser = await this.userService.create({
-        name: createStoreDto.bankDetail.account_holder_name,
-        email: createStoreDto.address.email,
-        phone_number: createStoreDto.address.phone_number,
+      // const createUser = await this.userService.create({
+      //   name: createStoreDto.bankDetail.account_holder_name,
+      //   email: createStoreDto.address.email,
+      //   phone_number: createStoreDto.address.phone_number,
+      //   stores: [store.id],
+      //   role: 3,
+      // });
+      const userData = {
         stores: [store.id],
         role: 3,
-      });
-
-      if (!createUser) {
-        throw new ResponseDto(false, 'Error creating user', 400);
       }
+      await this.userService.update(
+        userId,
+        userData
+      );
+      // const createUser = await this.userService.findOne(userId);
 
-      const createdUserPassword = createUser.data?.plain;
+
+      // if (!createUser) {
+      //   throw new ResponseDto(false, 'Error creating user', 400);
+      // }
+
+      // const createdUserPassword = createUser.password;
 
       setImmediate(() => {
         this.mailService
@@ -272,7 +281,7 @@ export class StoresService {
             email: createStoreDto.address.email,
             category: store.category.name,
             created_at: store.created_at.toLocaleDateString('en-GB'),
-            password: createdUserPassword,
+            // password: createdUserPassword,
           })
           .catch((err) => {
             console.error('Error sending store creation email:', err.message);
