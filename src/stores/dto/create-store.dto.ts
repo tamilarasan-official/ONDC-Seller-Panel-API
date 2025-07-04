@@ -23,6 +23,10 @@ import { ApiProperty } from '@nestjs/swagger';
 
 export class StoreAddressDto {
   @IsString()
+  @IsNotEmpty()
+  owner_name: string;
+
+  @IsString()
   @Length(10, 20)
   @IsNotEmpty()
   phone_number: string;
@@ -56,7 +60,7 @@ export class StoreAddressDto {
   @IsNotEmpty()
   pincode: string;
 
-  @IsString()
+  @IsOptional()
   @IsNotEmpty()
   country: string;
 
@@ -176,7 +180,7 @@ export class StoreBankDetailDto {
 
   @IsNotEmpty()
   @IsString()
-  branch_name: string;
+  branch_name: string; //optional
 
   @IsNotEmpty()
   @IsString()
@@ -215,6 +219,10 @@ export class StoreKYCDocumentDto {
   @IsOptional()
   @ApiProperty({ type: 'string', format: 'binary' })
   owner_pan_card?: string;
+
+  @IsOptional()
+  @ApiProperty({ type: 'string', format: 'binary' })
+  store_front_image?: string;
 }
 
 export class StoreAvailableDayDto {
@@ -314,13 +322,13 @@ export class CreateStoreDto {
   @IsString()
   logo?: string;
 
-  @IsNotEmpty()
+  @IsOptional()
   @IsString()
-  gst_no: string;
+  gst_no?: string;
 
   @IsOptional()
   @IsString()
-  fssai_no: string;
+  fssai_no?: string;
 
   @Transform(({ value }) => value === 'true' || value === true)
   @IsBoolean()
@@ -372,4 +380,12 @@ export class CreateStoreDto {
   @ValidateNested()
   @Type(() => StoreDeliveryChargeTypeDto)
   deliveryType?: StoreDeliveryChargeTypeDto;
+
+  @IsNotEmpty()
+  @Type()
+  store_type?: string;
+
+  @IsNotEmpty()
+  @Type()
+  location_type?: string;
 }

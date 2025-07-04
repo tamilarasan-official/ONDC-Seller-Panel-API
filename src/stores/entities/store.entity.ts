@@ -133,6 +133,15 @@ export class Store {
   })
   orders: Order[];
 
+  @Column({ type: 'varchar', nullable: true, length: 255 })
+  store_type: string;
+
+  @Column({ type: 'varchar', nullable: true, length: 255 })
+  location_type: string;
+
+  @Column({ type: 'varchar', nullable: true, length: 255 })
+  aadhar_no?: string;
+
   @CreateDateColumn({ type: 'timestamp', default: () => 'CURRENT_TIMESTAMP' })
   created_at: Date;
 

@@ -16,7 +16,7 @@ import { StoreKYCDocument } from './entities/store-kyc-document.entity';
 import { StoreTiming } from './entities/store-timing.entity';
 import { StoreAvailableDay } from './entities/store-available-day.entity';
 import { StoreHoliday } from './entities/store-holiday.entity';
-import { DAYS, DELIVERY_TYPES } from 'src/config/constants';
+import { DAYS, DELIVERY_TYPES, UserRole } from 'src/config/constants';
 import { StoreConfig } from './entities/store-config.entity';
 import { StoreConfigPincode } from './entities/store-config-pincode.entity';
 import path from 'path';
@@ -71,7 +71,7 @@ export class StoresService {
     private locationRepository: Repository<Location>,
   ) { }
 
-  async create(createStoreDto: CreateStoreDto, files: Express.Multer.File[]) {
+  async create(createStoreDto: CreateStoreDto, files: Express.Multer.File[]) {    
     const queryRunner = this.dataSource.createQueryRunner();
     await queryRunner.connect();
     await queryRunner.startTransaction();
@@ -311,6 +311,243 @@ export class StoresService {
     }
   }
 
+  async createStore(userId: number, createStoreDto: CreateStoreDto, files: Express.Multer.File[]) {
+        console.log("createStoreDto", createStoreDto);
+
+    const queryRunner = this.dataSource.createQueryRunner();
+    await queryRunner.connect();
+    await queryRunner.startTransaction();
+
+    try {
+      const store = queryRunner.manager.create(Store, {
+        ...createStoreDto,
+        config: createStoreDto.config
+          ? {
+            ...createStoreDto.config,
+            pincodes: createStoreDto.config.pincodes?.map((pincode) => ({
+              pincode,
+            })),
+          }
+          : undefined,
+      });
+
+      if (createStoreDto.address) {
+        const existingAddress = await queryRunner.manager
+          .createQueryBuilder(StoreAddress, 'storeAddress')
+          .where(
+            'storeAddress.phone_number = :phone_number OR storeAddress.email = :email',
+            {
+              phone_number: createStoreDto.address.phone_number,
+              email: createStoreDto.address.email,
+            },
+          )
+          .setLock('pessimistic_read')
+          .getOne();
+
+        if (existingAddress) {
+          throw new BadRequestException(
+            new ResponseDto(
+              false,
+              `Email or phone number already in use. Try logging in or using another.`,
+              400,
+            ),
+          );
+        }
+      }
+
+      if (createStoreDto.categoryId) {
+        const category = await this.categoryRepository.findOne({
+          where: { id: createStoreDto.categoryId },
+        });
+        if (!category) {
+          throw new BadRequestException(
+            new ResponseDto(
+              false,
+              `Category ID ${createStoreDto.categoryId} does not exist`,
+              400,
+            ),
+          );
+        }
+        store.category = category;
+      }
+
+      store.organization_code = 'valar';
+
+      await queryRunner.manager.save(store);
+
+      if (createStoreDto.address) {
+        const storeAddress = queryRunner.manager.create(StoreAddress, {
+          ...createStoreDto.address,
+          store,
+        });
+        await queryRunner.manager.save(storeAddress);
+      }
+
+      if (createStoreDto.bankDetail) {
+        const storeBankDetail = queryRunner.manager.create(StoreBankDetail, {
+          ...createStoreDto.bankDetail,
+          store,
+        });
+        await queryRunner.manager.save(storeBankDetail);
+      }
+
+      if (createStoreDto.timing) {
+        const storeTiming = queryRunner.manager.create(StoreTiming, {
+          ...createStoreDto.timing,
+          store,
+        });
+        await queryRunner.manager.save(storeTiming);
+
+        // Handle available days
+        if (
+          createStoreDto.timing.available_days &&
+          createStoreDto.timing.available_days.length > 0
+        ) {
+          const availableDays = createStoreDto.timing.available_days.map(
+            (day) =>
+              queryRunner.manager.create(StoreAvailableDay, {
+                day: Number(day),
+                store,
+              }),
+          );
+          await queryRunner.manager.save(availableDays);
+        }
+
+        // Handle holidays
+        if (
+          createStoreDto.timing.holidays &&
+          createStoreDto.timing.holidays.length > 0
+        ) {
+          const storeHolidays = createStoreDto.timing.holidays.map((holiday) =>
+            queryRunner.manager.create(StoreHoliday, {
+              date: new Date(holiday),
+              store,
+            }),
+          );
+          await queryRunner.manager.save(storeHolidays);
+        }
+      }
+
+      // Handle payment method - Default COD is disabled and Online payment is enabled
+      const paymentMethod = queryRunner.manager.create(StorePaymentMethod, {
+        cod: false,
+        online: true,
+        store: store,
+      });
+      await queryRunner.manager.save(paymentMethod);
+
+      if (createStoreDto.deliveryType) {
+        const deliveryType = queryRunner.manager.create(
+          StoreDeliveryChargeType,
+          {
+            delivery_charge_type_id:
+              createStoreDto.deliveryType.delivery_charge_type_id,
+            is_threshold: createStoreDto.deliveryType.is_threshold || false,
+            threshold_amount: createStoreDto.deliveryType.threshold_amount || 0,
+            store: store,
+          },
+        );
+
+        await queryRunner.manager.save(deliveryType);
+
+        // Handle delivery charges
+        if (
+          createStoreDto.deliveryType.deliveryCharges &&
+          createStoreDto.deliveryType.deliveryCharges.length > 0
+        ) {
+          const deliveryCharges =
+            createStoreDto.deliveryType.deliveryCharges.map((chargeDto) =>
+              queryRunner.manager.create(StoreDeliveryCharge, {
+                amount: chargeDto.amount,
+                state: chargeDto.state,
+                city: chargeDto.city,
+                minimum: chargeDto.minimum,
+                maximum: chargeDto.maximum,
+                deliveryChargeType: deliveryType,
+              }),
+            );
+
+          await queryRunner.manager.save(deliveryCharges);
+        }
+
+        store.deliveryType = deliveryType;
+        await queryRunner.manager.save(store);
+      }
+
+      if (files?.length) {
+        const fileFields = ['logo'];
+        for (const file of files) {
+          if (fileFields.includes(file.fieldname)) {
+            const filePath = await this.saveFile(file, store.id, 'logo');
+            store.logo = filePath;
+          }
+        }
+        await queryRunner.manager.save(store);
+      }
+
+      await queryRunner.commitTransaction();
+
+      const createdStore = await this.findOne(store.id);
+      
+      const userData = {
+        stores: [store.id],
+      }
+
+      await this.userService.update(
+        userId,
+        userData
+      );
+  
+      setImmediate(() => {
+        this.mailService
+          .storeCreation(createStoreDto.address.email, {
+            id: store.id,
+            name: createStoreDto.name,
+            city: createStoreDto.address.city,
+            state: createStoreDto.address.state,
+            logo: store.logo,
+            email: createStoreDto.address.email,
+            category: store.category.name,
+            created_at: store.created_at.toLocaleDateString('en-GB'),
+            // password: createdUserPassword,
+          })
+          .catch((err) => {
+            console.error('Error sending store creation email:', err.message);
+          });
+      });
+
+      return createdStore;
+    } catch (error) {
+      if (queryRunner.isTransactionActive) {
+        await queryRunner.rollbackTransaction();
+      }
+      console.error('Transaction failed:', error);
+
+      if (
+        error instanceof QueryFailedError &&
+        error.message.includes('duplicate key value violates unique constraint')
+      ) {
+        throw new BadRequestException(
+          new ResponseDto(
+            false,
+            'A store with the same phone number already exists.',
+            400,
+          ),
+        );
+      }
+
+      throw new BadRequestException(
+        new ResponseDto(
+          false,
+          error.message || 'Store creation failed. Please try again later.',
+          400,
+        ),
+      );
+    } finally {
+      await queryRunner.release();
+    }
+  }
+
   async findAll(
     page: number = 1,
     limit: number = 10,
@@ -512,7 +749,7 @@ export class StoresService {
               config: storeConfig,
               state: zone.state,
             });
-            
+
             if (zone.cities && zone.cities.length > 0) {
               zoneEntity.cities = await Promise.all(zone.cities.map(async (city) => {
                 let pincodes = city.pincodes || [];
