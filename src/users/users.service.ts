@@ -7,10 +7,10 @@ import { Repository } from 'typeorm';
 import * as bcrypt from 'bcrypt';
 import { ResponseDto } from 'src/shared/response.dto';
 import { UserStore } from './entities/user-store.entity';
-import { Role } from 'src/roles/entities/role.entity';
 import { Store } from 'src/stores/entities/store.entity';
 import { DtoFactory } from 'src/shared/mappers/factory.util';
-import { MailService } from 'src/shared/mail.service';
+import { Role } from 'src/roles/entities/role.entity';
+import { UserRole } from 'src/config/constants';
 
 @Injectable()
 export class UsersService {
@@ -30,8 +30,10 @@ export class UsersService {
     const plainPassword = Math.random().toString(36).slice(-8);
     const hashedPassword = await bcrypt.hash(plainPassword, 10);
 
+    const roleName = UserRole[createUserDto.role];
+
     const user = this.userRepository.create({
-      name: createUserDto.name,
+      name: roleName,
       email: createUserDto.email,
       phone_number: createUserDto.phone_number,
       password: hashedPassword,

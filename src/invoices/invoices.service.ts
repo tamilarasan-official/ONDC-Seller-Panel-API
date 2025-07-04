@@ -1,4 +1,7 @@
-import axios from 'axios'
+import { ConfigService } from '@nestjs/config';
+import * as fs from 'fs';
+import * as path from 'path';
+import { v4 as uuidv4 } from 'uuid';
 import { forwardRef, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Order } from 'src/orders/entities/order.entity';
@@ -17,7 +20,8 @@ import { DtoFactory } from 'src/shared/mappers/factory.util';
 import { UpdateInvoiceStatusDto } from './dto/update-invoice-status.dto';
 import { OrdersService } from 'src/orders/orders.service';
 import { Product } from 'src/products/entities/product.entity';
-import { CreateLogisticDto } from './dto/create-invoice.dto';
+import { CreateLogisticDto, CreateShipmentDimensionsDto } from './dto/create-invoice.dto';
+import { postToLogistics } from 'src/shared/utils/util';
 @Injectable()
 export class InvoicesService {
   constructor(
@@ -46,6 +50,8 @@ export class InvoicesService {
 
     @InjectRepository(Product)
     private readonly productRepository: Repository<Product>,
+
+    private readonly configService: ConfigService,
   ) { }
 
   async generate(generateInvoiceDto: GenerateInvoiceDto) {
@@ -196,8 +202,8 @@ export class InvoicesService {
     const order = invoice.order;
     const storeData = (order.store_data as any)?.address?.pincode;
     const customerPincode = order.shipping_address?.pincode;
-    
-    const isForward = shipping_direction === 'FORWARD';    
+
+    const isForward = shipping_direction === 'FORWARD';
     const pickupPincode = isForward ? storeData : customerPincode;
     const dropPincode = isForward ? customerPincode : storeData;
 
@@ -225,22 +231,242 @@ export class InvoicesService {
       paymentType: "Prepaid",
       invoiceAmount: totalAmount,
     };
-    
-    console.log("params", params);
-    
-    const url = `${process.env.LOGISTICS_BASE_URL}/goswift/shipments/calculate-rate`;
 
-    try {
-      const response = await axios.post(url, params);
+    const response = await postToLogistics('goswift/shipments/calculate-rate', params);
 
-      return {
-        message: 'Logistic data fetched successfully',
-        data: response.data,
+    return {
+      message: 'Logistic data fetched successfully',
+      data: response.data,
+    };
+  }
+
+  async createShipment(createShipmentDimensionsDto: CreateShipmentDimensionsDto) {
+    const invoiceId = createShipmentDimensionsDto.invoice_id;
+
+    const now = new Date();
+    const timestamp = now
+      .toISOString()
+      .replace(/[-:.TZ]/g, '')
+      .slice(0, 14);
+
+    const invoice = await this.invoiceRepository
+      .createQueryBuilder('invoice')
+      .leftJoinAndSelect('invoice.invoice_items', 'invoiceItem')
+      .leftJoinAndSelect('invoiceItem.order_item', 'orderItem')
+      .leftJoinAndSelect('orderItem.product', 'product')
+      .leftJoinAndSelect('invoice.order', 'order')
+      .leftJoinAndSelect('order.customer', 'customer')
+      .leftJoinAndSelect('order.shipping_address', 'shippingAddress')
+      .leftJoinAndSelect('order.store', 'store')
+      .leftJoinAndSelect('store.category', 'category')
+      .leftJoinAndSelect('store.address', 'storeAddress')
+      .where('invoice.id = :invoiceId', { invoiceId })
+      .getOne();
+
+    if (!invoice) throw new Error('Invoice not found');
+
+    const { summary, items } = await DtoFactory.itemPriceCalculation(invoice.invoice_items);
+
+    const productDescList = items.map(item => `${item.name} - ${item.quantity} pcs`);
+    const productsDescription = productDescList.join(', ');
+
+    const store = invoice.order.store;
+    const storeAddress = store.address;
+    const customer = invoice.order.customer;
+    const shippingAddress = invoice.order.shipping_address;
+
+    const isReturn = invoice.type === 'return';
+
+    const returnReasons = invoice.invoice_items
+      .map(item => item.return_reason)
+      .filter(Boolean);
+    const combinedReturnReason = returnReasons.join('; ');
+
+    let payload: any = {
+      sellerName: store.name,
+      seller_address: `${storeAddress.address1}, ${storeAddress.address2}, ${storeAddress.address3}, ${storeAddress.city}, ${storeAddress.state} - ${storeAddress.pincode}`,
+      seller_gst_tin: store.gst_no,
+
+      order_number: `${invoice.order.id}-${timestamp}`,
+      invoice_number: invoice.id.toString(),
+      invoice_date: invoice.created_at.toISOString().split('T')[0],
+
+      products_desc: productsDescription,
+      payment_mode: isReturn ? 'Prepaid' : (invoice.order.payment_method === 'COD' ? 'COD' : 'Prepaid'),
+      category_of_goods: store.category?.name || 'General',
+
+      consignee_name: customer.name,
+      consignee_gst_amount: Number(summary.total_tax),
+      total_amount: Number(summary.total),
+      tax_value: Number(summary.total_tax),
+      taxable_amount: Number(summary.sub_total),
+      commodity_value: Number(summary.sub_total).toFixed(2),
+
+      cod_amount: isReturn ? 0 : (invoice.order.payment_method === 'COD' ? Number(summary.total) : 0),
+      quantity: items.reduce((sum, item) => sum + item.quantity, 0),
+
+      weight: createShipmentDimensionsDto.weight,
+      length: createShipmentDimensionsDto.length,
+      height: createShipmentDimensionsDto.height,
+      width: createShipmentDimensionsDto.width,
+    };
+
+    if (!isReturn) {
+      payload = {
+        ...payload,
+        drop_location: {
+          name: customer.name,
+          phone: Number(customer.phone),
+          address: `${shippingAddress.address1}, ${shippingAddress.address2}, ${shippingAddress.address3}, ${shippingAddress.city}, ${shippingAddress.state} - ${shippingAddress.pincode}`,
+          city: shippingAddress.city,
+          state: shippingAddress.state,
+          country: 'India',
+          pin: Number(shippingAddress.pincode),
+        },
       };
-    } catch (error) {
-      console.error('Error calling logistics API:', error.response?.data || error.message);
-      throw new Error('Failed to fetch logistics rate');
     }
+
+    payload = {
+      ...payload,
+      pickup_location: {
+        name: store.name,
+        phone: storeAddress.phone_number,
+        address: `${storeAddress.address1}, ${storeAddress.address2}, ${storeAddress.address3}, ${storeAddress.city}, ${storeAddress.state} - ${storeAddress.pincode}`,
+        city: storeAddress.city,
+        state: storeAddress.state,
+        country: storeAddress.country,
+        pin: Number(storeAddress.pincode),
+      },
+    };
+
+    if (isReturn) {
+      payload = {
+        ...payload,
+        return_reason: combinedReturnReason,
+        return_location: {
+          name: store.name,
+          phone: Number(storeAddress.phone_number),
+          address: `${storeAddress.address1}, ${storeAddress.address2}, ${storeAddress.city}, ${storeAddress.state} - ${storeAddress.pincode}`,
+          city: storeAddress.city,
+          state: storeAddress.state,
+          country: storeAddress.country,
+          pin: Number(storeAddress.pincode),
+        },
+      };
+    }
+
+    // Check environment
+    const env: any = this.configService.get<string>('NODE_ENV')?.toLowerCase();
+
+    if (['local', 'dev', 'demo'].includes(env)) {
+      const dummyResponse = {
+        isSelfWbn: true,
+        remark: "Successfully created shipment",
+        tracking_id: "510697FH6F783904",
+        status: true,
+        barcodes: {
+          wbn: "29612821930704",
+          order: "168-20250701094712"
+        },
+        vendor: "DELHIVERY"
+      }
+
+
+      invoice.tracking_id = dummyResponse.tracking_id;
+      await this.invoiceRepository.save(invoice);
+
+      return dummyResponse;
+    }
+
+    const response = await postToLogistics('/goswift/shipments', payload);
+    invoice.tracking_id = response.data.tracking_id;
+    await this.invoiceRepository.save(invoice);
+
+    return response.data;
+  }
+
+  async getTrackingDetails(invoiceId: number): Promise<string> {
+    const invoice = await this.invoiceRepository.findOne({
+      where: { id: invoiceId },
+      select: ['id', 'tracking_id'],
+    });
+
+    if (!invoice) {
+      throw new NotFoundException(`Invoice with ID ${invoiceId} not found`);
+    }
+
+    if (!invoice.tracking_id) {
+      throw new NotFoundException(`No tracking ID for invoice ${invoiceId}`);
+    }
+
+    const env: any = this.configService.get<string>('NODE_ENV')?.toLowerCase();
+
+    let response: Buffer;
+
+    if (['local', 'dev', 'demo'].includes(env)) {
+      const dummyPath = path.join(__dirname, '..','..', '..', 'uploads', 'packing-labels', 'c81d0b67-6696-4bd9-a17e-d4c4c66c80db.pdf');
+      if (!fs.existsSync(dummyPath)) {
+        throw new NotFoundException('File not found in assets directory');
+      }
+      response = fs.readFileSync(dummyPath);
+    } else {
+      const realResponse = await postToLogistics('/goswift/shipments/packing-label', {
+        ids: [invoice.tracking_id],
+      }, true);
+
+      if (!realResponse || !Buffer.isBuffer(realResponse)) {
+        throw new NotFoundException('Invalid response from logistics API');
+      }
+
+      response = realResponse;
+    }
+
+    const fileName = `${uuidv4()}.pdf`;
+    const uploadDir = path.join(__dirname, '..', '..', 'uploads', 'packing-labels');
+
+    if (!fs.existsSync(uploadDir)) {
+      fs.mkdirSync(uploadDir, { recursive: true });
+    }
+
+    const filePath = path.join(uploadDir, fileName);
+    fs.writeFileSync(filePath, response);
+
+    return filePath;
+  }
+
+  async createCancelShipment(invoiceId: number): Promise<any> {
+    const invoice = await this.invoiceRepository.findOne({
+      where: { id: invoiceId },
+      select: ['id', 'tracking_id'],
+    });
+
+    if (!invoice) {
+      throw new NotFoundException(`Invoice with ID ${invoiceId} not found`);
+    }
+
+    if (!invoice.tracking_id) {
+      throw new NotFoundException(`No tracking ID found for invoice ${invoiceId}`);
+    }
+
+    const env: any = this.configService.get<string>('NODE_ENV')?.toLowerCase();
+
+    let cancelResponse: any;
+
+    if (['local', 'dev', 'demo'].includes(env)) {
+      cancelResponse = {
+        tracking_id: invoice.tracking_id,
+        status: 'cancelled',
+        cancelled_at: new Date().toISOString(),
+        message: 'Shipment cancelled successfully',
+      };
+    } else {
+      cancelResponse = await postToLogistics(`/goswift/shipments/${invoice.tracking_id}/cancel`);
+    }
+
+    return {
+      message: 'Shipment cancelled successfully',
+      data: cancelResponse,
+    };
   }
 
   async findAll(page: number, limit: number, type: string, store_id: number) {

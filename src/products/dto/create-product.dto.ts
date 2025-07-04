@@ -243,7 +243,7 @@ export class CreateProductDto {
   @Transform(({ value }) => value === 'true' || value === true)
   @IsOptional()
   @IsBoolean()
-  have_customization?: boolean;
+  is_addon_item?: boolean;
 
   @IsOptional()
   @IsArray()

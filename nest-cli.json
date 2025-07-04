@@ -8,6 +8,10 @@
       {
         "include": "templates/**/*",
         "outDir": "dist/src"
+      },
+      {
+        "include": "uploads/**/*",
+        "outDir": "dist"
       }
     ]
   }

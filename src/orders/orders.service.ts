@@ -660,13 +660,19 @@ export class OrdersService {
         }
       }
     } else {
-      const anyItemPartiallyBilled = order.order_items.some((item) => {
+      const anyItemPartiallyOrFullyBilled = order.order_items.some((item) => {
         const billedQty = getTotalQtyByType(item.id, 'bill');
         const cancelledQty = getTotalQtyByType(item.id, 'cancel');
-        return billedQty > 0 && billedQty + cancelledQty < item.quantity;
+        return billedQty > 0 && billedQty + cancelledQty <= item.quantity;
       });
 
-      if (anyItemPartiallyBilled) {
+      const notAllItemsFullyProcessed = !order.order_items.every((item) => {
+        const billedQty = getTotalQtyByType(item.id, 'bill');
+        const cancelledQty = getTotalQtyByType(item.id, 'cancel');
+        return billedQty + cancelledQty >= item.quantity;
+      });
+
+      if (anyItemPartiallyOrFullyBilled && notAllItemsFullyProcessed) {
         newOrderStatus = 'part-billed';
       } else if (some(statuses, shippingStatuses)) {
         newOrderStatus = 'part-shipped';

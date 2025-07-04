@@ -80,7 +80,7 @@ export const DELIVERY_CHARGE_TYPES: DeliveryChargeTypes[] = [
 	{ id: 5, name: 'Rate by Order Value', key: 'rate_by_order_value' }
 ];
 
-export enum Role {
+export enum UserRole {
 	SuperAdmin = 1,
 	SuperUser = 2,
 	StoreAdmin = 3,
