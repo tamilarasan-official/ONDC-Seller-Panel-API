@@ -9,7 +9,7 @@ import {
 
 export class CreateUserDto {
   @IsOptional()
-  @IsNotEmpty()
+  // @IsNotEmpty()
   name: string;
 
   @IsString()

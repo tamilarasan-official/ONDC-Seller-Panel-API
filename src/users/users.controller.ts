@@ -24,6 +24,11 @@ export class UsersController {
     return this.usersService.create(createUserDto);
   }
 
+  @Post('user-register')
+  createUsers(@Body() createUserDto: CreateUserDto) {
+    return this.usersService.createUser(createUserDto);
+  }
+
   @Get()
   findAll(@Query('page') page: number, @Query('limit') limit: number) {
     return this.usersService.findAll(page, limit);

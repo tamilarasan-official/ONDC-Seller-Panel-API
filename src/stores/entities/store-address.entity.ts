@@ -10,7 +10,7 @@ export class StoreAddress {
   @Column({ type: 'varchar', length: 20, nullable: false })
   phone_number: string;
   
-  @Column({ type: 'varchar', length: 255, nullable: true })
+  @Column({ type: 'varchar' })
   owner_name: string;
 
   @Column({ type: 'varchar', length: 255, nullable: false })

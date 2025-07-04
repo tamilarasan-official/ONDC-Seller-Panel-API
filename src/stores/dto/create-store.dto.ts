@@ -22,9 +22,9 @@ import { Unique } from 'typeorm';
 import { ApiProperty } from '@nestjs/swagger';
 
 export class StoreAddressDto {
-  // @IsNotEmpty()
-  // @IsString()
-  // owner_name: string;
+  @IsString()
+  @IsNotEmpty()
+  owner_name: string;
 
   @IsString()
   @Length(10, 20)
@@ -218,7 +218,11 @@ export class StoreKYCDocumentDto {
 
   @IsOptional()
   @ApiProperty({ type: 'string', format: 'binary' })
-  owner_pan_card?: string; //change into store front image
+  owner_pan_card?: string;
+
+  @IsOptional()
+  @ApiProperty({ type: 'string', format: 'binary' })
+  store_front_image?: string;
 }
 
 export class StoreAvailableDayDto {
@@ -318,7 +322,7 @@ export class CreateStoreDto {
   @IsString()
   logo?: string;
 
-  @IsNotEmpty()
+  @IsOptional()
   @IsString()
   gst_no?: string;
 

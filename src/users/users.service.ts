@@ -30,8 +30,56 @@ export class UsersService {
     const plainPassword = Math.random().toString(36).slice(-8);
     const hashedPassword = await bcrypt.hash(plainPassword, 10);
 
-    const roleName = UserRole[createUserDto.role];
+    
+    const user = this.userRepository.create({
+      name: createUserDto.name,
+      email: createUserDto.email,
+      phone_number: createUserDto.phone_number,
+      password: hashedPassword,
+    });
 
+    const role = await this.roleRepository.findOne({
+      where: { id: createUserDto.role },
+    });
+
+    if (!role) {
+      throw new ResponseDto(false, 'Role not found', 404);
+    }
+
+    user.roles = [role];
+
+    await this.userRepository.save(user);
+
+    if (createUserDto.stores && Array.isArray(createUserDto.stores)) {
+      for (const store of createUserDto.stores) {
+        const storeData = await this.storeRepository.findOne({
+          where: { id: store },
+        });
+
+        if (!storeData) {
+          throw new ResponseDto(false, 'Store not found', 404);
+        }
+
+        const userStore = this.userStoreRepository.create({
+          user: user,
+          store: storeData,
+        });
+        await this.userStoreRepository.save(userStore);
+      }
+    }
+
+    return new ResponseDto(true, 'User created successfully', 201, {
+      plain: plainPassword,
+    });
+  }
+
+  async createUser(createUserDto: CreateUserDto) {
+    // const plainPassword = 'Store@Valar2025'
+    const plainPassword = Math.random().toString(36).slice(-8);
+    const hashedPassword = await bcrypt.hash(plainPassword, 10);
+
+    const roleName = UserRole[3];
+    
     const user = this.userRepository.create({
       name: roleName,
       email: createUserDto.email,
