@@ -153,7 +153,7 @@ export class DashboardService {
       },
     };
   }
-  
+
   async getSellerOverview(
     user: any,
     dateRange?: { start?: Date; end?: Date },
@@ -161,8 +161,17 @@ export class DashboardService {
   ): Promise<any> {
     const storeId = user.stores[0];
 
-    let start: Date | undefined = dateRange?.start ? new Date(dateRange.start) : undefined;
-    let end: Date | undefined = dateRange?.end ? new Date(dateRange.end) : undefined;
+    // let start: Date | undefined = dateRange?.start ? new Date(dateRange.start) : undefined;
+    // let end: Date | undefined = dateRange?.end ? new Date(dateRange.end) : undefined;
+    const nowDate = new Date();
+
+    const start = dateRange?.start
+      ? new Date(`${dateRange?.start.toISOString().split('T')[0]}T00:00:00Z`)
+      : new Date(`${nowDate.toISOString().split('T')[0]}T00:00:00Z`);
+    const end = dateRange?.end
+      ? new Date(`${dateRange?.end.toISOString().split('T')[0]}T23:59:59Z`)
+      : new Date(`${nowDate.toISOString().split('T')[0]}T23:59:59Z`);
+
 
     const generateDateRange = (start: Date, end: Date, groupBy: string): string[] => {
       const dates: string[] = [];

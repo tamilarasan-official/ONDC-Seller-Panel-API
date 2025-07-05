@@ -509,7 +509,7 @@ export class StoresService {
             email: createStoreDto.address.email,
             category: store.category.name,
             created_at: store.created_at.toLocaleDateString('en-GB'),
-            // password: createdUserPassword,
+            password: createStoreDto.password,
           })
           .catch((err) => {
             console.error('Error sending store creation email:', err.message);

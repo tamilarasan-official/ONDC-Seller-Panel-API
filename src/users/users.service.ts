@@ -118,7 +118,8 @@ export class UsersService {
     }
 
     return new ResponseDto(true, 'User created successfully', 201, {
-      plain: plainPassword,
+      user_id: user.id,
+      password: plainPassword
     });
   }
 
