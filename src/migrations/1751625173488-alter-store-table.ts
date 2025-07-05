@@ -10,7 +10,7 @@ export class AlterStoreTable1751625173488 implements MigrationInterface {
         await queryRunner.query(`ALTER TABLE "user" ADD "gst" boolean NOT NULL DEFAULT false`);
         await queryRunner.query(`ALTER TABLE "user" ADD "gst_no" character varying(255)`);
         await queryRunner.query(`ALTER TABLE "store_kyc_document" ADD "store_front_image" text`);
-        await queryRunner.query(`ALTER TABLE "store_address" ADD "owner_name" character varying NOT NULL`);
+        await queryRunner.query(`ALTER TABLE "store_address" ADD "owner_name" character varying(255)`);
     }
 
     public async down(queryRunner: QueryRunner): Promise<void> {
