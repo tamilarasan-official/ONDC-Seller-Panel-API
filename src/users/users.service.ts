@@ -229,6 +229,23 @@ export class UsersService {
     };
   }
 
+  async findByEmailOrMobile(email: string, phone_number: string) {
+    const user = await this.userRepository.findOne({
+      where: [{ email: email}, {phone_number: phone_number }],
+      loadRelationIds: { relations: ['roles'] },
+      relations: ['stores', 'stores.store']
+    });
+
+    if (!user) return null;
+
+    const store_ids = user.stores?.map((userStore) => userStore.store?.id) || [];
+
+    return {
+      ...user,
+      store_ids
+    };
+  }
+  
   async profile(user: any) {
 
     const profile = await this.userRepository.findOne({
