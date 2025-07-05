@@ -8,4 +8,5 @@ export class UserResponseDto {
     phone_number: string;
     role: RoleResponseDto;
     stores?: StoreBasicResponseDto[] | null;
+    plain_password: string;
 }

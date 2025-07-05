@@ -25,6 +25,9 @@ export class User {
   @Column({ type: 'text', nullable: false })
   password: string;
 
+  @Column({ type: 'text', nullable: false })
+  plain_password: string;
+
   @Column({ type: 'varchar', length: 10, nullable: true })
   phone_number: string;
 
