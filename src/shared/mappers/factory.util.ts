@@ -524,7 +524,6 @@ export class DtoFactory {
           .map((userStore) => userStore.store)
           .filter((store) => store !== undefined),
       ),
-      plain_password: user.plain_password
     };
   }
 

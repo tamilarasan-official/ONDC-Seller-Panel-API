@@ -85,7 +85,6 @@ export class UsersService {
       email: createUserDto.email,
       phone_number: createUserDto.phone_number,
       password: hashedPassword,
-      plain_password: plainPassword
     });
 
     const role = await this.roleRepository.findOne({
@@ -120,6 +119,7 @@ export class UsersService {
 
     return new ResponseDto(true, 'User created successfully', 201, {
       user_id: user.id,
+      password: plainPassword
     });
   }
 

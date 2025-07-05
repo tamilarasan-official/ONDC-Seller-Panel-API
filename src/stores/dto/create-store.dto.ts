@@ -388,4 +388,8 @@ export class CreateStoreDto {
   @IsNotEmpty()
   @Type()
   location_type?: string;
+
+  @IsNotEmpty()
+  @Type()
+  password?: string;
 }

@@ -497,8 +497,6 @@ export class StoresService {
         userId,
         userData
       );
-
-      const user: any = await this.userService.findOne(userId);      
   
       setImmediate(() => {
         this.mailService
@@ -511,7 +509,7 @@ export class StoresService {
             email: createStoreDto.address.email,
             category: store.category.name,
             created_at: store.created_at.toLocaleDateString('en-GB'),
-            password: user.data.plain_password,
+            password: createStoreDto.password,
           })
           .catch((err) => {
             console.error('Error sending store creation email:', err.message);
