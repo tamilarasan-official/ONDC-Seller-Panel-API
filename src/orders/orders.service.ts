@@ -395,12 +395,12 @@ export class OrdersService {
         if (isGstInclusive) {
           const priceExcludingGst = basePrice / (1 + gstPercentage / 100);
           gstAmount = basePrice - priceExcludingGst;
-          rateWithoutGst = priceExcludingGst * item.quantity;
-          rateWithGst = basePrice * item.quantity;
+          rateWithoutGst = priceExcludingGst;
+          rateWithGst = basePrice;
         } else {
           gstAmount = (gstPercentage / 100) * basePrice;
-          rateWithoutGst = basePrice * item.quantity;
-          rateWithGst = (basePrice + gstAmount) * item.quantity;
+          rateWithoutGst = basePrice;
+          rateWithGst = (basePrice + gstAmount);
         }
 
         const totalDiscount = discountAmountPerUnit * item.quantity;
