@@ -178,9 +178,9 @@ export class StoreBankDetailDto {
   @IsString()
   bank_name: string;
 
-  @IsNotEmpty()
+  @IsOptional()
   @IsString()
-  branch_name: string; //optional
+  branch_name: string;
 
   @IsNotEmpty()
   @IsString()
@@ -310,11 +310,11 @@ export class CreateStoreDto {
   @IsString()
   name: string;
 
-  @IsNotEmpty()
+  @IsOptional()
   @IsString()
   display_name: string;
 
-  @IsNotEmpty()
+  @IsOptional()
   @IsString()
   organization_code: string;
 
