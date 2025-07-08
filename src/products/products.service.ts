@@ -1358,10 +1358,10 @@ export class ProductsService {
     return new ResponseDto(true, 'Product image deleted successfully', 200);
   }
 
-   async productUpload(data: any[]): Promise<any> {
+   async productUpload(storeId: number, data: any[]): Promise<any> {
     const store = await this.productRepository.manager
       .getRepository(Store)
-      .findOneBy({ id: 686 });
+      .findOneBy({ id: storeId });
 
     const categoryNames = [...new Set(data.map((d) => d.category.name))];
     const categories = await this.productRepository.manager
