@@ -166,13 +166,14 @@ export class ProductCategoriesService {
     const { categoryId, parentCategoryId, attributes, ...restDto } =
       updateProductCategoryDto;
 
-    const category = await this.categoryRepository.findOne({
-      where: { id: categoryId },
+    const productCategory = await this.productCategoryRepository.findOne({
+      where: { id },
+      relations: ['parentCategory', 'attributes'],
     });
 
-    if (!category) {
-      throw new BadRequestException(
-        new ResponseDto(false, `Category ID ${categoryId} does not exist`, 400),
+    if (!productCategory) {
+      throw new NotFoundException(
+        new ResponseDto(false, `Product category with ID ${id} not found`, 404),
       );
     }
 
@@ -192,10 +193,27 @@ export class ProductCategoriesService {
       }
     }
 
-    await this.productCategoryRepository.update(id, {
-      ...restDto,
-      category: category,
-    });
+    Object.assign(productCategory, restDto);
+
+    if (categoryId) {
+      const category = await this.categoryRepository.findOne({
+        where: { id: categoryId },
+      });
+
+      if (!category) {
+        throw new BadRequestException(
+          new ResponseDto(
+            false,
+            `Category ID ${categoryId} does not exist`,
+            400,
+          ),
+        );
+      }
+
+      productCategory.category = category;
+    }
+
+    await this.productCategoryRepository.save(productCategory);
 
     const updatedCategory = await this.productCategoryRepository.findOne({
       where: { id: id },
@@ -301,7 +319,7 @@ export class ProductCategoriesService {
     const productCategory = await this.productCategoryRepository.findOne({
       where: { id },
     });
-    
+
     if (!productCategory) {
       throw new NotFoundException(
         new ResponseDto(false, `Product category with ID ${id} not found`, 404),
