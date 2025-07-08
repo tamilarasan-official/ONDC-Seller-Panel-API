@@ -1357,4 +1357,116 @@ export class ProductsService {
 
     return new ResponseDto(true, 'Product image deleted successfully', 200);
   }
+
+   async productUpload(data: any[]): Promise<any> {
+    const store = await this.productRepository.manager
+      .getRepository(Store)
+      .findOneBy({ id: 686 });
+
+    const categoryNames = [...new Set(data.map((d) => d.category.name))];
+    const categories = await this.productRepository.manager
+      .getRepository(ProductCategory)
+      .createQueryBuilder('category')
+      .where('category.name IN (:...names)', { names: categoryNames })
+      .getMany();
+
+    const categoryMap = new Map(categories.map((c) => [c.name, c]));
+
+    const manufacturers: any = data.map((item) => ({
+      name: item.manufacturer.manufacturer_name,
+      manufacturer_address: item.manufacturer.manufacturer_address,
+      manufacturer_contact: item.manufacturer.manufacturer_contact,
+      nutritional_info: item.manufacturer.nutritional_info,
+      additive_info: item.manufacturer.additive_info,
+      instructions: item.manufacturer.instructions,
+      imported_product_country_of_origin:
+        item.manufacturer.imported_product_country_of_origin,
+      manufacturer_fssai: item.manufacturer.manufacturer_fssai,
+      importer_fssai: item.manufacturer.importer_fssai,
+      common_or_generic_name_of_commodity:
+        item.manufacturer.common_or_generic_name_of_commodity,
+    }));
+
+    const manufacturerInsert = await this.productRepository.manager
+      .createQueryBuilder()
+      .insert()
+      .into(ProductManufacturer)
+      .values(manufacturers)
+      .returning('id')
+      .execute();
+
+    const manufacturerIds = manufacturerInsert.generatedMaps.map((m) => m.id);
+
+    const products = data.map((item, i) => ({
+      fid: item.productId,
+      name: item.name,
+      short_description: item.description?.slice(0, 150),
+      long_description: item.description,
+      original_price: item.prices.originalPrice,
+      price: item.prices.price,
+      discount_value: item.prices.discount,
+      gst_percentage: item.prices.gst_percent,
+      gst_price: 0,
+      uom: item.uom,
+      uom_value: item.uom_value,
+      thumbnail_image: item.image[0],
+      sequence: i + 1,
+      store: store,
+      category: categoryMap.get(item.category.name),
+      manufacturer: { id: manufacturerIds[i] },
+      status: true,
+      is_cancellable: false,
+      is_returnable: false,
+      return_window: 0,
+      shipment_buffer_window: 0,
+      discount_type: 'flat',
+      length: 0,
+      breadth: 0,
+      height: 0,
+      dimension_uom: 'cm',
+      weight: 0,
+      weight_uom: 'kg',
+      max_sale_quantity: 0,
+      stock_quantity: 0,
+      brand: '',
+      custom_fields: {},
+      have_variant: false,
+      is_addon_item: false,
+    }));
+
+    const productInsert = await this.productRepository.manager
+      .createQueryBuilder()
+      .insert()
+      .into(Product)
+      .values(products)
+      .returning('id')
+      .execute();
+
+    const productIds = productInsert.generatedMaps.map((p) => p.id);
+
+    const productImages = data.flatMap((item, i) => {
+      if (!Array.isArray(item.image)) return [];
+
+      return item.image
+        .filter((url: string) => typeof url === 'string' && url.trim() !== '')
+        .map((url: string) => ({
+          image: url,
+          product: { id: productIds[i] },
+          status: true,
+        }));
+    });
+
+    await this.productRepository.manager
+      .createQueryBuilder()
+      .insert()
+      .into(ProductImage)
+      .values(productImages)
+      .execute();
+
+    return {
+      products: productIds.length,
+      manufacturers: manufacturerIds.length,
+      images: productImages.length,
+    };
+  }
 }

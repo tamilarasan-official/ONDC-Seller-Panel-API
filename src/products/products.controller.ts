@@ -114,4 +114,12 @@ export class ProductsController {
   async deleteImage(@Param('id') id: number) {
     return this.productsService.deleteImage(+id);
   }
+
+  @Post('predefine-product-upload')
+  @UseInterceptors(FileInterceptor('file'))
+  async productUpload(@UploadedFile() file: Express.Multer.File): Promise<any> {
+    const raw = file?.buffer.toString('utf-8');
+    const jsonData = JSON.parse(raw);
+    return this.productsService.productUpload(jsonData);
+  }
 }
