@@ -155,39 +155,11 @@ export class OrdersService {
             item.product_id.split('-');
           const productId = Number(productIdString);
           const variantId = Number(variantIdString);
-        } else if (
-          typeof item.product_id === 'string' &&
-          item.product_id.startsWith('a-')
-        ) {
-          const [, productIdString, addonIdString] = item.product_id.split('-');
-          const productId = Number(productIdString);
-          const addonId = Number(addonIdString);
-        } else {
-          product = await this.productRepository.findOneBy({
-            id: Number(item.product_id),
-            store: { id: store.id },
-          });
-          if (!product) {
-            throw new ResponseDto(
-              false,
-              `Product with id ${item.product_id} not found`,
-              404,
-            );
-          }
-        }
-
-        if (
-          typeof item.product_id === 'string' &&
-          item.product_id.includes('-')
-        ) {
-          const [productIdString, variantIdString] = item.product_id.split('-');
-          const productId = Number(productIdString);
-          const variantId = Number(variantIdString);
 
           variant = await this.productVariantRepository.findOne({
             where: {
               id: variantId,
-              product: { id: productId, store: { id: store.id } },
+              product: { id: productId },
             },
             relations: ['product'],
           });
@@ -200,6 +172,31 @@ export class OrdersService {
             );
           }
           product = variant.product;
+        } else if (
+          typeof item.product_id === 'string' &&
+          item.product_id.startsWith('a-')
+        ) {
+          const [, productIdString, addonIdString] = item.product_id.split('-');
+          const productId = Number(productIdString);
+          const addonId = Number(addonIdString);
+
+          addon = await this.productAddonRepository.findOne({
+            where: {
+              id: addonId,
+              product: { id: productId },
+            },
+            relations: ['product', 'addon'],
+          });
+
+          if (!addon) {
+            throw new ResponseDto(
+              false,
+              `Product addon with id ${item.product_id} not found`,
+              404,
+            );
+          }
+
+          product = addon.product;
         } else {
           product = await this.productRepository.findOneBy({
             id: Number(item.product_id),
@@ -215,30 +212,48 @@ export class OrdersService {
         }
 
         if (store.config.is_stock_check) {
-          if (product.stock_quantity < item.quantity) {
+          let stockQuantity: number;
+          if (variant) {
+            stockQuantity = variant.stock_quantity;
+          } else if (addon) {
+            stockQuantity = addon.addon.stock_quantity;
+          } else {
+            stockQuantity = product.stock_quantity;
+          }
+          if (stockQuantity < item.quantity) {
             throw new ResponseDto(
               false,
-              `Product with id ${item.product_id} has insufficient stock`,
+              `Product${variant ? ' variant' : addon ? ' addon' : ''} with id ${item.product_id} has insufficient stock`,
               400,
             );
           }
         }
 
-        const basePrice = variant
-          ? Number(variant.price)
-          : Number(product.price);
-        const originalPrice = variant
-          ? Number(variant.original_price)
-          : Number(product.original_price);
-        const discountType = variant
-          ? variant.discount_type
-          : product.discount_type;
-        const discountValue = variant
-          ? Number(variant.discount_value)
-          : Number(product.discount_value);
-        const gstPercentage = variant
-          ? Number(variant.gst_percentage)
-          : Number(product.gst_percentage);
+        let originalPrice: number,
+          basePrice: number,
+          discountType: string,
+          discountValue: number,
+          gstPercentage: number;
+
+        if (variant) {
+          originalPrice = Number(variant.original_price);
+          basePrice = Number(variant.price);
+          discountType = variant.discount_type;
+          discountValue = Number(variant.discount_value);
+          gstPercentage = Number(variant.gst_percentage);
+        } else if (addon) {
+          originalPrice = Number(addon.addon.price);
+          basePrice = Number(addon.addon.price);
+          discountType = addon.addon.discount_type;
+          discountValue = Number(addon.addon.discount_value);
+          gstPercentage = Number(addon.addon.gst_percentage);
+        } else {
+          originalPrice = Number(product.original_price);
+          basePrice = Number(product.price);
+          discountType = product.discount_type;
+          discountValue = Number(product.discount_value);
+          gstPercentage = Number(product.gst_percentage);
+        }
 
         let discountAmountPerUnit = discountValue;
         if (discountType == 'percentage') {
@@ -255,7 +270,8 @@ export class OrdersService {
         const orderItem = this.orderItemRepository.create({
           product,
           product_variant: variant ?? undefined,
-          fid: variant ? variant.fid : product.fid,
+          product_addon: addon ?? undefined,
+          fid: variant ? variant.fid : addon ? addon.fid : product.fid,
           order,
           product_name: product.name,
           quantity: item.quantity,
@@ -376,6 +392,9 @@ export class OrdersService {
         'customer',
         'order_items',
         'order_items.product',
+        'order_items.product_variant',
+        'order_items.product_addon',
+        'order_items.product_addon.addon',
         'shipping_address',
       ],
       order: { id: 'DESC' },
@@ -446,7 +465,6 @@ export class OrdersService {
             );
           }
           product = variant.product;
-
         } else if (
           typeof item.product_id === 'string' &&
           item.product_id.startsWith('a-')
@@ -489,52 +507,11 @@ export class OrdersService {
           }
         }
 
-        // if (
-        //   typeof item.product_id === 'string' &&
-        //   item.product_id.includes('-')
-        // ) {
-        //   const [productIdString, variantIdString] = item.product_id.split('-');
-        //   const productId = Number(productIdString);
-        //   const variantId = Number(variantIdString);
-
-        //   variant = await this.productVariantRepository.findOne({
-        //     where: {
-        //       id: variantId,
-        //       product: { id: productId, store: { id: store.id } },
-        //     },
-        //     relations: ['product'],
-        //   });
-
-        //   if (!variant) {
-        //     throw new ResponseDto(
-        //       false,
-        //       `Product variant with id ${item.product_id} not found`,
-        //       404,
-        //     );
-        //   }
-        //   product = variant.product;
-        // } else {
-        //   product = await this.productRepository.findOneBy({
-        //     id: Number(item.product_id),
-        //     store: {
-        //       id: store.id,
-        //     },
-        //   });
-
-        //   if (!product) {
-        //     throw new ResponseDto(
-        //       false,
-        //       `Product with id ${item.product_id} not found`,
-        //       404,
-        //     );
-        //   }
-        // }
-
         let stockQuantity: number;
         if (variant) {
           stockQuantity = variant.stock_quantity;
         } else if (addon) {
-          stockQuantity = addon.product.stock_quantity;
+          stockQuantity = addon.addon.stock_quantity;
         } else {
           stockQuantity = product.stock_quantity;
         }
@@ -546,7 +523,11 @@ export class OrdersService {
           );
         }
 
-        let originalPrice: number, basePrice: number, discountType: string, discountValue: number, gstPercentage: number;
+        let originalPrice: number,
+          basePrice: number,
+          discountType: string,
+          discountValue: number,
+          gstPercentage: number;
 
         if (variant) {
           originalPrice = Number(variant.original_price);
@@ -555,11 +536,11 @@ export class OrdersService {
           discountValue = Number(variant.discount_value);
           gstPercentage = Number(variant.gst_percentage);
         } else if (addon) {
-          originalPrice = Number(addon.product.price);
-          basePrice = Number(addon.product.price);
-          discountType = addon.product.discount_type;
-          discountValue = Number(addon.product.discount_value);
-          gstPercentage = Number(addon.product.gst_percentage);
+          originalPrice = Number(addon.addon.price);
+          basePrice = Number(addon.addon.price);
+          discountType = addon.addon.discount_type;
+          discountValue = Number(addon.addon.discount_value);
+          gstPercentage = Number(addon.addon.gst_percentage);
         } else {
           originalPrice = Number(product.original_price);
           basePrice = Number(product.price);
@@ -591,7 +572,11 @@ export class OrdersService {
 
         return {
           product_id: variant ? variant.fid : addon ? addon.fid : product.id,
-          name: variant ? variant.name : addon ? addon.product?.name : product.name,
+          name: variant
+            ? variant.name
+            : addon
+              ? addon.addon.name
+              : product.name,
           quantity: item.quantity,
           prices: {
             original_price: originalPrice,
