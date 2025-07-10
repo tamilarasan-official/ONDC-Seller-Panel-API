@@ -592,6 +592,8 @@ export class StoresService {
       where: { id },
       relations: [
         'category',
+        'category.attributes',
+        'category.attributes.attribute',
         'address',
         'bankDetail',
         'availableDays',
