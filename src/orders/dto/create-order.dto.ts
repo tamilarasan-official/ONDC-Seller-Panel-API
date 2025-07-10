@@ -10,10 +10,9 @@ import {
 } from 'class-validator';
 
 class ItemsDto {
-  @IsNumber()
-  @Type(() => Number)
+  
   @IsNotEmpty()
-  product_id: number;
+  product_id: number | string;
 
   @IsNumber()
   @Type(() => Number)

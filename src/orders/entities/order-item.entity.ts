@@ -2,6 +2,8 @@ import { Column, Entity, JoinColumn, ManyToOne, OneToMany, PrimaryGeneratedColum
 import { Order } from './order.entity';
 import { Product } from 'src/products/entities/product.entity';
 import { InvoiceItem } from 'src/invoices/entities/invoice-item.entity';
+import { ProductVariant } from 'src/products/entities/product-variants.entity';
+import { ProductAddon } from 'src/products/entities/product-addon.entity';
 
 @Entity()
 export class OrderItem {
@@ -21,6 +23,23 @@ export class OrderItem {
   })
   @JoinColumn({ name: 'product_id' })
   product: Product;
+
+  @ManyToOne(() => ProductVariant, {
+    nullable: true,
+    onDelete: 'SET NULL'
+  })
+  @JoinColumn({ name: 'product_variant_id' })
+  product_variant?: ProductVariant;
+
+  @ManyToOne(() => ProductAddon, {
+    nullable: true,
+    onDelete: 'SET NULL'
+  })
+  @JoinColumn({ name: 'product_addon_id' })
+  product_addon?: ProductAddon;
+
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  fid: string;
 
   @Column({ type: 'varchar', length: 255 })
   product_name: string;
