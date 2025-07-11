@@ -96,7 +96,7 @@ export class ProductsService {
 
     private readonly uploadService: UploadService,
     private readonly fieldAttributeService: FieldAttributeService,
-  ) {}
+  ) { }
 
   async create(
     createProductDto: CreateProductDto,
@@ -1081,14 +1081,16 @@ export class ProductsService {
           gst_price = (product.price * product.gst_percentage) / 100;
         }
 
+        const productManufacturer = await this.productManufacturerRepository.save({ name: customFields.manufacturer_name });
+
         const newProduct: Partial<Product> = {
           store,
           category: productCategory,
           name: String(product.name),
-          short_description: String(product.short_description),
+          short_description: String(product.short_description || null),
           long_description: String(product.long_description || null),
           barcode: String(product.barcode),
-          brand: String(product.brand || ''),
+          brand: String(customFields.manufacturer_name || ''),
           sequence: typeof product.sequence === 'number' ? product.sequence : 0,
           status: convertToBoolean(product.status ?? true),
 
@@ -1139,6 +1141,7 @@ export class ProductsService {
           uom: String(product.uom || 'unit'),
           uom_value: Number(product.uom_value || 0),
 
+          manufacturer: productManufacturer,
           have_variant: convertToBoolean(product.have_variant),
           is_addon_item: convertToBoolean(product.is_addon_item),
 
@@ -1150,7 +1153,10 @@ export class ProductsService {
     }
 
     const savedProducts = await this.productRepository.save(validProducts);
-
+    for (const product of savedProducts) {
+      product.fid = `${product.id}`;
+      await this.productRepository.save(product);
+    }
     if (errors.length > 0) {
       const errorRows = errors.map((error) => {
         const errorDetails = {
