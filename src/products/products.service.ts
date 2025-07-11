@@ -1013,10 +1013,10 @@ export class ProductsService {
 
             case 6: // File
               const fileValue = String(value);
-              if (!fileValue.match(/^(http|https|\/|\.\/|\.\.\/)/)) {
-                rowErrors[field.field_name] =
-                  `${field.field_name} must be a valid file path or URL`;
-              }
+              // if (!fileValue.match(/^(http|https|\/|\.\/|\.\.\/)/)) {
+              //   rowErrors[field.field_name] =
+              //     `${field.field_name} must be a valid file path or URL`;
+              // }
               break;
 
             case 7: // Date
@@ -1081,14 +1081,17 @@ export class ProductsService {
           gst_price = (product.price * product.gst_percentage) / 100;
         }
 
+        const productManufacturer = await this.productManufacturerRepository.save({name: customFields.manufacturer_name});
+        
         const newProduct: Partial<Product> = {
           store,
           category: productCategory,
+          fid: product.fid,
           name: String(product.name),
-          short_description: String(product.short_description),
+          short_description: String(product.short_description || null),
           long_description: String(product.long_description || null),
           barcode: String(product.barcode),
-          brand: String(product.brand || ''),
+          brand: String(customFields.manufacturer_name || ''),
           sequence: typeof product.sequence === 'number' ? product.sequence : 0,
           status: convertToBoolean(product.status ?? true),
 
@@ -1139,6 +1142,7 @@ export class ProductsService {
           uom: String(product.uom || 'unit'),
           uom_value: Number(product.uom_value || 0),
 
+          manufacturer: productManufacturer,
           have_variant: convertToBoolean(product.have_variant),
           is_addon_item: convertToBoolean(product.is_addon_item),
 
@@ -1148,6 +1152,8 @@ export class ProductsService {
         validProducts.push(newProduct);
       }
     }
+        
+
 
     const savedProducts = await this.productRepository.save(validProducts);
 
