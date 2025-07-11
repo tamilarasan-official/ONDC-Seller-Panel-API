@@ -50,4 +50,10 @@ export class StoreAddress {
     onDelete: 'CASCADE',
   })
   store: Store;
+
+  @Column({ type: 'varchar', length: 20 })
+  owner_phone_number: string;
+
+  @Column({ type: 'varchar', length: 255 })
+  owner_email: string;
 }

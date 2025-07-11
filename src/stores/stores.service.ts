@@ -3,7 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { CreateStoreDto } from './dto/create-store.dto';
+import { CreateStoreDto, RegisterStoreDto } from './dto/create-store.dto';
 import { UpdateStoreDto } from './dto/update-store.dto';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Category } from 'src/category/entities/category.entity';
@@ -311,9 +311,7 @@ export class StoresService {
     }
   }
 
-  async createStore(userId: number, createStoreDto: CreateStoreDto, files: Express.Multer.File[]) {
-        console.log("createStoreDto", createStoreDto);
-
+  async createStore(userId: number, createStoreDto: RegisterStoreDto, files: Express.Multer.File[]) {
     const queryRunner = this.dataSource.createQueryRunner();
     await queryRunner.connect();
     await queryRunner.startTransaction();
@@ -371,6 +369,7 @@ export class StoresService {
         store.category = category;
       }
 
+      store.display_name = createStoreDto.name;
       store.organization_code = 'valar';
 
       await queryRunner.manager.save(store);

@@ -23,6 +23,58 @@ import { ApiProperty } from '@nestjs/swagger';
 
 export class StoreAddressDto {
   @IsString()
+  @Length(10, 20)
+  @IsNotEmpty()
+  phone_number: string;
+
+  @IsEmail()
+  @IsNotEmpty()
+  email: string;
+
+  @IsString()
+  @IsNotEmpty()
+  address1: string;
+
+  @IsString()
+  @IsNotEmpty()
+  address2: string;
+
+  @IsString()
+  @IsNotEmpty()
+  address3: string;
+
+  @IsString()
+  @IsNotEmpty()
+  city: string;
+
+  @IsString()
+  @IsNotEmpty()
+  state: string;
+
+  @IsString()
+  @Length(5, 20)
+  @IsNotEmpty()
+  pincode: string;
+
+  @IsOptional()
+  @IsNotEmpty()
+  country: string;
+
+  @IsString()
+  @IsNotEmpty()
+  formatted_address: string;
+
+  @IsOptional()
+  @IsLatitude()
+  latitude: number;
+
+  @IsOptional()
+  @IsLongitude()
+  longitude: number;
+}
+
+export class RegisterStoreAddressDto {
+  @IsString()
   @IsNotEmpty()
   owner_name: string;
 
@@ -75,6 +127,15 @@ export class StoreAddressDto {
   @IsOptional()
   @IsLongitude()
   longitude: number;
+
+  @IsString()
+  @Length(10, 20)
+  @IsNotEmpty()
+  owner_phone_number: string;
+
+  @IsEmail()
+  @IsNotEmpty()
+  owner_email: string;
 }
 
 export class StoreConfigDto {
@@ -359,6 +420,75 @@ export class CreateStoreDto {
   @ValidateNested()
   @Type(() => StoreAddressDto)
   address: StoreAddressDto;
+
+  @ValidateNested()
+  @Type(() => StoreConfigDto)
+  config: StoreConfigDto;
+
+  @ValidateNested()
+  @Type(() => StoreBankDetailDto)
+  bankDetail: StoreBankDetailDto;
+
+  @ValidateNested()
+  @Type(() => StoreKYCDocumentDto)
+  kycDocument: StoreKYCDocumentDto;
+
+  @ValidateNested()
+  @Type(() => StoreTimingDto)
+  timing: StoreTimingDto;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => StoreDeliveryChargeTypeDto)
+  deliveryType?: StoreDeliveryChargeTypeDto;
+}
+
+export class RegisterStoreDto {
+  @IsNotEmpty()
+  @IsString()
+  name: string;
+
+  @IsOptional()
+  @IsString()
+  logo?: string;
+
+  @IsOptional()
+  @IsString()
+  gst_no?: string;
+
+  @IsOptional()
+  @IsString()
+  fssai_no?: string;
+
+  @Transform(({ value }) => value === 'true' || value === true)
+  @IsBoolean()
+  @IsOptional()
+  is_kyc_verified?: boolean;
+
+  @Transform(({ value }) => value === 'true' || value === true)
+  @IsBoolean()
+  @IsOptional()
+  participate_ondc?: boolean;
+
+  @IsOptional()
+  @IsString()
+  udhayam_id?: string;
+
+  @IsOptional()
+  @IsString()
+  status?: string;
+
+  @IsNumber()
+  @Type(() => Number)
+  categoryId: number;
+
+  @IsOptional()
+  @IsUrl()
+  website?: string;
+
+  @ValidateNested()
+  @Type(() => RegisterStoreAddressDto)
+  address: RegisterStoreAddressDto;
 
   @ValidateNested()
   @Type(() => StoreConfigDto)
