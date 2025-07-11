@@ -96,7 +96,7 @@ export class ProductsService {
 
     private readonly uploadService: UploadService,
     private readonly fieldAttributeService: FieldAttributeService,
-  ) {}
+  ) { }
 
   async create(
     createProductDto: CreateProductDto,
@@ -1013,10 +1013,10 @@ export class ProductsService {
 
             case 6: // File
               const fileValue = String(value);
-              // if (!fileValue.match(/^(http|https|\/|\.\/|\.\.\/)/)) {
-              //   rowErrors[field.field_name] =
-              //     `${field.field_name} must be a valid file path or URL`;
-              // }
+              if (!fileValue.match(/^(http|https|\/|\.\/|\.\.\/)/)) {
+                rowErrors[field.field_name] =
+                  `${field.field_name} must be a valid file path or URL`;
+              }
               break;
 
             case 7: // Date
@@ -1081,12 +1081,11 @@ export class ProductsService {
           gst_price = (product.price * product.gst_percentage) / 100;
         }
 
-        const productManufacturer = await this.productManufacturerRepository.save({name: customFields.manufacturer_name});
-        
+        const productManufacturer = await this.productManufacturerRepository.save({ name: customFields.manufacturer_name });
+
         const newProduct: Partial<Product> = {
           store,
           category: productCategory,
-          fid: product.fid,
           name: String(product.name),
           short_description: String(product.short_description || null),
           long_description: String(product.long_description || null),
@@ -1152,11 +1151,12 @@ export class ProductsService {
         validProducts.push(newProduct);
       }
     }
-        
-
 
     const savedProducts = await this.productRepository.save(validProducts);
-
+    for (const product of savedProducts) {
+      product.fid = `${product.id}`;
+      await this.productRepository.save(product);
+    }
     if (errors.length > 0) {
       const errorRows = errors.map((error) => {
         const errorDetails = {

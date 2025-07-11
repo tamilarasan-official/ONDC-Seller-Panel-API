@@ -2,7 +2,6 @@ import { Type } from 'class-transformer';
 import { IsNumber } from 'class-validator';
 
 export const EXCEL_COLUMN_MAPPINGS = {
-  'ProductCode': 'fid',
   'Name': 'name',
   'Short Description': 'short_description',
   'Long Description': 'long_description',
