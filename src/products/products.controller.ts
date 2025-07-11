@@ -116,10 +116,7 @@ export class ProductsController {
   }
 
   @Post(':storeid/predefine-product-upload')
-  @UseInterceptors(FileInterceptor('file'))
-  async productUpload(@Param('storeid') storeId: number, @UploadedFile() file: Express.Multer.File): Promise<any> {
-    const raw = file?.buffer.toString('utf-8');
-    const jsonData = JSON.parse(raw);
-    return this.productsService.productUpload(storeId, jsonData);
+  async productUpload(@Param('storeid') storeId: number, @Body() data: any[]): Promise<any> {    
+    return this.productsService.productUpload(storeId, data);
   }
 }
