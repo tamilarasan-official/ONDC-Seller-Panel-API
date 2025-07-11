@@ -114,4 +114,9 @@ export class ProductsController {
   async deleteImage(@Param('id') id: number) {
     return this.productsService.deleteImage(+id);
   }
+
+  @Post(':storeid/predefine-product-upload')
+  async productUpload(@Param('storeid') storeId: number, @Body() data: any[]): Promise<any> {    
+    return this.productsService.productUpload(storeId, data);
+  }
 }
