@@ -14,7 +14,7 @@ import {
   Req,
 } from '@nestjs/common';
 import { StoresService } from './stores.service';
-import { CreateStoreDto } from './dto/create-store.dto';
+import { CreateStoreDto, RegisterStoreDto } from './dto/create-store.dto';
 import { UpdateStoreDto } from './dto/update-store.dto';
 import { AnyFilesInterceptor } from '@nestjs/platform-express';
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
@@ -33,9 +33,7 @@ export class StoresController {
   @UseInterceptors(AnyFilesInterceptor())
   createStore(
     @Param('userid') userId: number,
-    @Body() createStoreDto: CreateStoreDto, @UploadedFiles() files: Express.Multer.File[]) {
-          console.log("createStoreDto", createStoreDto);
-
+    @Body() createStoreDto: RegisterStoreDto, @UploadedFiles() files: Express.Multer.File[]) {
     return this.storesService.createStore(userId, createStoreDto, files);
   }
 

@@ -52,8 +52,8 @@ export class StoreAddress {
   store: Store;
 
   @Column({ type: 'varchar', length: 20 })
-  alternate_phone_number: string;
+  owner_phone_number: string;
 
   @Column({ type: 'varchar', length: 255 })
-  alternate_email: string;
+  owner_email: string;
 }
