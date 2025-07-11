@@ -1358,104 +1358,6 @@ export class ProductsService {
     return new ResponseDto(true, 'Product image deleted successfully', 200);
   }
 
-  // async productUpload(storeId: number, data: any[]): Promise<any> {    
-  //   const store = await this.productRepository.manager
-  //     .getRepository(Store)
-  //     .findOneBy({ id: storeId });
-
-  //   if (!store) {
-  //     throw new Error('Store not found');
-  //   }
-
-  //   const categoryNames = [...new Set(data.map((d) => d.category?.name))];
-
-  //   const categories = await this.productRepository.manager
-  //     .getRepository(ProductCategory)
-  //     .createQueryBuilder('category')
-  //     .where('category.name IN (:...names)', { names: categoryNames })
-  //     .getMany();
-
-  //   const categoryMap = new Map(categories.map((c) => [c.name, c]));
-
-  //   const products = data.map((item, i) => ({
-  //     fid: item.productId,
-  //     name: item.name,
-  //     short_description: item.description?.slice(0, 150) || '',
-  //     long_description: item.description || '',
-  //     original_price: item.prices?.originalPrice ?? 0,
-  //     price: item.prices?.price ?? 0,
-  //     discount_value: item.prices?.discount ?? 0,
-  //     gst_percentage: item.prices?.gst_percent ?? 0,
-  //     gst_price: 0,
-  //     uom: item.uom ?? 'unit',
-  //     uom_value: item.uom_value ?? 1,
-  //     thumbnail_image: item.image?.[0] ?? '',
-  //     sequence: i + 1,
-  //     store,
-  //     category: categoryMap.get(item.category?.name),
-  //     status: true,
-  //     is_cancellable: false,
-  //     is_returnable: false,
-  //     return_window: 0,
-  //     shipment_buffer_window: 0,
-  //     discount_type: 'flat',
-  //     length: 0,
-  //     breadth: 0,
-  //     height: 0,
-  //     dimension_uom: 'cm',
-  //     weight: 0,
-  //     weight_uom: 'kg',
-  //     max_sale_quantity: 0,
-  //     stock_quantity: 0,
-  //     brand: item.manufacturer?.manufacturer_name ?? '',
-  //     have_variant: false,
-  //     is_addon_item: false,
-  //     custom_fields: {
-  //       manufacturer_address: item.manufacturer?.manufacturer_address ?? '',
-  //       manufacturer_contact: item.manufacturer?.manufacturer_contact ?? '',
-  //       nutritional_info: item.manufacturer?.nutritional_info ?? '',
-  //       additive_info: item.manufacturer?.additive_info ?? '',
-  //       instructions: item.manufacturer?.instructions ?? '',
-  //       imported_product_country_of_origin: item.manufacturer?.imported_product_country_of_origin ?? '',
-  //       manufacturer_fssai: item.manufacturer?.manufacturer_fssai ?? '',
-  //       importer_fssai: item.manufacturer?.importer_fssai ?? '',
-  //       common_name_commodity: item.manufacturer?.common_name_commodity ?? '',
-  //     },
-  //   }));
-
-  //   const productInsert = await this.productRepository.manager
-  //     .createQueryBuilder()
-  //     .insert()
-  //     .into(Product)
-  //     .values(products)
-  //     .returning(['id'])
-  //     .execute();
-
-  //   const productIds = productInsert.generatedMaps.map((p) => p.id);
-
-  //   const productImages = data.flatMap((item, i) =>
-  //     (item.image || [])
-  //       .filter((url: string) => typeof url === 'string' && url.trim() !== '')
-  //       .map((url: string) => ({
-  //         image: url,
-  //         product: { id: productIds[i] },
-  //         status: true,
-  //       }))
-  //   );
-
-  //   await this.productRepository.manager
-  //     .createQueryBuilder()
-  //     .insert()
-  //     .into(ProductImage)
-  //     .values(productImages)
-  //     .execute();
-
-  //   return {
-  //     products: productIds.length,
-  //     images: productImages.length,
-  //   };
-  // }
-
   async productUpload(storeId: number, data: any[]): Promise<any> {
     const store = await this.productRepository.manager
       .getRepository(Store)
@@ -1475,7 +1377,6 @@ export class ProductsService {
 
     const categoryMap = new Map(categories.map((c) => [c.name, c]));
 
-    // Step 1: Insert products without `fid`
     const products = data.map((item, i) => ({
       name: item.name,
       short_description: item.description?.slice(0, 150) || '',
@@ -1531,14 +1432,12 @@ export class ProductsService {
 
     const productIds = insertResult.generatedMaps.map((p) => p.id);
 
-    // Step 2: Update `fid` for each product using its `id`
     const updatePromises = productIds.map((id) =>
       this.productRepository.update(id, { fid: String(id) })
     );
 
     await Promise.all(updatePromises);
 
-    // Step 3: Insert product images
     const productImages = data.flatMap((item, i) =>
       (item.image || [])
         .filter((url: string) => typeof url === 'string' && url.trim() !== '')
