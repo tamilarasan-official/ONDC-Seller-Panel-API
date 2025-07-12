@@ -13,7 +13,7 @@ export class CreateDashboardDto {
   end?: string;
 
   @IsOptional()
-  @IsIn(['day', 'month', 'year'])
+  @IsIn(['day', 'week', 'month', 'year'])
   @Type(() => String)
-  groupBy: 'day' | 'month' | 'year' = 'day';
+  groupBy: 'day' | 'week' | 'month' | 'year' = 'day';
 }
