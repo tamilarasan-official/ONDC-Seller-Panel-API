@@ -32,7 +32,7 @@ export class DashboardService {
   async getSuperAdminOverview(
     startDate?: Date,
     endDate?: Date,
-    groupBy: 'day' | 'week' | 'month' = 'day'
+    groupBy: 'day' | 'week' | 'month' | 'year' = 'day'
   ): Promise<{
     dataset: {
       summary: {
@@ -72,7 +72,7 @@ export class DashboardService {
       },
     });
 
-    const dateList = generateDateRange(start, end, 'day');
+    const dateList = generateDateRange(start, end, groupBy);
 
     const newSellerCounts: number[] = [];
     const totalSellerCounts: number[] = [];
@@ -157,7 +157,7 @@ export class DashboardService {
   async getSellerOverview(
     user: any,
     dateRange?: { start?: Date; end?: Date },
-    groupBy: 'day' | 'month' | 'year' = 'day',
+    groupBy: 'day' | 'week' | 'month' | 'year' = 'day',
   ): Promise<any> {
     const storeId = user.stores[0];
 
@@ -173,25 +173,25 @@ export class DashboardService {
       : new Date(`${nowDate.toISOString().split('T')[0]}T23:59:59Z`);
 
 
-    const generateDateRange = (start: Date, end: Date, groupBy: string): string[] => {
-      const dates: string[] = [];
-      let current = new Date(start);
+    // const generateDateRange = (start: Date, end: Date, groupBy: string): string[] => {
+    //   const dates: string[] = [];
+    //   let current = new Date(start);
 
-      while (current <= end) {
-        if (groupBy === 'day') {
-          dates.push(`${current.getUTCFullYear()}-${String(current.getUTCMonth() + 1).padStart(2, '0')}-${String(current.getUTCDate()).padStart(2, '0')}`);
-          current.setUTCDate(current.getUTCDate() + 1);
-        } else if (groupBy === 'month') {
-          dates.push(`${current.getUTCFullYear()}-${String(current.getUTCMonth() + 1).padStart(2, '0')}`);
-          current.setUTCMonth(current.getUTCMonth() + 1);
-        } else if (groupBy === 'year') {
-          dates.push(`${current.getUTCFullYear()}`);
-          current.setUTCFullYear(current.getUTCFullYear() + 1);
-        }
-      }
+    //   while (current <= end) {
+    //     if (groupBy === 'day') {
+    //       dates.push(`${current.getUTCFullYear()}-${String(current.getUTCMonth() + 1).padStart(2, '0')}-${String(current.getUTCDate()).padStart(2, '0')}`);
+    //       current.setUTCDate(current.getUTCDate() + 1);
+    //     } else if (groupBy === 'month') {
+    //       dates.push(`${current.getUTCFullYear()}-${String(current.getUTCMonth() + 1).padStart(2, '0')}`);
+    //       current.setUTCMonth(current.getUTCMonth() + 1);
+    //     } else if (groupBy === 'year') {
+    //       dates.push(`${current.getUTCFullYear()}`);
+    //       current.setUTCFullYear(current.getUTCFullYear() + 1);
+    //     }
+    //   }
 
-      return dates;
-    };
+    //   return dates;
+    // };
 
     const formatDateKey = (d: Date) => {
       if (groupBy === 'day') {
@@ -403,7 +403,7 @@ export class DashboardService {
     params: CreateDashboardDto
   ): Promise<any> {
 
-    const { start, end, groupBy = 'day' } = params;
+    const { start, end, groupBy } = params;
 
     const roleIds = user.roles.map(role =>
       typeof role === 'number' ? role : role.id
@@ -420,7 +420,7 @@ export class DashboardService {
       end && !isNaN(Date.parse(end)) ? new Date(end) : undefined;
 
     if (isSuperAdmin) {
-      return this.getSuperAdminOverview(startDate, endDate);
+      return this.getSuperAdminOverview(startDate, endDate, groupBy);
     }
 
     if (isSeller) {

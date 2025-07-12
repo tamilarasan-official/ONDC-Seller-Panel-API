@@ -36,7 +36,9 @@ export function generateDateRange(
 
     if (groupBy === 'day') {
       start.setDate(start.getDate() + 1);
-    } else if (groupBy === 'month') {
+    } else if (groupBy === 'week') {
+      start.setDate(start.getDate() + 7);
+    }  else if (groupBy === 'month') {
       start.setMonth(start.getMonth() + 1);
     } else if (groupBy === 'year') {
       start.setFullYear(start.getFullYear() + 1);
