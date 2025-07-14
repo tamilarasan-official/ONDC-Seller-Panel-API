@@ -1,27 +1,4 @@
 import axios from 'axios';
-import { format, addDays, addMonths, addWeeks, isBefore } from 'date-fns';
-
-export function generateDateList(
-  start: Date,
-  end: Date,
-  groupBy: 'day' | 'week' | 'month'
-): string[] {
-  const dates: string[] = [];
-  let current = new Date(start);
-
-  while (isBefore(current, end) || current.getTime() === end.getTime()) {
-    dates.push(format(current, 'yyyy-MM-dd'));
-    current =
-      groupBy === 'month'
-        ? addMonths(current, 1)
-        : groupBy === 'week'
-        ? addWeeks(current, 1)
-        : addDays(current, 1);
-  }
-
-  return dates;
-}
-
 
 export function generateDateRange(
   start: Date,

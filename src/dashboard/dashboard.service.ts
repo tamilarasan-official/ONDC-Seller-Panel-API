@@ -8,7 +8,7 @@ import { Customer } from 'src/customers/entities/customer.entity';
 import { Product } from 'src/products/entities/product.entity';
 import { OrderItem } from 'src/orders/entities/order-item.entity';
 import { Invoice } from 'src/invoices/entities/invoice.entity';
-import { generateDateList, generateDateRange } from 'src/shared/utils/util';
+import { generateDateRange } from 'src/shared/utils/util';
 import { UserRole } from 'src/config/constants';
 
 @Injectable()
@@ -173,28 +173,36 @@ export class DashboardService {
       : new Date(`${nowDate.toISOString().split('T')[0]}T23:59:59Z`);
 
 
-    // const generateDateRange = (start: Date, end: Date, groupBy: string): string[] => {
-    //   const dates: string[] = [];
-    //   let current = new Date(start);
+    const generateDateList = (start: Date, end: Date, groupBy: string): string[] => {
+      const dates: string[] = [];
+      let current = new Date(start);
 
-    //   while (current <= end) {
-    //     if (groupBy === 'day') {
-    //       dates.push(`${current.getUTCFullYear()}-${String(current.getUTCMonth() + 1).padStart(2, '0')}-${String(current.getUTCDate()).padStart(2, '0')}`);
-    //       current.setUTCDate(current.getUTCDate() + 1);
-    //     } else if (groupBy === 'month') {
-    //       dates.push(`${current.getUTCFullYear()}-${String(current.getUTCMonth() + 1).padStart(2, '0')}`);
-    //       current.setUTCMonth(current.getUTCMonth() + 1);
-    //     } else if (groupBy === 'year') {
-    //       dates.push(`${current.getUTCFullYear()}`);
-    //       current.setUTCFullYear(current.getUTCFullYear() + 1);
-    //     }
-    //   }
+      while (current <= end) {
+        if (groupBy === 'day') {
+          dates.push(`${current.getUTCFullYear()}-${String(current.getUTCMonth() + 1).padStart(2, '0')}-${String(current.getUTCDate()).padStart(2, '0')}`);
+          current.setUTCDate(current.getUTCDate() + 1);
+        } else if (groupBy === 'week') {
+          dates.push(formatDateKey(current));
+          current.setUTCDate(current.getUTCDate() + 7);
+        } else if (groupBy === 'month') {
+          dates.push(`${current.getUTCFullYear()}-${String(current.getUTCMonth() + 1).padStart(2, '0')}`);
+          current.setUTCMonth(current.getUTCMonth() + 1);
+        } else if (groupBy === 'year') {
+          dates.push(`${current.getUTCFullYear()}`);
+          current.setUTCFullYear(current.getUTCFullYear() + 1);
+        }
+      }
 
-    //   return dates;
-    // };
+      return dates;
+    };
 
     const formatDateKey = (d: Date) => {
       if (groupBy === 'day') {
+        return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+      } else if (groupBy === 'week') {
+        const day = d.getUTCDay();
+        const diff = day === 0 ? -6 : 1 - day;
+        d.setUTCDate(d.getUTCDate() + diff);
         return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
       } else if (groupBy === 'month') {
         return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
@@ -203,7 +211,7 @@ export class DashboardService {
       }
     };
 
-    const dateList = start && end ? generateDateRange(start, end, groupBy) : [];
+    const dateList = start && end ? generateDateList(start, end, groupBy) : [];
 
     const applyDateRange = (query: any, alias = 'created_at') => {
       if (start && end) {
