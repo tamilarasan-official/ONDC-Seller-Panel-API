@@ -2,7 +2,12 @@ import { ConfigService } from '@nestjs/config';
 import * as fs from 'fs';
 import * as path from 'path';
 import { v4 as uuidv4 } from 'uuid';
-import { forwardRef, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  forwardRef,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Order } from 'src/orders/entities/order.entity';
 import { Invoice } from './entities/invoice.entity';
@@ -20,8 +25,13 @@ import { DtoFactory } from 'src/shared/mappers/factory.util';
 import { UpdateInvoiceStatusDto } from './dto/update-invoice-status.dto';
 import { OrdersService } from 'src/orders/orders.service';
 import { Product } from 'src/products/entities/product.entity';
-import { CreateLogisticDto, CreateShipmentDimensionsDto } from './dto/create-invoice.dto';
+import {
+  CreateLogisticDto,
+  CreateShipmentDimensionsDto,
+} from './dto/create-invoice.dto';
 import { postToLogistics } from 'src/shared/utils/util';
+import { ProductVariant } from 'src/products/entities/product-variants.entity';
+import { ProductAddon } from 'src/products/entities/product-addon.entity';
 @Injectable()
 export class InvoicesService {
   constructor(
@@ -51,8 +61,14 @@ export class InvoicesService {
     @InjectRepository(Product)
     private readonly productRepository: Repository<Product>,
 
+    @InjectRepository(ProductVariant)
+    private readonly productVariantRepository: Repository<ProductVariant>,
+
+    @InjectRepository(ProductAddon)
+    private readonly productAddonRepository: Repository<ProductAddon>,
+
     private readonly configService: ConfigService,
-  ) { }
+  ) {}
 
   async generate(generateInvoiceDto: GenerateInvoiceDto) {
     const { order_id, items, cancel_reason_id, type } = generateInvoiceDto;
@@ -79,16 +95,70 @@ export class InvoicesService {
         return new ResponseDto(false, `Invalid Item: ${item.item_id}`, 404, []);
       }
 
-      const product = await this.productRepository.findOne({
-        where: { id: item.product_id },
-      });
+      let product: Product | null = null;
+      let variant: ProductVariant | null = null;
+      let addon: ProductAddon | null = null;
 
-      if (!product) {
-        throw new ResponseDto(
-          false,
-          `Product with id ${item.product_id} not found`,
-          404,
-        );
+      if (
+        typeof item.product_id === 'string' &&
+        item.product_id.startsWith('v-')
+      ) {
+        const [, productIdString, variantIdString] = item.product_id.split('-');
+        const productId = Number(productIdString);
+        const variantId = Number(variantIdString);
+        variant = await this.productVariantRepository.findOne({
+          where: {
+            id: variantId,
+            product: { id: productId },
+          },
+          relations: ['product'],
+        });
+
+        if (!variant) {
+          throw new ResponseDto(
+            false,
+            `Product variant with id ${item.product_id} not found`,
+            404,
+          );
+        }
+        product = variant.product;
+      } else if (
+        typeof item.product_id === 'string' &&
+        item.product_id.startsWith('a-')
+      ) {
+        const [, productIdString, addonIdString] = item.product_id.split('-');
+        const productId = Number(productIdString);
+        const addonId = Number(addonIdString);
+
+        addon = await this.productAddonRepository.findOne({
+          where: {
+            id: addonId,
+            product: { id: productId },
+          },
+          relations: ['product', 'addon'],
+        });
+
+        if (!addon) {
+          throw new ResponseDto(
+            false,
+            `Product addon with id ${item.product_id} not found`,
+            404,
+          );
+        }
+
+        product = addon.product;
+      } else {
+        product = await this.productRepository.findOneBy({
+          fid: String(item.product_id),
+        });
+
+        if (!product) {
+          throw new ResponseDto(
+            false,
+            `Product with id ${item.product_id} not found`,
+            404,
+          );
+        }
       }
 
       if (type === 'cancel') {
@@ -191,7 +261,7 @@ export class InvoicesService {
         'order.shipping_address',
         'invoice_items',
         'invoice_items.order_item',
-        'invoice_items.order_item.product'
+        'invoice_items.order_item.product',
       ],
     });
 
@@ -207,7 +277,9 @@ export class InvoicesService {
     const pickupPincode = isForward ? storeData : customerPincode;
     const dropPincode = isForward ? customerPincode : storeData;
 
-    const { summary } = await DtoFactory.itemPriceCalculation(invoice.invoice_items);
+    const { summary } = await DtoFactory.itemPriceCalculation(
+      invoice.invoice_items,
+    );
     const totalAmount = summary.total.toFixed(2);
 
     const unit = createLogisticDto.weight.unit?.toLowerCase();
@@ -228,11 +300,14 @@ export class InvoicesService {
       width: createLogisticDto.dimensions.width,
       height: createLogisticDto.dimensions.height,
       weight: weightInGrams,
-      paymentType: "Prepaid",
+      paymentType: 'Prepaid',
       invoiceAmount: totalAmount,
     };
 
-    const response = await postToLogistics('goswift/shipments/calculate-rate', params);
+    const response = await postToLogistics(
+      'goswift/shipments/calculate-rate',
+      params,
+    );
 
     return {
       message: 'Logistic data fetched successfully',
@@ -240,7 +315,9 @@ export class InvoicesService {
     };
   }
 
-  async createShipment(createShipmentDimensionsDto: CreateShipmentDimensionsDto) {
+  async createShipment(
+    createShipmentDimensionsDto: CreateShipmentDimensionsDto,
+  ) {
     const invoiceId = createShipmentDimensionsDto.invoice_id;
 
     const now = new Date();
@@ -265,9 +342,13 @@ export class InvoicesService {
 
     if (!invoice) throw new Error('Invoice not found');
 
-    const { summary, items } = await DtoFactory.itemPriceCalculation(invoice.invoice_items);
+    const { summary, items } = await DtoFactory.itemPriceCalculation(
+      invoice.invoice_items,
+    );
 
-    const productDescList = items.map(item => `${item.name} - ${item.quantity} pcs`);
+    const productDescList = items.map(
+      (item) => `${item.name} - ${item.quantity} pcs`,
+    );
     const productsDescription = productDescList.join(', ');
 
     const store = invoice.order.store;
@@ -278,7 +359,7 @@ export class InvoicesService {
     const isReturn = invoice.type === 'return';
 
     const returnReasons = invoice.invoice_items
-      .map(item => item.return_reason)
+      .map((item) => item.return_reason)
       .filter(Boolean);
     const combinedReturnReason = returnReasons.join('; ');
 
@@ -292,7 +373,11 @@ export class InvoicesService {
       invoice_date: invoice.created_at.toISOString().split('T')[0],
 
       products_desc: productsDescription,
-      payment_mode: isReturn ? 'Prepaid' : (invoice.order.payment_method === 'COD' ? 'COD' : 'Prepaid'),
+      payment_mode: isReturn
+        ? 'Prepaid'
+        : invoice.order.payment_method === 'COD'
+          ? 'COD'
+          : 'Prepaid',
       category_of_goods: store.category?.name || 'General',
 
       consignee_name: customer.name,
@@ -302,7 +387,11 @@ export class InvoicesService {
       taxable_amount: Number(summary.sub_total),
       commodity_value: Number(summary.sub_total).toFixed(2),
 
-      cod_amount: isReturn ? 0 : (invoice.order.payment_method === 'COD' ? Number(summary.total) : 0),
+      cod_amount: isReturn
+        ? 0
+        : invoice.order.payment_method === 'COD'
+          ? Number(summary.total)
+          : 0,
       quantity: items.reduce((sum, item) => sum + item.quantity, 0),
 
       weight: createShipmentDimensionsDto.weight,
@@ -361,16 +450,15 @@ export class InvoicesService {
     if (['local', 'dev', 'demo'].includes(env)) {
       const dummyResponse = {
         isSelfWbn: true,
-        remark: "Successfully created shipment",
-        tracking_id: "510697FH6F783904",
+        remark: 'Successfully created shipment',
+        tracking_id: '510697FH6F783904',
         status: true,
         barcodes: {
-          wbn: "29612821930704",
-          order: "168-20250701094712"
+          wbn: '29612821930704',
+          order: '168-20250701094712',
         },
-        vendor: "DELHIVERY"
-      }
-
+        vendor: 'DELHIVERY',
+      };
 
       invoice.tracking_id = dummyResponse.tracking_id;
       await this.invoiceRepository.save(invoice);
@@ -404,15 +492,27 @@ export class InvoicesService {
     let response: Buffer;
 
     if (['local', 'dev', 'demo'].includes(env)) {
-      const dummyPath = path.join(__dirname, '..','..', '..', 'uploads', 'packing-labels', 'c81d0b67-6696-4bd9-a17e-d4c4c66c80db.pdf');
+      const dummyPath = path.join(
+        __dirname,
+        '..',
+        '..',
+        '..',
+        'uploads',
+        'packing-labels',
+        'c81d0b67-6696-4bd9-a17e-d4c4c66c80db.pdf',
+      );
       if (!fs.existsSync(dummyPath)) {
         throw new NotFoundException('File not found in assets directory');
       }
       response = fs.readFileSync(dummyPath);
     } else {
-      const realResponse = await postToLogistics('/goswift/shipments/packing-label', {
-        ids: [invoice.tracking_id],
-      }, true);
+      const realResponse = await postToLogistics(
+        '/goswift/shipments/packing-label',
+        {
+          ids: [invoice.tracking_id],
+        },
+        true,
+      );
 
       if (!realResponse || !Buffer.isBuffer(realResponse)) {
         throw new NotFoundException('Invalid response from logistics API');
@@ -422,7 +522,13 @@ export class InvoicesService {
     }
 
     const fileName = `${uuidv4()}.pdf`;
-    const uploadDir = path.join(__dirname, '..', '..', 'uploads', 'packing-labels');
+    const uploadDir = path.join(
+      __dirname,
+      '..',
+      '..',
+      'uploads',
+      'packing-labels',
+    );
 
     if (!fs.existsSync(uploadDir)) {
       fs.mkdirSync(uploadDir, { recursive: true });
@@ -445,7 +551,9 @@ export class InvoicesService {
     }
 
     if (!invoice.tracking_id) {
-      throw new NotFoundException(`No tracking ID found for invoice ${invoiceId}`);
+      throw new NotFoundException(
+        `No tracking ID found for invoice ${invoiceId}`,
+      );
     }
 
     const env: any = this.configService.get<string>('NODE_ENV')?.toLowerCase();
@@ -460,7 +568,9 @@ export class InvoicesService {
         message: 'Shipment cancelled successfully',
       };
     } else {
-      cancelResponse = await postToLogistics(`/goswift/shipments/${invoice.tracking_id}/cancel`);
+      cancelResponse = await postToLogistics(
+        `/goswift/shipments/${invoice.tracking_id}/cancel`,
+      );
     }
 
     return {

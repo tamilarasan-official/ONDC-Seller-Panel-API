@@ -199,7 +199,7 @@ export class OrdersService {
           product = addon.product;
         } else {
           product = await this.productRepository.findOneBy({
-            id: Number(item.product_id),
+            fid: String(item.product_id),
             store: { id: store.id },
           });
           if (!product) {
@@ -494,7 +494,7 @@ export class OrdersService {
           product = addon.product;
         } else {
           product = await this.productRepository.findOneBy({
-            id: Number(item.product_id),
+            fid: String(item.product_id),
             store: {
               id: store.id,
             },
