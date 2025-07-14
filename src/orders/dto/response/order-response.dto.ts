@@ -21,7 +21,7 @@ export class ShippingAddressResponseDto {
 
 export class OrderItemResponseDto {
     id: number;
-    product_id: number;
+    product_id: number | string;;
     product_name: string;
     quantity: number;
     original_price: number;

@@ -386,19 +386,21 @@ export class OrdersService {
   }
 
   async findOne(id: number) {
-    const order = await this.orderRepository.findOne({
-      where: { id },
-      relations: [
-        'customer',
-        'order_items',
-        'order_items.product',
-        'order_items.product_variant',
-        'order_items.product_addon',
-        'order_items.product_addon.addon',
-        'shipping_address',
-      ],
-      order: { id: 'DESC' },
-    });
+    const order = await this.orderRepository
+      .createQueryBuilder('order')
+      .leftJoinAndSelect('order.customer', 'customer')
+      .leftJoinAndSelect('customer.billing_address', 'billing_address')
+      .leftJoinAndSelect('order.order_items', 'order_items')
+      .leftJoinAndSelect('order_items.product', 'product')
+      .leftJoinAndSelect('order_items.product_variant', 'product_variant')
+      .leftJoinAndSelect('product_variant.product', 'variant_product')
+      .leftJoinAndSelect('order_items.product_addon', 'product_addon')
+      .leftJoinAndSelect('product_addon.product', 'addon_product')
+      .leftJoinAndSelect('product_addon.addon', 'addon')
+      .leftJoinAndSelect('order.shipping_address', 'shipping_address')
+      .where('order.id = :id', { id })
+      .orderBy('order.id', 'DESC')
+      .getOne();
 
     if (!order) {
       throw new ResponseDto(false, `Order with id ${id} not found`, 404);
@@ -793,7 +795,6 @@ export class OrdersService {
 
     let newOrderStatus = order.status;
 
-    // Check if all quantities are accounted for (either cancelled or delivered)
     const allQuantitiesCompleted =
       totalCancelledQty + totalDeliveredQty === totalOrderedQty;
     const hasDeliveredItems = totalDeliveredQty > 0;
@@ -803,11 +804,9 @@ export class OrdersService {
       if (totalCancelledQty === totalOrderedQty) {
         newOrderStatus = 'cancelled';
       } else if (hasDeliveredItems) {
-        // If some items are delivered and rest are cancelled
         newOrderStatus = 'completed';
       }
     } else if (hasDeliveredItems) {
-      // If some items are delivered but not all quantities are accounted for
       newOrderStatus = 'part-completed';
     } else if (
       totalShippedQty === totalOrderedQty - totalCancelledQty &&
