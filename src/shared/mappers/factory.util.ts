@@ -476,7 +476,7 @@ export class DtoFactory {
         acc.discount_total += item.discount_amount;
         acc.cgst += item.gst_amount / 2;
         acc.sgst += item.gst_amount / 2;
-        acc.total = acc.sub_total - acc.discount_total + acc.total_tax;
+        acc.total = acc.sub_total - acc.discount_total + (itemsArray[0]?.order_item.is_gst_inclusive ? 0 : acc.total_tax);
         return acc;
       },
       {

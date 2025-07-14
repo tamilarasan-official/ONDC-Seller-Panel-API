@@ -95,71 +95,9 @@ export class InvoicesService {
         return new ResponseDto(false, `Invalid Item: ${item.item_id}`, 404, []);
       }
 
-      let product: Product | null = null;
-      let variant: ProductVariant | null = null;
-      let addon: ProductAddon | null = null;
-
-      if (
-        typeof item.product_id === 'string' &&
-        item.product_id.startsWith('v-')
-      ) {
-        const [, productIdString, variantIdString] = item.product_id.split('-');
-        const productId = Number(productIdString);
-        const variantId = Number(variantIdString);
-        variant = await this.productVariantRepository.findOne({
-          where: {
-            id: variantId,
-            product: { id: productId },
-          },
-          relations: ['product'],
-        });
-
-        if (!variant) {
-          throw new ResponseDto(
-            false,
-            `Product variant with id ${item.product_id} not found`,
-            404,
-          );
-        }
-        product = variant.product;
-      } else if (
-        typeof item.product_id === 'string' &&
-        item.product_id.startsWith('a-')
-      ) {
-        const [, productIdString, addonIdString] = item.product_id.split('-');
-        const productId = Number(productIdString);
-        const addonId = Number(addonIdString);
-
-        addon = await this.productAddonRepository.findOne({
-          where: {
-            id: addonId,
-            product: { id: productId },
-          },
-          relations: ['product', 'addon'],
-        });
-
-        if (!addon) {
-          throw new ResponseDto(
-            false,
-            `Product addon with id ${item.product_id} not found`,
-            404,
-          );
-        }
-
-        product = addon.product;
-      } else {
-        product = await this.productRepository.findOneBy({
-          fid: String(item.product_id),
-        });
-
-        if (!product) {
-          throw new ResponseDto(
-            false,
-            `Product with id ${item.product_id} not found`,
-            404,
-          );
-        }
-      }
+      const { product, variant, addon } = await this.fetchProduct(
+        String(item.product_id),
+      );
 
       if (type === 'cancel') {
         if (!product.is_cancellable) {
@@ -788,19 +726,10 @@ export class InvoicesService {
       });
     });
 
-    // Validate return quantities and check if products are returnable
     for (const item of items) {
-      const product = await this.productRepository.findOne({
-        where: { id: item.product_id },
-      });
-
-      if (!product) {
-        throw new ResponseDto(
-          false,
-          `Product with id ${item.product_id} not found`,
-          404,
-        );
-      }
+      const { product, variant, addon } = await this.fetchProduct(
+        String(item.product_id),
+      );
 
       if (!product.is_returnable) {
         throw new ResponseDto(
@@ -810,7 +739,7 @@ export class InvoicesService {
         );
       }
 
-      const billedQty = billedQuantities.get(item.product_id) || 0;
+      const billedQty = billedQuantities.get(product.id) || 0;
       if (item.quantity > billedQty) {
         throw new ResponseDto(
           false,
@@ -831,22 +760,23 @@ export class InvoicesService {
     const savedInvoice = await this.invoiceRepository.save(invoice);
 
     for (const item of items) {
-      const product = await this.productRepository.findOne({
-        where: {
-          id: item.product_id,
-        },
-      });
-
-      if (!product) {
-        throw new ResponseDto(false, 'Product not found', 404);
-      }
+      const { product, variant, addon } = await this.fetchProduct(
+        String(item.product_id),
+      );
 
       const orderItem = await this.orderItemRepository.findOne({
         where: {
           order: { id: order.id },
           product: { id: product.id },
+          ...(addon ? { product_addon: { id: addon.id } } : {}),
+          ...(variant ? { product_variant: { id: variant.id } } : {}),
         },
-        relations: ['order', 'product'],
+        relations: [
+          'order',
+          'product',
+          ...(addon ? ['product_addon'] : []),
+          ...(variant ? ['product_variant'] : []),
+        ],
       });
 
       if (!orderItem) {
@@ -877,5 +807,51 @@ export class InvoicesService {
     }
 
     return new ResponseDto(true, 'Invoice generated successfully', 201, []);
+  }
+
+  private async fetchProduct(productIdString: string) {
+    let product: Product | null = null;
+    let variant: ProductVariant | null = null;
+    let addon: ProductAddon | null = null;
+
+    if (productIdString.startsWith('v-')) {
+      const [, productId, variantId] = productIdString.split('-').map(Number);
+      variant = await this.productVariantRepository.findOne({
+        where: { id: variantId, product: { id: productId } },
+        relations: ['product'],
+      });
+      if (!variant)
+        throw new ResponseDto(
+          false,
+          `Product variant with id ${productIdString} not found`,
+          404,
+        );
+      product = variant.product;
+    } else if (productIdString.startsWith('a-')) {
+      const [, productId, addonId] = productIdString.split('-').map(Number);
+      addon = await this.productAddonRepository.findOne({
+        where: { id: addonId, product: { id: productId } },
+        relations: ['product', 'addon'],
+      });
+      if (!addon)
+        throw new ResponseDto(
+          false,
+          `Product addon with id ${productIdString} not found`,
+          404,
+        );
+      product = addon.product;
+    } else {
+      product = await this.productRepository.findOneBy({
+        fid: productIdString,
+      });
+      if (!product)
+        throw new ResponseDto(
+          false,
+          `Product with id ${productIdString} not found`,
+          404,
+        );
+    }
+
+    return { product, variant, addon };
   }
 }
