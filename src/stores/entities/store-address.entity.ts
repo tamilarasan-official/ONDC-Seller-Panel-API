@@ -10,7 +10,7 @@ export class StoreAddress {
   @Column({ type: 'varchar', length: 20, nullable: false })
   phone_number: string;
   
-  @Column({ type: 'varchar' })
+  @Column({ type: 'varchar', length: 255, nullable: false, default: null })
   owner_name: string;
 
   @Column({ type: 'varchar', length: 255, nullable: false })
@@ -51,9 +51,9 @@ export class StoreAddress {
   })
   store: Store;
 
-  @Column({ type: 'varchar', length: 20 })
+  @Column({ type: 'varchar', length: 20, nullable: false, default: null })
   owner_phone_number: string;
 
-  @Column({ type: 'varchar', length: 255 })
+  @Column({ type: 'varchar', length: 255, nullable: false, default: null })
   owner_email: string;
 }
