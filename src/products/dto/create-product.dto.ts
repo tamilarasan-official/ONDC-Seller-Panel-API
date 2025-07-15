@@ -249,7 +249,7 @@ export class CreateProductDto {
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => VariantDto)
-  variants?: VariantDto[];
+  variants: VariantDto[] = [];
 
   @IsOptional()
   @ApiPropertyOptional({ type: 'string', format: 'binary', isArray: true })
