@@ -470,7 +470,7 @@ export class ProductsService {
       await this.productTagRepository.save(productTags);
     }
 
-    if (product.have_variant) {
+    if (updateProductDto.have_variant) {
       if (variants && variants.length === 0) {
         throw new BadRequestException(
           'Variants are required when have_variant is enabled',
