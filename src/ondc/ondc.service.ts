@@ -152,7 +152,7 @@ export class OndcService {
 
     if (product_ids && product_ids.length > 0) {
       query.andWhere(new Brackets((qb) => {
-        qb.where('CAST(product.id AS TEXT) IN (:...product_ids)', { product_ids }
+        qb.where('product.fid IN (:...product_ids)', { product_ids }
         ).orWhere('product_variants.fid IN (:...product_ids)', { product_ids });
       }));
     }
