@@ -1,6 +1,6 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import { CreateDashboardDto } from './dto/create-dashboard.dto';
-import { Between, In, LessThanOrEqual, Repository } from 'typeorm';
+import { Between, In, Repository } from 'typeorm';
 import { Store } from 'src/stores/entities/store.entity';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Order } from 'src/orders/entities/order.entity';
@@ -8,7 +8,6 @@ import { Customer } from 'src/customers/entities/customer.entity';
 import { Product } from 'src/products/entities/product.entity';
 import { OrderItem } from 'src/orders/entities/order-item.entity';
 import { Invoice } from 'src/invoices/entities/invoice.entity';
-import { generateDateRange } from 'src/shared/utils/util';
 import { UserRole } from 'src/config/constants';
 
 @Injectable()
@@ -50,7 +49,6 @@ export class DashboardService {
     };
   }> {
     const now = new Date();
-
     const start = startDate
       ? new Date(`${startDate.toISOString().split('T')[0]}T00:00:00Z`)
       : new Date(`${now.toISOString().split('T')[0]}T00:00:00Z`);
@@ -58,53 +56,123 @@ export class DashboardService {
       ? new Date(`${endDate.toISOString().split('T')[0]}T23:59:59Z`)
       : new Date(`${now.toISOString().split('T')[0]}T23:59:59Z`);
 
-    const [total_sellers, total_orders, total_customers] = await Promise.all([
-      this.storeRepository.count({
-        where: { status: In(['active', 'inactive']) },
-      }),
+    const [total_sellers, total_orders, total_customers, new_seller] = await Promise.all([
+      this.storeRepository.count({ where: { status: In(['active', 'inactive']) } }),
       this.orderRepository.count(),
       this.customerRepository.count(),
+      this.storeRepository.count({ where: { status: 'pending' } }),
     ]);
 
-    const new_seller = await this.storeRepository.count({
-      where: {
-        status: 'pending'
-      },
-    });
+    const formatDateKey = (date: Date, groupBy: string): string => {
+      const ist = new Date(date.toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }));
+      const y = ist.getFullYear();
+      const m = String(ist.getMonth() + 1).padStart(2, '0');
+      const d = String(ist.getDate()).padStart(2, '0');
 
-    const dateList = generateDateRange(start, end, groupBy);
+      switch (groupBy) {
+        case 'day':
+          return `${y}-${m}-${d}`;
+        case 'week': {
+          const day = ist.getDay();
+          const diff = day === 0 ? -6 : 1 - day;
+          ist.setDate(ist.getDate() + diff);
+          return `${ist.getFullYear()}-${String(ist.getMonth() + 1).padStart(2, '0')}-${String(ist.getDate()).padStart(2, '0')}`;
+        }
+        case 'month':
+          return `${y}-${m}`;
+        case 'year':
+          return `${y}`;
+        default:
+          return `${y}`;
+      }
+    };
 
+    const generateDateList = (start: Date, end: Date, groupBy: string): string[] => {
+      const dates: string[] = [];
+      let current = new Date(start);
+
+      while (current <= end) {
+        dates.push(formatDateKey(current, groupBy));
+        switch (groupBy) {
+          case 'day':
+            current.setDate(current.getDate() + 1);
+            break;
+          case 'week':
+            current.setDate(current.getDate() + 7);
+            break;
+          case 'month':
+            current.setMonth(current.getMonth() + 1);
+            break;
+          case 'year':
+            current.setFullYear(current.getFullYear() + 1);
+            break;
+        }
+      }
+
+      return dates;
+    };
+
+    const getDateRangeForKey = (key: string, groupBy: string): [Date, Date] => {
+      if (groupBy === 'day') {
+        return [new Date(`${key}T00:00:00Z`), new Date(`${key}T23:59:59Z`)];
+      }
+
+      if (groupBy === 'week') {
+        const start = new Date(`${key}T00:00:00Z`);
+        const end = new Date(start);
+        end.setDate(end.getDate() + 6);
+        end.setHours(23, 59, 59, 999);
+        return [start, end];
+      }
+
+      if (groupBy === 'month') {
+        const [year, month] = key.split('-').map(Number);
+        const start = new Date(Date.UTC(year, month - 1, 1, 0, 0, 0));
+        const end = new Date(Date.UTC(year, month, 0, 23, 59, 59, 999));
+        return [start, end];
+      }
+
+      if (groupBy === 'year') {
+        const year = parseInt(key, 10);
+        const start = new Date(Date.UTC(year, 0, 1, 0, 0, 0));
+        const end = new Date(Date.UTC(year, 11, 31, 23, 59, 59, 999));
+        return [start, end];
+      }
+
+      return [new Date(), new Date()];
+    };
+
+    const dateList = generateDateList(start, end, groupBy);
     const newSellerCounts: number[] = [];
     const totalSellerCounts: number[] = [];
     const orderCounts: number[] = [];
     const salesCounts: number[] = [];
 
-    for (const d of dateList) {
-      const dayStart = new Date(`${d}T00:00:00Z`);
-      const dayEnd = new Date(`${d}T23:59:59Z`);
+    for (const key of dateList) {
+      const [rangeStart, rangeEnd] = getDateRangeForKey(key, groupBy);
 
       const [newCount, totalCount, orderCount, salesRaw] = await Promise.all([
         this.storeRepository.count({
           where: {
             status: 'pending',
-            created_at: Between(dayStart, dayEnd),
+            created_at: Between(rangeStart, rangeEnd),
           },
         }),
         this.storeRepository.count({
           where: {
             status: In(['active', 'inactive']),
-            created_at: Between(dayStart, dayEnd),
+            created_at: Between(rangeStart, rangeEnd),
           },
         }),
         this.orderRepository.count({
           where: {
-            created_at: Between(dayStart, dayEnd),
+            created_at: Between(rangeStart, rangeEnd),
           },
         }),
         this.orderRepository
           .createQueryBuilder('order')
           .select('SUM(order.total_amount)', 'sum')
-          .where('order.created_at BETWEEN :start AND :end', { start: dayStart, end: dayEnd })
+          .where('order.created_at BETWEEN :start AND :end', { start: rangeStart, end: rangeEnd })
           .getRawOne(),
       ]);
 
@@ -113,25 +181,6 @@ export class DashboardService {
       orderCounts.push(orderCount);
       salesCounts.push(Number(salesRaw?.sum || 0));
     }
-
-    const totalOrdersGroupedRaw = await this.orderRepository
-      .createQueryBuilder('order')
-      .select(`DATE_TRUNC('${groupBy}', order.created_at)`, 'date')
-      .addSelect('COUNT(order.id)', 'count')
-      .where('order.created_at BETWEEN :start AND :end', { start, end })
-      .groupBy('date')
-      .orderBy('date', 'ASC')
-      .getRawMany();
-
-    // const groupedDateList = generateDateRange(start, end, groupBy);
-    // const orderMap = new Map<number, number>(
-    //   totalOrdersGroupedRaw.map((r) => [new Date(r.date).getTime(), Number(r.count)])
-    // );
-
-    // const totalOrdersGrouped = groupedDateList.map((d) => ({
-    //   x: d,
-    //   y: orderMap.get(new Date(d).getTime()) || 0,
-    // }));
 
     const formatXY = (counts: number[], dates: string[]): { x: string; y: number }[] =>
       counts.map((y, i) => ({ x: dates[i], y }));
@@ -172,42 +221,40 @@ export class DashboardService {
       ? new Date(`${dateRange?.end.toISOString().split('T')[0]}T23:59:59Z`)
       : new Date(`${nowDate.toISOString().split('T')[0]}T23:59:59Z`);
 
-
     const generateDateList = (start: Date, end: Date, groupBy: string): string[] => {
       const dates: string[] = [];
       let current = new Date(start);
-
       while (current <= end) {
         if (groupBy === 'day') {
-          dates.push(`${current.getUTCFullYear()}-${String(current.getUTCMonth() + 1).padStart(2, '0')}-${String(current.getUTCDate()).padStart(2, '0')}`);
-          current.setUTCDate(current.getUTCDate() + 1);
+          dates.push(formatDateKey(current));
+          current.setDate(current.getDate() + 1);
         } else if (groupBy === 'week') {
           dates.push(formatDateKey(current));
-          current.setUTCDate(current.getUTCDate() + 7);
+          current.setDate(current.getDate() + 7);
         } else if (groupBy === 'month') {
-          dates.push(`${current.getUTCFullYear()}-${String(current.getUTCMonth() + 1).padStart(2, '0')}`);
-          current.setUTCMonth(current.getUTCMonth() + 1);
+          dates.push(formatDateKey(current));
+          current.setMonth(current.getMonth() + 1);
         } else if (groupBy === 'year') {
-          dates.push(`${current.getUTCFullYear()}`);
-          current.setUTCFullYear(current.getUTCFullYear() + 1);
+          dates.push(formatDateKey(current));
+          current.setFullYear(current.getFullYear() + 1);
         }
       }
-
       return dates;
     };
 
     const formatDateKey = (d: Date) => {
+      const ist = new Date(d.toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }));
       if (groupBy === 'day') {
-        return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+        return `${ist.getFullYear()}-${String(ist.getMonth() + 1).padStart(2, '0')}-${String(ist.getDate()).padStart(2, '0')}`;
       } else if (groupBy === 'week') {
-        const day = d.getUTCDay();
+        const day = ist.getDay();
         const diff = day === 0 ? -6 : 1 - day;
-        d.setUTCDate(d.getUTCDate() + diff);
-        return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+        ist.setDate(ist.getDate() + diff);
+        return `${ist.getFullYear()}-${String(ist.getMonth() + 1).padStart(2, '0')}-${String(ist.getDate()).padStart(2, '0')}`;
       } else if (groupBy === 'month') {
-        return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+        return `${ist.getFullYear()}-${String(ist.getMonth() + 1).padStart(2, '0')}`;
       } else {
-        return `${d.getUTCFullYear()}`;
+        return `${ist.getFullYear()}`;
       }
     };
 
@@ -224,7 +271,6 @@ export class DashboardService {
       where: { store: { id: storeId } },
     });
 
-    // Total orders
     const totalOrdersRaw = await applyDateRange(
       this.storeRepository
         .createQueryBuilder('store')
@@ -260,7 +306,6 @@ export class DashboardService {
     const total_customers = Number(totalCustomersRaw?.totalCustomers || 0);
     const total_sales_value = Number(totalSalesRaw?.totalSales || 0);
 
-    // Sales over time
     let sales_over_time: { x: string; y: number }[] = [];
     if (start && end) {
       const salesOverTimeRaw = await applyDateRange(
@@ -270,7 +315,7 @@ export class DashboardService {
           .where('store.id = :id', { id: storeId }),
         'o.created_at',
       )
-        .select(`DATE_TRUNC('${groupBy}', o.created_at) AS date`)
+        .select(`DATE_TRUNC('${groupBy}', o.created_at AT TIME ZONE 'Asia/Kolkata') AS date`)
         .addSelect('SUM(o.total_amount)', 'total')
         .groupBy('date')
         .orderBy('date', 'ASC')
@@ -278,7 +323,8 @@ export class DashboardService {
 
       const salesMap = new Map<string, number>();
       salesOverTimeRaw.forEach((r: any) => {
-        salesMap.set(formatDateKey(new Date(r.date)), Number(r.total));
+        const dateKey = formatDateKey(new Date(r.date));
+        salesMap.set(dateKey, Number(r.total));
       });
 
       sales_over_time = dateList.map(d => ({
@@ -290,8 +336,8 @@ export class DashboardService {
     const sales_category_list = { new: 0, completed: 0, in_progress: 0 };
 
     const now = new Date();
-    const todayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 0, 0, 0));
-    const todayEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 23, 59, 59, 999));
+    const todayStart = new Date(new Date(now.toLocaleString('en-US', { timeZone: 'Asia/Kolkata' })).setHours(0, 0, 0, 0));
+    const todayEnd = new Date(new Date(now.toLocaleString('en-US', { timeZone: 'Asia/Kolkata' })).setHours(23, 59, 59, 999));
 
     const orderStatusTodayRaw = await this.orderRepository
       .createQueryBuilder('o')
@@ -329,7 +375,7 @@ export class DashboardService {
           .where('o.storeId = :id', { id: storeId }),
         'inv.created_at',
       )
-        .select(`DATE_TRUNC('${groupBy}', inv.created_at) AS date`)
+        .select(`DATE_TRUNC('${groupBy}', inv.created_at AT TIME ZONE 'Asia/Kolkata') AS date`)
         .addSelect('inv.type', 'type')
         .addSelect('COUNT(inv.id)', 'count')
         .groupBy('date')
@@ -345,7 +391,7 @@ export class DashboardService {
           .andWhere('inv.status = :status', { status: 'delivered' }),
         'inv.created_at',
       )
-        .select(`DATE_TRUNC('${groupBy}', inv.created_at) AS date`)
+        .select(`DATE_TRUNC('${groupBy}', inv.created_at AT TIME ZONE 'Asia/Kolkata') AS date`)
         .addSelect('COUNT(inv.id)', 'count')
         .groupBy('date')
         .orderBy('date', 'ASC')
