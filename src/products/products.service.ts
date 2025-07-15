@@ -472,7 +472,9 @@ export class ProductsService {
 
     if (product.have_variant) {
       if (variants && variants.length === 0) {
-        await this.productVariantRepository.delete({ product: { id: product.id } });
+        throw new BadRequestException(
+          'Variants are required when have_variant is enabled',
+        );
       }
 
       if (variants && variants.length > 0) {
@@ -581,6 +583,8 @@ export class ProductsService {
           }),
         );
       }
+    } else {
+      await this.productVariantRepository.delete({ product: { id: product.id } });
     }
 
     const savedProduct = await this.productRepository
