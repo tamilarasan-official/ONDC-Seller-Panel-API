@@ -583,10 +583,12 @@ export class ProductsService {
           }),
         );
       }
-    } else {
-      await this.productVariantRepository.delete({ product: { id: product.id } });
     }
 
+    if (updateProductDto.have_variant === false) {
+      await this.productVariantRepository.delete({ product: { id: product.id } });
+    }
+     
     const savedProduct = await this.productRepository
       .createQueryBuilder('product')
       .leftJoinAndSelect('product.store', 'store')
