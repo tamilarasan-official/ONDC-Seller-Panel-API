@@ -30,7 +30,7 @@ export class UsersService {
     const plainPassword = Math.random().toString(36).slice(-8);
     const hashedPassword = await bcrypt.hash(plainPassword, 10);
 
-    
+
     const user = this.userRepository.create({
       name: createUserDto.name,
       email: createUserDto.email,
@@ -78,8 +78,19 @@ export class UsersService {
     const plainPassword = Math.random().toString(36).slice(-8);
     const hashedPassword = await bcrypt.hash(plainPassword, 10);
 
+    const existingUser = await this.userRepository.findOne({
+      where: [
+        { email: createUserDto.email },
+        { phone_number: createUserDto.phone_number },
+      ],
+    });
+
+    if (existingUser) {
+      throw new ResponseDto(false, 'User with given email or phone number already exists', 400);
+    }
+
     const roleName = UserRole[3];
-    
+
     const user = this.userRepository.create({
       name: roleName,
       email: createUserDto.email,
@@ -232,7 +243,7 @@ export class UsersService {
 
   async findByEmailOrMobile(email: string, phone_number: string) {
     const user = await this.userRepository.findOne({
-      where: [{ email: email}, {phone_number: phone_number }],
+      where: [{ email: email }, { phone_number: phone_number }],
       loadRelationIds: { relations: ['roles'] },
       relations: ['stores', 'stores.store']
     });
@@ -246,7 +257,7 @@ export class UsersService {
       store_ids
     };
   }
-  
+
   async profile(user: any) {
 
     const profile = await this.userRepository.findOne({
