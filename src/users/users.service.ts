@@ -30,7 +30,7 @@ export class UsersService {
     const plainPassword = Math.random().toString(36).slice(-8);
     const hashedPassword = await bcrypt.hash(plainPassword, 10);
 
-    
+
     const user = this.userRepository.create({
       name: createUserDto.name,
       email: createUserDto.email,
@@ -78,8 +78,33 @@ export class UsersService {
     const plainPassword = Math.random().toString(36).slice(-8);
     const hashedPassword = await bcrypt.hash(plainPassword, 10);
 
+    const existingUser: any = await this.userRepository.findOne({
+      where: [
+        { email: createUserDto.email },
+        { phone_number: createUserDto.phone_number },
+      ],
+    });
+
+    if (existingUser) {
+
+      const storeCount = await this.userStoreRepository.count({
+        where: { user: { id: existingUser.id } },
+      });
+
+      if (storeCount > 0) {
+        throw new ResponseDto(false, 'User already linked with a store. Please login instead.', 400);
+      }
+
+      await this.userRepository.save({id: existingUser.id, password: hashedPassword});
+
+      return new ResponseDto(true, 'User already registered. Please proceed to register a store.', 200, {
+        user_id: existingUser.id,
+        password: plainPassword
+      });
+    }
+
     const roleName = UserRole[3];
-    
+
     const user = this.userRepository.create({
       name: roleName,
       email: createUserDto.email,
@@ -117,7 +142,7 @@ export class UsersService {
       }
     }
 
-    return new ResponseDto(true, 'User created successfully', 201, {
+    return new ResponseDto(true, 'User created successfully', 400, {
       user_id: user.id,
       password: plainPassword
     });
@@ -232,7 +257,7 @@ export class UsersService {
 
   async findByEmailOrMobile(email: string, phone_number: string) {
     const user = await this.userRepository.findOne({
-      where: [{ email: email}, {phone_number: phone_number }],
+      where: [{ email: email }, { phone_number: phone_number }],
       loadRelationIds: { relations: ['roles'] },
       relations: ['stores', 'stores.store']
     });
@@ -246,7 +271,7 @@ export class UsersService {
       store_ids
     };
   }
-  
+
   async profile(user: any) {
 
     const profile = await this.userRepository.findOne({
