@@ -1434,6 +1434,7 @@ export class ProductsService {
 
     const products = data.map((item, i) => ({
       name: item.name,
+      barcode: item.barcode,
       short_description: item.description?.slice(0, 150) || '',
       long_description: item.description || '',
       original_price: item.prices?.originalPrice ?? 0,
@@ -1460,7 +1461,7 @@ export class ProductsService {
       weight: 0,
       weight_uom: 'kg',
       max_sale_quantity: 0,
-      stock_quantity: 0,
+      stock_quantity: item.stock_quantity,
       brand: item.manufacturer?.manufacturer_name ?? '',
       have_variant: false,
       is_addon_item: false,
