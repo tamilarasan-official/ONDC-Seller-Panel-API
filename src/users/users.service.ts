@@ -97,7 +97,7 @@ export class UsersService {
 
       await this.userRepository.save({id: existingUser.id, password: hashedPassword});
 
-      return new ResponseDto(true, 'User already registered. Please proceed to register a store.', 201, {
+      return new ResponseDto(true, 'User already registered. Please proceed to register a store.', 200, {
         user_id: existingUser.id,
         password: plainPassword
       });
