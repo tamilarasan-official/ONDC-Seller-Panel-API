@@ -77,17 +77,9 @@ export class StoresService {
     await queryRunner.startTransaction();
 
     try {
-      const store = queryRunner.manager.create(Store, {
-        ...createStoreDto,
-        config: createStoreDto.config
-          ? {
-            ...createStoreDto.config,
-            pincodes: createStoreDto.config.pincodes?.map((pincode) => ({
-              pincode,
-            })),
-          }
-          : undefined,
-      });
+      const { address, bankDetail, timing, deliveryType, config,  ...restDto } = createStoreDto;
+
+      const store = queryRunner.manager.create(Store, restDto);
 
       if (createStoreDto.address) {
         const existingAddress = await queryRunner.manager
@@ -311,47 +303,14 @@ export class StoresService {
     }
   }
 
-  async createStore(userId: number, createStoreDto: RegisterStoreDto, files: Express.Multer.File[]) {
+  async registration(createStoreDto: RegisterStoreDto, files: Express.Multer.File[]) {
     const queryRunner = this.dataSource.createQueryRunner();
     await queryRunner.connect();
     await queryRunner.startTransaction();
 
     try {
-      const store = queryRunner.manager.create(Store, {
-        ...createStoreDto,
-        config: createStoreDto.config
-          ? {
-            ...createStoreDto.config,
-            pincodes: createStoreDto.config.pincodes?.map((pincode) => ({
-              pincode,
-            })),
-          }
-          : undefined,
-      });
-
-      if (createStoreDto.address) {
-        const existingAddress = await queryRunner.manager
-          .createQueryBuilder(StoreAddress, 'storeAddress')
-          .where(
-            'storeAddress.phone_number = :phone_number OR storeAddress.email = :email',
-            {
-              phone_number: createStoreDto.address.phone_number,
-              email: createStoreDto.address.email,
-            },
-          )
-          .setLock('pessimistic_read')
-          .getOne();
-
-        if (existingAddress) {
-          throw new BadRequestException(
-            new ResponseDto(
-              false,
-              `Email or phone number already in use. Try logging in or using another.`,
-              400,
-            ),
-          );
-        }
-      }
+      const { address, bankDetail, timing, deliveryType, password, config, user_id, ...restDto } = createStoreDto;
+      const store = queryRunner.manager.create(Store, restDto);
 
       if (createStoreDto.categoryId) {
         const category = await this.categoryRepository.findOne({
@@ -475,12 +434,54 @@ export class StoresService {
 
       if (files?.length) {
         const fileFields = ['logo'];
+        const kycDocumentFields = [
+          'pan_card',
+          'aadhar_card',
+          'address_proof',
+          'cancelled_cheque',
+          'owner_pan_card',
+          'store_front_image',
+        ];
+        const allowedMimeTypes = ['image/jpeg', 'image/png', 'application/pdf'];
+        const maxFileSize = 2 * 1024 * 1024;
+
+        let kycDocument =
+          store.kycDocument ||
+          this.storeKYCDocumentRepository.create({ store });
+
         for (const file of files) {
           if (fileFields.includes(file.fieldname)) {
             const filePath = await this.saveFile(file, store.id, 'logo');
             store.logo = filePath;
+          } else if (file.fieldname.startsWith('kycDocument[')) {
+            if (
+              !allowedMimeTypes.includes(file.mimetype) ||
+              file.size > maxFileSize
+            ) {
+              throw new BadRequestException(
+                new ResponseDto(
+                  false,
+                  'Attached files must be jpg, png, or pdf under 2MB.',
+                  400,
+                ),
+              );
+            }
+
+            const match = file.fieldname.match(/kycDocument\[(.+?)\]/);
+            if (match && kycDocumentFields.includes(match[1])) {
+              kycDocument[match[1]] = await this.saveFile(
+                file,
+                store.id,
+                'kyc-documents',
+              );
+            }
           }
         }
+        if (!store.kycDocument) {
+          store.kycDocument = kycDocument;
+        }
+
+        await this.storeKYCDocumentRepository.save(kycDocument);
         await queryRunner.manager.save(store);
       }
 
@@ -493,7 +494,7 @@ export class StoresService {
       }
 
       await this.userService.update(
-        userId,
+        createStoreDto.user_id,
         userData
       );
   
@@ -878,6 +879,7 @@ export class StoresService {
           'address_proof',
           'cancelled_cheque',
           'owner_pan_card',
+          'store_front_image',
         ];
         const allowedMimeTypes = ['image/jpeg', 'image/png', 'application/pdf'];
         const maxFileSize = 2 * 1024 * 1024;

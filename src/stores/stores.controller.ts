@@ -29,12 +29,11 @@ export class StoresController {
     return this.storesService.create(createStoreDto, files);
   }
 
-  @Post(':userid')
+  @Post('registration')
   @UseInterceptors(AnyFilesInterceptor())
   createStore(
-    @Param('userid') userId: number,
     @Body() createStoreDto: RegisterStoreDto, @UploadedFiles() files: Express.Multer.File[]) {
-    return this.storesService.createStore(userId, createStoreDto, files);
+    return this.storesService.registration(createStoreDto, files);
   }
 
   @UseGuards(JwtAuthGuard)
