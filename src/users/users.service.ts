@@ -92,10 +92,15 @@ export class UsersService {
       });
 
       if (storeCount > 0) {
-        throw new ResponseDto(false, 'User already linked with a store. Please login instead.', 10);
+        throw new ResponseDto(false, 'User already linked with a store. Please login instead.', 400);
       }
-      
-      throw new ResponseDto(false, 'User with given email or phone number already exists', 1);
+
+      await this.userRepository.save({id: existingUser.id, password: hashedPassword});
+
+      return new ResponseDto(true, 'User already registered. Please proceed to register a store.', 201, {
+        user_id: existingUser.id,
+        password: plainPassword
+      });
     }
 
     const roleName = UserRole[3];
@@ -137,7 +142,7 @@ export class UsersService {
       }
     }
 
-    return new ResponseDto(true, 'User created successfully', 10, {
+    return new ResponseDto(true, 'User created successfully', 400, {
       user_id: user.id,
       password: plainPassword
     });
