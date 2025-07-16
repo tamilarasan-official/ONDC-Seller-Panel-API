@@ -239,13 +239,13 @@ export class StoreBankDetailDto {
   @IsString()
   bank_name: string;
 
-  @IsNotEmpty()
+  @IsOptional()
   @IsString()
-  branch_name: string; //optional
+  branch_name?: string; //optional
 
-  @IsNotEmpty()
+  @IsOptional()
   @IsString()
-  address: string;
+  address?: string;
 
   @IsNotEmpty()
   @IsString()
@@ -441,6 +441,12 @@ export class CreateStoreDto {
   @ValidateNested()
   @Type(() => StoreDeliveryChargeTypeDto)
   deliveryType?: StoreDeliveryChargeTypeDto;
+
+  @IsOptional()
+  store_type?: string;
+
+  @IsOptional()
+  location_type: string;
 }
 
 export class RegisterStoreDto {
@@ -490,21 +496,25 @@ export class RegisterStoreDto {
   @Type(() => RegisterStoreAddressDto)
   address: RegisterStoreAddressDto;
 
+  @IsOptional()
   @ValidateNested()
   @Type(() => StoreConfigDto)
-  config: StoreConfigDto;
+  config?: StoreConfigDto;
 
+  @IsOptional()
   @ValidateNested()
   @Type(() => StoreBankDetailDto)
-  bankDetail: StoreBankDetailDto;
+  bankDetail?: StoreBankDetailDto;
 
+  @IsOptional()
   @ValidateNested()
   @Type(() => StoreKYCDocumentDto)
-  kycDocument: StoreKYCDocumentDto;
+  kycDocument?: StoreKYCDocumentDto;
 
+  @IsOptional()
   @ValidateNested()
   @Type(() => StoreTimingDto)
-  timing: StoreTimingDto;
+  timing?: StoreTimingDto;
 
   @IsOptional()
   @ValidateNested()
@@ -512,14 +522,16 @@ export class RegisterStoreDto {
   deliveryType?: StoreDeliveryChargeTypeDto;
 
   @IsNotEmpty()
-  @Type()
-  store_type?: string;
+  store_type: string;
+
+  @IsOptional()
+  location_type: string;
 
   @IsNotEmpty()
-  @Type()
-  location_type?: string;
+  @IsNumber()
+  @Type(() => Number)
+  user_id: number;
 
   @IsNotEmpty()
-  @Type()
-  password?: string;
+  password: string;
 }
