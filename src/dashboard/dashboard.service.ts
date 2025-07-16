@@ -351,19 +351,9 @@ export class DashboardService {
     orderStatusTodayRaw.forEach(({ status, count }) => {
       const lowerStatus = status.toLowerCase();
       if (lowerStatus === 'pending') sales_category_list.new += Number(count);
-      else if (lowerStatus !== 'part-completed' && lowerStatus !== 'pending') sales_category_list.in_progress += Number(count);
+      else if (lowerStatus !== 'completed' && lowerStatus !== 'pending' && lowerStatus !== 'cancel') sales_category_list.in_progress += Number(count);
+      else if (lowerStatus === 'completed') sales_category_list.completed += Number(count);
     });
-
-    const invoiceCompletedTodayRaw = await this.invoiceRepository
-      .createQueryBuilder('inv')
-      .leftJoin('inv.order', 'o')
-      .where('o.storeId = :id', { id: storeId })
-      .andWhere('inv.status = :status', { status: 'delivered' })
-      .andWhere('inv.created_at BETWEEN :start AND :end', { start: todayStart, end: todayEnd })
-      .select('COUNT(inv.id)', 'count')
-      .getRawOne();
-
-    sales_category_list.completed += Number(invoiceCompletedTodayRaw?.count || 0);
 
     let order_status_list: { type: string; data: { x: string; y: number }[] }[] = [];
 
