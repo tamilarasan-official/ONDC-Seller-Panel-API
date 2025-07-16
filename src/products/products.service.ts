@@ -588,7 +588,7 @@ export class ProductsService {
     if (updateProductDto.have_variant === false) {
       await this.productVariantRepository.delete({ product: { id: product.id } });
     }
-     
+
     const savedProduct = await this.productRepository
       .createQueryBuilder('product')
       .leftJoinAndSelect('product.store', 'store')
@@ -972,8 +972,14 @@ export class ProductsService {
           'Additive Information',
           'Manufacturer FSSAI',
           'Importer FSSAI',
-          'Instructions'
+          'Instructions',
         ];
+        
+        if (dto.category_id === 16) {
+          conditionallyOptionalFields.push('Product Type');
+        } else if (dto.category_id === 330) {
+          conditionallyOptionalFields.push('Food Type');
+        }
 
         const isConditionallyOptional =
           !isPrePacked && conditionallyOptionalFields.includes(field.field_name);
@@ -1130,7 +1136,10 @@ export class ProductsService {
           gst_price = (product.price * product.gst_percentage) / 100;
         }
 
-        const productManufacturer = await this.productManufacturerRepository.save({ name: customFields.manufacturer_name });
+        let productManufacturer;
+        if(customFields.manufacturer_name) {
+          productManufacturer = await this.productManufacturerRepository.save({ name: customFields.manufacturer_name });
+        }
 
         const newProduct: Partial<Product> = {
           store,
