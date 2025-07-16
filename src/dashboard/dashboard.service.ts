@@ -351,7 +351,7 @@ export class DashboardService {
     orderStatusTodayRaw.forEach(({ status, count }) => {
       const lowerStatus = status.toLowerCase();
       if (lowerStatus === 'pending') sales_category_list.new += Number(count);
-      else if (lowerStatus !== 'completed' && lowerStatus !== 'pending' && lowerStatus !== 'cancel') sales_category_list.in_progress += Number(count);
+      else if (lowerStatus !== 'completed' && lowerStatus !== 'pending' && lowerStatus !== 'cancelled') sales_category_list.in_progress += Number(count);
       else if (lowerStatus === 'completed') sales_category_list.completed += Number(count);
     });
 
