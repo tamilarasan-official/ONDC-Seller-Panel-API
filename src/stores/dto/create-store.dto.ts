@@ -71,6 +71,18 @@ export class StoreAddressDto {
   @IsOptional()
   @IsLongitude()
   longitude: number;
+
+  @IsOptional()
+  @IsString()
+  owner_phone_number?: string;
+
+  @IsOptional()
+  @IsString()
+  owner_email?: string;
+
+  @IsOptional()
+  @IsString()
+  owner_name?: string;
 }
 
 export class RegisterStoreAddressDto {
@@ -441,6 +453,9 @@ export class CreateStoreDto {
   @ValidateNested()
   @Type(() => StoreDeliveryChargeTypeDto)
   deliveryType?: StoreDeliveryChargeTypeDto;
+
+  @IsOptional()
+  aadhar_no?: string;
 
   @IsOptional()
   store_type?: string;
