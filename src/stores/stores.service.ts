@@ -224,6 +224,21 @@ export class StoresService {
         await queryRunner.manager.save(store);
       }
 
+      if (createStoreDto.config && typeof createStoreDto.config === 'object') {
+        const {
+          pincodes = [],
+          zones = [],
+          ...configFields
+        } = createStoreDto.config || {};
+
+        const storeConfig = queryRunner.manager.create(StoreConfig, {
+          ...configFields,
+          store
+        });
+
+        await queryRunner.manager.save(storeConfig);
+      }
+      
       if (files?.length) {
         const fileFields = ['logo'];
         for (const file of files) {
@@ -441,17 +456,7 @@ export class StoresService {
 
         const storeConfig = queryRunner.manager.create(StoreConfig, {
           ...configFields,
-          store,
-          pincodes: Array.isArray(pincodes)
-            ? pincodes.map((pincode) =>
-              queryRunner.manager.create(StoreConfigPincode, { pincode }),
-            )
-            : [],
-          zones: Array.isArray(zones)
-            ? zones.map((zone) =>
-              queryRunner.manager.create(StoreConfigZone, { ...zone }),
-            )
-            : [],
+          store
         });
 
         await queryRunner.manager.save(storeConfig);
