@@ -37,6 +37,7 @@ import { FieldAttributeService } from '../field-attribute/field-attribute.servic
 import { Category } from 'src/category/entities/category.entity';
 import { ProductAddon } from './entities/product-addon.entity';
 import { query } from 'express';
+import { PredefineProductDto } from './dto/predefine-product.dto';
 
 interface ProductRow {
   [key: string]: string | number;
@@ -1413,7 +1414,7 @@ export class ProductsService {
     return new ResponseDto(true, 'Product image deleted successfully', 200);
   }
 
-  async productUpload(storeId: number, data: any[]): Promise<any> {
+  async productUpload(storeId: number, data: PredefineProductDto[]): Promise<any> {
     const store = await this.productRepository.manager
       .getRepository(Store)
       .findOneBy({ id: storeId });
