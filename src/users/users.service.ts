@@ -77,34 +77,34 @@ export class UsersService {
     // const plainPassword = 'Store@Valar2025'
     const plainPassword = Math.random().toString(36).slice(-8);
     const hashedPassword = await bcrypt.hash(plainPassword, 10);
-
+    
     const existingUser: any = await this.userRepository.findOne({
       where: [
         { email: createUserDto.email },
         { phone_number: createUserDto.phone_number },
       ],
     });
-
+    
     if (existingUser) {
-
+      
       const storeCount = await this.userStoreRepository.count({
         where: { user: { id: existingUser.id } },
       });
-
+      
       if (storeCount > 0) {
         throw new ResponseDto(false, 'User already linked with a store. Please login instead.', 400);
       }
-
+      
       await this.userRepository.save({id: existingUser.id, password: hashedPassword});
-
+      
       return new ResponseDto(true, 'User already registered. Please proceed to register a store.', 200, {
         user_id: existingUser.id,
         password: plainPassword
       });
     }
-
+    
     const roleName = UserRole[3];
-
+    
     const user = this.userRepository.create({
       name: roleName,
       email: createUserDto.email,
@@ -113,7 +113,7 @@ export class UsersService {
     });
 
     const role = await this.roleRepository.findOne({
-      where: { id: createUserDto.role },
+      where: { id: 3 },
     });
 
     if (!role) {

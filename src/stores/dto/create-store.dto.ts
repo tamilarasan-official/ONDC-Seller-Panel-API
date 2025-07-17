@@ -481,6 +481,10 @@ export class RegisterStoreDto {
   @IsString()
   fssai_no?: string;
 
+  @IsOptional()
+  @IsString()
+  aadhar_no?: string;
+
   @Transform(({ value }) => value === 'true' || value === true)
   @IsBoolean()
   @IsOptional()
