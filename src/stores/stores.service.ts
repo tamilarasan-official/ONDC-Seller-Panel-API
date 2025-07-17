@@ -71,13 +71,13 @@ export class StoresService {
     private locationRepository: Repository<Location>,
   ) { }
 
-  async create(createStoreDto: CreateStoreDto, files: Express.Multer.File[]) {    
+  async create(createStoreDto: CreateStoreDto, files: Express.Multer.File[]) {
     const queryRunner = this.dataSource.createQueryRunner();
     await queryRunner.connect();
     await queryRunner.startTransaction();
 
     try {
-      const { address, bankDetail, timing, deliveryType, config,  ...restDto } = createStoreDto;
+      const { address, bankDetail, timing, deliveryType, config, ...restDto } = createStoreDto;
 
       const store = queryRunner.manager.create(Store, restDto);
 
@@ -432,6 +432,31 @@ export class StoresService {
         await queryRunner.manager.save(store);
       }
 
+      if (createStoreDto.config && typeof createStoreDto.config === 'object') {
+        const {
+          pincodes = [],
+          zones = [],
+          ...configFields
+        } = createStoreDto.config || {};
+
+        const storeConfig = queryRunner.manager.create(StoreConfig, {
+          ...configFields,
+          store,
+          pincodes: Array.isArray(pincodes)
+            ? pincodes.map((pincode) =>
+              queryRunner.manager.create(StoreConfigPincode, { pincode }),
+            )
+            : [],
+          zones: Array.isArray(zones)
+            ? zones.map((zone) =>
+              queryRunner.manager.create(StoreConfigZone, { ...zone }),
+            )
+            : [],
+        });
+
+        await queryRunner.manager.save(storeConfig);
+      }
+
       if (files?.length) {
         const fileFields = ['logo'];
         const kycDocumentFields = [
@@ -488,7 +513,7 @@ export class StoresService {
       await queryRunner.commitTransaction();
 
       const createdStore = await this.findOne(store.id);
-      
+
       const userData = {
         stores: [store.id],
       }
@@ -497,16 +522,18 @@ export class StoresService {
         createStoreDto.user_id,
         userData
       );
-  
+
+      const user: any = await this.userService.findOne(createStoreDto.user_id);
+
       setImmediate(() => {
         this.mailService
-          .storeCreation(createStoreDto.address.email, {
+          .storeCreation(user.data.email, {
             id: store.id,
             name: createStoreDto.name,
             city: createStoreDto.address.city,
             state: createStoreDto.address.state,
             logo: store.logo,
-            email: createStoreDto.address.email,
+            email: user.data.email,
             category: store.category.name,
             created_at: store.created_at.toLocaleDateString('en-GB'),
             password: createStoreDto.password,
