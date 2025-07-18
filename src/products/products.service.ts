@@ -1261,7 +1261,7 @@ export class ProductsService {
 
       return new ResponseDto(
         false,
-        'Some products were uploaded successfully, but validation errors were found in others',
+        'Some products could not be uploaded due to validation errors. Please review and correct the issues to re-upload them.',
         400,
         {
           errorReport: errorBuffer,
