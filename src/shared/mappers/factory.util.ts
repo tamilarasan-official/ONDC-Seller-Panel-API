@@ -24,6 +24,7 @@ import { Product } from 'src/products/entities/product.entity';
 import { ProductCategory } from 'src/product-categories/entities/product-category.entity';
 import { SubCategoryResponseDto } from 'src/product-categories/dto/response/subcategory-response.dto';
 import {
+  ProductAddonResponseDto,
   ProductIdResponseDto,
   ProductListResponseDto,
   productPriceResponseDto,
@@ -51,6 +52,7 @@ import { RoleResponseDto } from 'src/roles/dto/response/role-response.dto';
 import { User } from 'src/users/entities/user.entity';
 import { UserResponseDto } from 'src/users/dto/response/user-response.dto';
 import { ProductVariant } from 'src/products/entities/product-variants.entity';
+import { ProductAddon } from 'src/products/entities/product-addon.entity';
 
 export class DtoFactory {
 
@@ -200,11 +202,10 @@ export class DtoFactory {
   }
 
   static orderItemDto(orderItem: OrderItem): OrderItemResponseDto {
-    const productDto = this.productIdDto(orderItem.product);
-
+    
     return {
       id: orderItem.id,
-      product_id: productDto.id,
+      product_id: orderItem.fid,
       product_name: orderItem.product_name,
       quantity: orderItem.quantity,
       original_price: orderItem.original_price,
@@ -399,8 +400,8 @@ export class DtoFactory {
       id: invoiceItem.id,
       invoice_id: invoiceItem.invoice?.id,
       order_item_id: orderItemDto.id,
-      product_id: productIdDto.id,
-      product_name: invoiceItem.order_item.product_name,
+      product_id: orderItemDto.product_id,
+      product_name: orderItemDto.product_name,
       quantity: priceData.quantity,
       original_price: priceData.prices.original_price,
       price: priceData.prices.price,
@@ -449,8 +450,8 @@ export class DtoFactory {
       const totalDiscount = discountAmountPerUnit * quantity;
 
       return {
-        product_id: order_item.product.id,
-        name: order_item.product.name,
+        product_id: order_item.fid,
+        name: order_item.product_name,
         quantity,
         prices: {
           original_price: originalPrice,
@@ -475,7 +476,7 @@ export class DtoFactory {
         acc.discount_total += item.discount_amount;
         acc.cgst += item.gst_amount / 2;
         acc.sgst += item.gst_amount / 2;
-        acc.total = acc.sub_total - acc.discount_total + acc.total_tax;
+        acc.total = acc.sub_total - acc.discount_total + (itemsArray[0]?.order_item.is_gst_inclusive ? 0 : acc.total_tax);
         return acc;
       },
       {
@@ -529,6 +530,17 @@ export class DtoFactory {
 
   static userDtoArray(users: User[]): UserResponseDto[] {
     return users.map((user) => this.userDto(user));
+  }
+
+  static productAddonDto(productAddon: ProductAddon): ProductAddonResponseDto
+  {
+    return {
+      id: productAddon.id,
+      fid: productAddon.fid,
+      is_default: productAddon.is_default,
+      product_id: productAddon.product.id,
+      addon: this.productPriceDto(productAddon.addon),
+    };
   }
 
 }

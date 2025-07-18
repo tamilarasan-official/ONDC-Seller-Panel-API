@@ -230,6 +230,8 @@ export class ProductsService {
 
             variant = await this.productVariantRepository.save(variant);
 
+            variant.fid = `v-${product.id}-${variant.id}`;
+
             if (
               variantData.combinations &&
               variantData.combinations.length > 0
@@ -639,27 +641,22 @@ export class ProductsService {
       throw new ResponseDto(false, 'Product not found', 404);
     }
 
-    // Ensure variantsDto is an array
     const variants = variantsDto || [];
 
-    // Get existing variant IDs for comparison
     const existingVariantIds =
       product.variants?.map((variant) => variant.id) || [];
     const incomingVariantIds = variants
       .filter((variant) => variant.id !== undefined)
-      .map((variant) => +(variant.id as number)); // Convert to number for comparison
+      .map((variant) => +(variant.id as number));
 
-    // Find variants to delete (existing but not in incoming)
     const variantsToDelete = existingVariantIds.filter(
       (id) => !incomingVariantIds.includes(id),
     );
 
-    // Delete variants not present in request
     if (variantsToDelete.length > 0) {
       await this.productVariantRepository.delete(variantsToDelete);
     }
 
-    // Process each variant in the request
     const processedVariants = await Promise.all(
       variants.map(async (variantDto) => {
         let variant: ProductVariant;
@@ -667,7 +664,6 @@ export class ProductsService {
         const { combinations, id, image, ...restDto } = variantDto;
 
         if (variantDto.id) {
-          // Update existing variant
           const existingVariant = await this.productVariantRepository.findOne({
             where: { id: variantDto.id },
             relations: ['combinations'],
@@ -683,10 +679,8 @@ export class ProductsService {
 
           variant = existingVariant;
 
-          // Update variant properties
           Object.assign(variant, restDto);
 
-          // Handle image upload if provided
           if (variantDto.image) {
             const imageFile = files.find(
               (f) =>
@@ -703,18 +697,15 @@ export class ProductsService {
             }
           }
 
-          // Clear existing combinations
           await this.productVariantCombinationRepository.delete({
             productVariant: { id: variant.id },
           });
         } else {
-          // Create new variant
           variant = this.productVariantRepository.create({
             ...restDto,
             product,
           });
 
-          // Handle image upload for new variant
           if (variantDto.image) {
             const imageFile = files.find(
               (f) =>
@@ -732,10 +723,8 @@ export class ProductsService {
           }
         }
 
-        // Save the variant first to get its ID
         variant = await this.productVariantRepository.save(variant);
 
-        // Create new combinations
         if (variantDto.combinations && variantDto.combinations.length > 0) {
           const combinations = await Promise.all(
             variantDto.combinations.map(async (combo) => {

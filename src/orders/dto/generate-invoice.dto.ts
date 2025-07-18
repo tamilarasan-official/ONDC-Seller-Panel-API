@@ -15,10 +15,8 @@ class ItemsDto {
   @IsNotEmpty()
   item_id: number;
 
-  @IsNumber()
-  @Type(() => Number)
   @IsNotEmpty()
-  product_id: number;
+  product_id: number|string;
 
   @IsNumber()
   @Type(() => Number)
@@ -53,10 +51,8 @@ export class GenerateInvoiceDto {
 }
 
 class ReturnItemDto {
-  @IsNumber()
-  @Type(() => Number)
   @IsNotEmpty()
-  product_id: number;
+  product_id: number|string;
 
   @IsNumber()
   @Type(() => Number)

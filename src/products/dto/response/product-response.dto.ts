@@ -41,3 +41,11 @@ export class productPriceResponseDto {
     gst_price: number;
 }
 
+export class ProductAddonResponseDto {
+    id: number;
+    fid: string;
+    is_default: boolean;
+    product_id: number;
+    addon: productPriceResponseDto;
+}
+
