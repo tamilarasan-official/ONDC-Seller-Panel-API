@@ -3,7 +3,7 @@ import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { InjectRepository } from '@nestjs/typeorm';
 import { User } from './entities/user.entity';
-import { Repository } from 'typeorm';
+import { DataSource, Repository } from 'typeorm';
 import * as bcrypt from 'bcrypt';
 import { ResponseDto } from 'src/shared/response.dto';
 import { UserStore } from './entities/user-store.entity';
@@ -23,6 +23,7 @@ export class UsersService {
     private readonly roleRepository: Repository<Role>,
     @InjectRepository(Store)
     private readonly storeRepository: Repository<Store>,
+    private dataSource: DataSource,
   ) { }
 
   async create(createUserDto: CreateUserDto) {
@@ -74,78 +75,95 @@ export class UsersService {
   }
 
   async createUser(createUserDto: CreateUserDto) {
-    // const plainPassword = 'Store@Valar2025'
-    const plainPassword = Math.random().toString(36).slice(-8);
-    const hashedPassword = await bcrypt.hash(plainPassword, 10);
-    
-    const existingUser: any = await this.userRepository.findOne({
-      where: [
-        { email: createUserDto.email },
-        { phone_number: createUserDto.phone_number },
-      ],
-    });
-    
-    if (existingUser) {
-      
-      const storeCount = await this.userStoreRepository.count({
-        where: { user: { id: existingUser.id } },
+    const queryRunner = this.dataSource.createQueryRunner();
+
+    await queryRunner.connect();
+    await queryRunner.startTransaction();
+
+    try {
+      const plainPassword = Math.random().toString(36).slice(-8);
+      const hashedPassword = await bcrypt.hash(plainPassword, 10);
+
+      const existingUser: any = await queryRunner.manager.findOne(this.userRepository.target, {
+        where: [
+          { email: createUserDto.email },
+          { phone_number: createUserDto.phone_number },
+        ],
       });
-      
-      if (storeCount > 0) {
-        throw new ResponseDto(false, 'User already linked with a store. Please login instead.', 400);
-      }
-      
-      await this.userRepository.save({id: existingUser.id, password: hashedPassword});
-      
-      return new ResponseDto(true, 'User already registered. Please proceed to register a store.', 200, {
-        user_id: existingUser.id,
-        password: plainPassword
-      });
-    }
-    
-    const roleName = UserRole[3];
-    
-    const user = this.userRepository.create({
-      name: roleName,
-      email: createUserDto.email,
-      phone_number: createUserDto.phone_number,
-      password: hashedPassword,
-    });
 
-    const role = await this.roleRepository.findOne({
-      where: { id: 3 },
-    });
-
-    if (!role) {
-      throw new ResponseDto(false, 'Role not found', 404);
-    }
-
-    user.roles = [role];
-
-    await this.userRepository.save(user);
-
-    if (createUserDto.stores && Array.isArray(createUserDto.stores)) {
-      for (const store of createUserDto.stores) {
-        const storeData = await this.storeRepository.findOne({
-          where: { id: store },
+      if (existingUser) {
+        const storeCount = await queryRunner.manager.count(this.userStoreRepository.target, {
+          where: { user: { id: existingUser.id } },
         });
 
-        if (!storeData) {
-          throw new ResponseDto(false, 'Store not found', 404);
+        if (storeCount > 0) {
+          throw new ResponseDto(false, 'User already linked with a store. Please login instead.', 400);
         }
 
-        const userStore = this.userStoreRepository.create({
-          user: user,
-          store: storeData,
+        await queryRunner.manager.update(this.userRepository.target, existingUser.id, {
+          password: hashedPassword,
         });
-        await this.userStoreRepository.save(userStore);
-      }
-    }
 
-    return new ResponseDto(true, 'User created successfully', 400, {
-      user_id: user.id,
-      password: plainPassword
-    });
+        await queryRunner.commitTransaction();
+
+        return new ResponseDto(true, 'User already registered. Please proceed to register a store.', 200, {
+          user_id: existingUser.id,
+          password: plainPassword,
+        });
+      }
+
+      const role = await queryRunner.manager.findOne(this.roleRepository.target, {
+        where: { id: 3 },
+      });
+
+      if (!role) {
+        throw new ResponseDto(false, 'Role not found', 404);
+      }
+
+      const user = queryRunner.manager.create(this.userRepository.target, {
+        name: UserRole[3],
+        email: createUserDto.email,
+        phone_number: createUserDto.phone_number,
+        password: hashedPassword,
+        roles: [role],
+      });
+
+      const savedUser = await queryRunner.manager.save(user);
+
+      if (createUserDto.stores && Array.isArray(createUserDto.stores)) {
+        for (const storeId of createUserDto.stores) {
+          const store = await queryRunner.manager.findOne(this.storeRepository.target, {
+            where: { id: storeId },
+          });
+
+          if (!store) {
+            throw new ResponseDto(false, `Store with ID ${storeId} not found`, 404);
+          }
+
+          const userStore = queryRunner.manager.create(this.userStoreRepository.target, {
+            user: savedUser,
+            store,
+          });
+
+          await queryRunner.manager.save(userStore);
+        }
+      }
+
+      await queryRunner.commitTransaction();
+
+      return new ResponseDto(true, 'User created successfully', 200, {
+        user_id: savedUser.id,
+        password: plainPassword,
+      });
+    } catch (error) {
+      if (queryRunner.isTransactionActive) {
+        await queryRunner.rollbackTransaction();
+      }
+
+      throw new ResponseDto(false, error.message || 'User creation failed', 400);
+    } finally {
+      await queryRunner.release();
+    }
   }
 
   async findAll(page: number = 1, limit: number = 10) {
