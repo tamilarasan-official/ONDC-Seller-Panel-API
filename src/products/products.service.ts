@@ -36,6 +36,8 @@ import {
 import { FieldAttributeService } from '../field-attribute/field-attribute.service';
 import { Category } from 'src/category/entities/category.entity';
 import { ProductAddon } from './entities/product-addon.entity';
+import { query } from 'express';
+import { PredefineProductDto } from './dto/predefine-product.dto';
 
 interface ProductRow {
   [key: string]: string | number;
@@ -95,7 +97,7 @@ export class ProductsService {
 
     private readonly uploadService: UploadService,
     private readonly fieldAttributeService: FieldAttributeService,
-  ) {}
+  ) { }
 
   async create(
     createProductDto: CreateProductDto,
@@ -471,7 +473,7 @@ export class ProductsService {
       await this.productTagRepository.save(productTags);
     }
 
-    if (product.have_variant) {
+    if (updateProductDto.have_variant) {
       if (variants && variants.length === 0) {
         throw new BadRequestException(
           'Variants are required when have_variant is enabled',
@@ -584,6 +586,10 @@ export class ProductsService {
           }),
         );
       }
+    }
+
+    if (updateProductDto.have_variant === false) {
+      await this.productVariantRepository.delete({ product: { id: product.id } });
     }
 
     const savedProduct = await this.productRepository
@@ -797,7 +803,7 @@ export class ProductsService {
 
     const workbook = XLSX.read(file.buffer, { type: 'buffer' });
     const worksheet = workbook.Sheets[workbook.SheetNames[0]];
-    const rawData = XLSX.utils.sheet_to_json<Record<string, any>>(worksheet);
+    const rawData = XLSX.utils.sheet_to_json<Record<string, any>>(worksheet, { range: 2 });
 
     const fieldAttributesResponse = await this.fieldAttributeService.findOne(
       dto.category_id,
@@ -907,27 +913,70 @@ export class ProductsService {
         }
       }
 
-      const booleanFields = [
-        'status',
-        'is_cancellable',
-        'is_returnable',
-        'have_variant',
-        'is_addon_item',
-      ];
-      for (const field of booleanFields) {
-        if (product[field] !== undefined && product[field] !== '') {
-          const value = String(product[field]).toLowerCase();
-          if (!['true', 'false', '0', '1', 'yes', 'no'].includes(value)) {
+      // const booleanFields = [
+      //   'status',
+      //   'is_cancellable',
+      //   'is_returnable',
+      //   'have_variant',
+      //   'is_addon_item',
+      // ];
+      // for (const field of booleanFields) {
+      //   if (product[field] !== undefined && product[field] !== '') {
+      //     const value = String(product[field]).toLowerCase();
+      //     if (!['true', 'false', '0', '1', 'yes', 'no'].includes(value)) {
+      //       rowErrors[field] = `${field} must be a boolean value`;
+      //     }
+      //   }
+      // }
+
+      ['is_cancellable', 'is_returnable'].forEach((field) => {
+        const value = product[field];
+        if (value !== undefined && value !== '') {
+          const normalized = String(value).trim().toLowerCase();
+          if (!['yes', 'no'].includes(normalized)) {
+            rowErrors[field] = `${field} must be either "Yes" or "No"`;
+          }
+        }
+      });
+
+      ['status', 'have_variant', 'is_addon_item'].forEach((field) => {
+        const value = product[field];
+        if (value !== undefined && value !== '') {
+          const normalized = String(value).trim().toLowerCase();
+          if (!['true', 'false', '1', '0', 'yes', 'no'].includes(normalized)) {
             rowErrors[field] = `${field} must be a boolean value`;
           }
         }
-      }
+      });
 
       for (const field of fieldAttributes) {
         const value = product[field.field_name];
 
+        const isPrePackedRaw = product['Is Pre Packed'];
+        const isPrePacked = typeof isPrePackedRaw === 'string'
+          ? ['yes', 'true', '1'].includes(isPrePackedRaw.trim().toLowerCase())
+          : Boolean(isPrePackedRaw);
+
+        const conditionallyOptionalFields = [
+          'Nutritional Information',
+          'Additive Information',
+          'Manufacturer FSSAI',
+          'Importer FSSAI',
+          'Instructions',
+        ];
+        
+        if (dto.category_id === 16) {
+          conditionallyOptionalFields.push('Product Type');
+        } else if (dto.category_id === 330) {
+          conditionallyOptionalFields.push('Food Type');
+        }
+
+        const isConditionallyOptional =
+          !isPrePacked && conditionallyOptionalFields.includes(field.field_name);
+
         if (
           field.is_mandatory &&
+          !isConditionallyOptional &&
           (value === undefined || value === null || value === '')
         ) {
           rowErrors[field.field_name] = `${field.field_name} is required`;
@@ -1055,13 +1104,21 @@ export class ProductsService {
           rowData: product,
         });
       } else {
-        const convertToBoolean = (value: any) => {
-          if (typeof value === 'boolean') return value;
+        // const convertToBoolean = (value: any) => {
+        //   if (typeof value === 'boolean') return value;
+        //   if (typeof value === 'string') {
+        //     const lowered = value.toLowerCase();
+        //     return ['true', '1', 'yes'].includes(lowered);
+        //   }
+        //   return false;
+        // };
+        const convertYesNoToBoolean = (value: any) => {
           if (typeof value === 'string') {
-            const lowered = value.toLowerCase();
-            return ['true', '1', 'yes'].includes(lowered);
+            const trimmed = value.trim().toLowerCase();
+            if (trimmed === 'yes') return true;
+            if (trimmed === 'no') return false;
           }
-          return false;
+          // throw new Error(`Value "${value}" is not valid. Only "Yes" or "No" are allowed.`);
         };
 
         let gst_price = 0;
@@ -1069,16 +1126,21 @@ export class ProductsService {
           gst_price = (product.price * product.gst_percentage) / 100;
         }
 
+        let productManufacturer;
+        if(customFields.manufacturer_name) {
+          productManufacturer = await this.productManufacturerRepository.save({ name: customFields.manufacturer_name });
+        }
+
         const newProduct: Partial<Product> = {
           store,
           category: productCategory,
           name: String(product.name),
-          short_description: String(product.short_description),
+          short_description: String(product.short_description || null),
           long_description: String(product.long_description || null),
           barcode: String(product.barcode),
-          brand: String(product.brand || ''),
+          brand: String(customFields.manufacturer_name || ''),
           sequence: typeof product.sequence === 'number' ? product.sequence : 0,
-          status: convertToBoolean(product.status ?? true),
+          status: convertYesNoToBoolean(product.status ?? true),
 
           original_price:
             typeof product.original_price === 'number'
@@ -1113,8 +1175,8 @@ export class ProductsService {
           weight: typeof product.weight === 'number' ? product.weight : 0,
           weight_uom: String(product.weight_uom || 'kg'),
 
-          is_cancellable: convertToBoolean(product.is_cancellable),
-          is_returnable: convertToBoolean(product.is_returnable),
+          is_cancellable: convertYesNoToBoolean(product.is_cancellable),
+          is_returnable: convertYesNoToBoolean(product.is_returnable),
           return_window:
             typeof product.return_window === 'number'
               ? product.return_window
@@ -1127,8 +1189,9 @@ export class ProductsService {
           uom: String(product.uom || 'unit'),
           uom_value: Number(product.uom_value || 0),
 
-          have_variant: convertToBoolean(product.have_variant),
-          is_addon_item: convertToBoolean(product.is_addon_item),
+          manufacturer: productManufacturer,
+          have_variant: convertYesNoToBoolean(product.have_variant),
+          is_addon_item: convertYesNoToBoolean(product.is_addon_item),
 
           custom_fields: customFields,
         };
@@ -1138,7 +1201,10 @@ export class ProductsService {
     }
 
     const savedProducts = await this.productRepository.save(validProducts);
-
+    for (const product of savedProducts) {
+      product.fid = `${product.id}`;
+      await this.productRepository.save(product);
+    }
     if (errors.length > 0) {
       const errorRows = errors.map((error) => {
         const errorDetails = {
@@ -1184,7 +1250,7 @@ export class ProductsService {
 
       return new ResponseDto(
         false,
-        'Some products were uploaded successfully, but validation errors were found in others',
+        'Some products could not be uploaded due to validation errors. Please review and correct the issues to re-upload them.',
         400,
         {
           errorReport: errorBuffer,
@@ -1345,4 +1411,109 @@ export class ProductsService {
 
     return new ResponseDto(true, 'Product image deleted successfully', 200);
   }
+
+  async productUpload(storeId: number, data: PredefineProductDto[]): Promise<any> {
+    const store = await this.productRepository.manager
+      .getRepository(Store)
+      .findOneBy({ id: storeId });
+
+    if (!store) {
+      throw new Error('Store not found');
+    }
+
+    const categoryNames = [...new Set(data.map((d) => d.category?.name))];
+
+    const categories = await this.productRepository.manager
+      .getRepository(ProductCategory)
+      .createQueryBuilder('category')
+      .where('category.name IN (:...names)', { names: categoryNames })
+      .getMany();
+
+    const categoryMap = new Map(categories.map((c) => [c.name, c]));
+
+    const products = data.map((item, i) => ({
+      name: item.name,
+      barcode: item.barcode,
+      short_description: item.description?.slice(0, 150) || '',
+      long_description: item.description || '',
+      original_price: item.prices?.originalPrice ?? 0,
+      price: item.prices?.price ?? 0,
+      discount_value: item.prices?.discount ?? 0,
+      gst_percentage: item.prices?.gst_percent ?? 0,
+      gst_price: 0,
+      uom: item.uom ?? 'unit',
+      uom_value: item.uom_value ?? 1,
+      thumbnail_image: item.image?.[0] ?? '',
+      sequence: i + 1,
+      store,
+      category: categoryMap.get(item.category?.name),
+      status: true,
+      is_cancellable: false,
+      is_returnable: false,
+      return_window: 0,
+      shipment_buffer_window: 0,
+      discount_type: 'flat',
+      length: 0,
+      breadth: 0,
+      height: 0,
+      dimension_uom: 'cm',
+      weight: 0,
+      weight_uom: 'kg',
+      max_sale_quantity: 0,
+      stock_quantity: item.stock_quantity,
+      brand: item.manufacturer?.manufacturer_name ?? '',
+      have_variant: false,
+      is_addon_item: false,
+      custom_fields: {
+        manufacturer_address: item.manufacturer?.manufacturer_address ?? '',
+        manufacturer_contact: item.manufacturer?.manufacturer_contact ?? '',
+        nutritional_info: item.manufacturer?.nutritional_info ?? '',
+        additive_info: item.manufacturer?.additive_info ?? '',
+        instructions: item.manufacturer?.instructions ?? '',
+        imported_product_country_of_origin: item.manufacturer?.imported_product_country_of_origin ?? '',
+        manufacturer_fssai: item.manufacturer?.manufacturer_fssai ?? '',
+        importer_fssai: item.manufacturer?.importer_fssai ?? '',
+        common_name_commodity: item.manufacturer?.common_name_commodity ?? '',
+      },
+    }));
+
+    const insertResult = await this.productRepository.manager
+      .createQueryBuilder()
+      .insert()
+      .into(Product)
+      .values(products)
+      .returning(['id'])
+      .execute();
+
+    const productIds = insertResult.generatedMaps.map((p) => p.id);
+
+    const updatePromises = productIds.map((id) =>
+      this.productRepository.update(id, { fid: String(id) })
+    );
+
+    await Promise.all(updatePromises);
+
+    const productImages = data.flatMap((item, i) =>
+      (item.image || [])
+        .filter((url: string) => typeof url === 'string' && url.trim() !== '')
+        .map((url: string) => ({
+          image: url,
+          product: { id: productIds[i] },
+          status: true,
+        }))
+    );
+
+    await this.productRepository.manager
+      .createQueryBuilder()
+      .insert()
+      .into(ProductImage)
+      .values(productImages)
+      .execute();
+
+    return {
+      products: productIds.length,
+      images: productImages.length,
+    };
+  }
+
 }

@@ -382,7 +382,13 @@ export class InvoicesService {
       };
     }
 
-    // Check environment
+    if (invoice.status === 'packed')
+      throw new ResponseDto(
+        false,
+        'Shipment created already',
+        412,
+      );
+
     const env: any = this.configService.get<string>('NODE_ENV')?.toLowerCase();
 
     if (['local', 'dev', 'demo'].includes(env)) {
@@ -399,6 +405,7 @@ export class InvoicesService {
       };
 
       invoice.tracking_id = dummyResponse.tracking_id;
+      invoice.status = 'packed';
       await this.invoiceRepository.save(invoice);
 
       return dummyResponse;
@@ -406,6 +413,7 @@ export class InvoicesService {
 
     const response = await postToLogistics('/goswift/shipments', payload);
     invoice.tracking_id = response.data.tracking_id;
+    invoice.status = 'packed';
     await this.invoiceRepository.save(invoice);
 
     return response.data;
@@ -430,15 +438,7 @@ export class InvoicesService {
     let response: Buffer;
 
     if (['local', 'dev', 'demo'].includes(env)) {
-      const dummyPath = path.join(
-        __dirname,
-        '..',
-        '..',
-        '..',
-        'uploads',
-        'packing-labels',
-        'c81d0b67-6696-4bd9-a17e-d4c4c66c80db.pdf',
-      );
+      const dummyPath = path.join(__dirname, '..', '..', '..', 'uploads', 'packing-labels', 'c81d0b67-6696-4bd9-a17e-d4c4c66c80db.pdf');
       if (!fs.existsSync(dummyPath)) {
         throw new NotFoundException('File not found in assets directory');
       }

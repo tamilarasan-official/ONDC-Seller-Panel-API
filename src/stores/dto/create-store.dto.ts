@@ -23,6 +23,70 @@ import { ApiProperty } from '@nestjs/swagger';
 
 export class StoreAddressDto {
   @IsString()
+  @Length(10, 20)
+  @IsNotEmpty()
+  phone_number: string;
+
+  @IsEmail()
+  @IsNotEmpty()
+  email: string;
+
+  @IsString()
+  @IsNotEmpty()
+  address1: string;
+
+  @IsString()
+  @IsNotEmpty()
+  address2: string;
+
+  @IsString()
+  @IsNotEmpty()
+  address3: string;
+
+  @IsString()
+  @IsNotEmpty()
+  city: string;
+
+  @IsString()
+  @IsNotEmpty()
+  state: string;
+
+  @IsString()
+  @Length(5, 20)
+  @IsNotEmpty()
+  pincode: string;
+
+  @IsOptional()
+  @IsNotEmpty()
+  country: string;
+
+  @IsString()
+  @IsNotEmpty()
+  formatted_address: string;
+
+  @IsOptional()
+  @IsLatitude()
+  latitude: number;
+
+  @IsOptional()
+  @IsLongitude()
+  longitude: number;
+
+  @IsOptional()
+  @IsString()
+  owner_phone_number?: string;
+
+  @IsOptional()
+  @IsString()
+  owner_email?: string;
+
+  @IsOptional()
+  @IsString()
+  owner_name?: string;
+}
+
+export class RegisterStoreAddressDto {
+  @IsString()
   @IsNotEmpty()
   owner_name: string;
 
@@ -75,6 +139,15 @@ export class StoreAddressDto {
   @IsOptional()
   @IsLongitude()
   longitude: number;
+
+  @IsString()
+  @Length(10, 20)
+  @IsNotEmpty()
+  owner_phone_number: string;
+
+  @IsEmail()
+  @IsNotEmpty()
+  owner_email: string;
 }
 
 export class StoreConfigDto {
@@ -178,13 +251,13 @@ export class StoreBankDetailDto {
   @IsString()
   bank_name: string;
 
-  @IsNotEmpty()
+  @IsOptional()
   @IsString()
-  branch_name: string; //optional
+  branch_name?: string; //optional
 
-  @IsNotEmpty()
+  @IsOptional()
   @IsString()
-  address: string;
+  address?: string;
 
   @IsNotEmpty()
   @IsString()
@@ -381,15 +454,103 @@ export class CreateStoreDto {
   @Type(() => StoreDeliveryChargeTypeDto)
   deliveryType?: StoreDeliveryChargeTypeDto;
 
-  @IsNotEmpty()
-  @Type()
+  @IsOptional()
+  aadhar_no?: string;
+
+  @IsOptional()
   store_type?: string;
 
+  @IsOptional()
+  location_type: string;
+}
+
+export class RegisterStoreDto {
   @IsNotEmpty()
-  @Type()
-  location_type?: string;
+  @IsString()
+  name: string;
+
+  @IsOptional()
+  @IsString()
+  logo?: string;
+
+  @IsOptional()
+  @IsString()
+  gst_no?: string;
+
+  @IsOptional()
+  @IsString()
+  fssai_no?: string;
+
+  @IsOptional()
+  @IsString()
+  aadhar_no?: string;
+
+  @Transform(({ value }) => value === 'true' || value === true)
+  @IsBoolean()
+  @IsOptional()
+  is_kyc_verified?: boolean;
+
+  @Transform(({ value }) => value === 'true' || value === true)
+  @IsBoolean()
+  @IsOptional()
+  participate_ondc?: boolean;
+
+  @IsOptional()
+  @IsString()
+  udhayam_id?: string;
+
+  @IsOptional()
+  @IsString()
+  status?: string;
+
+  @IsNumber()
+  @Type(() => Number)
+  categoryId: number;
+
+  @IsOptional()
+  @IsUrl()
+  website?: string;
+
+  @ValidateNested()
+  @Type(() => RegisterStoreAddressDto)
+  address: RegisterStoreAddressDto;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => StoreConfigDto)
+  config?: StoreConfigDto;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => StoreBankDetailDto)
+  bankDetail?: StoreBankDetailDto;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => StoreKYCDocumentDto)
+  kycDocument?: StoreKYCDocumentDto;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => StoreTimingDto)
+  timing?: StoreTimingDto;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => StoreDeliveryChargeTypeDto)
+  deliveryType?: StoreDeliveryChargeTypeDto;
 
   @IsNotEmpty()
-  @Type()
-  password?: string;
+  store_type: string;
+
+  @IsOptional()
+  location_type: string;
+
+  @IsNotEmpty()
+  @IsNumber()
+  @Type(() => Number)
+  user_id: number;
+
+  @IsNotEmpty()
+  password: string;
 }
