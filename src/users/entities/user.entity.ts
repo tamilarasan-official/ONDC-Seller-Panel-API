@@ -59,6 +59,12 @@ export class User {
   })
   stores: UserStore[];
 
+  @Column({ type: 'boolean', nullable: false, default: false })
+  gst: boolean;
+
+  @Column({ type: 'varchar', nullable: true, length: 255 })
+  gst_no?: string;
+
   @CreateDateColumn({ type: 'timestamp' })
   created_at: Date;
 

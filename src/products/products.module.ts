@@ -9,16 +9,15 @@ import { ProductManufacturer } from './entities/product-manufacturer.entity';
 import { ProductVariant } from './entities/product-variants.entity';
 import { ProductVariantCombination } from './entities/product-variant-combination.entity';
 import { ProductInventory } from './entities/product-inventory.entity';
-import { ProductCustomization } from './entities/product-customization.entity';
 import { Store } from '../stores/entities/store.entity';
 import { ProductCategory } from '../product-categories/entities/product-category.entity';
 import { FieldAttributeModule } from '../field-attribute/field-attribute.module';
 import { Category } from '../category/entities/category.entity';
 import { Variant } from 'src/attributes/entities/variant.entity';
-import { ProductCustomizationAddon } from './entities/product-customization-addon.entity';
 import { CustomizationCategory } from 'src/customization-categories/entities/customization-category.entity';
 import { CustomizationCategoriesModule } from 'src/customization-categories/customization-categories.module';
 import { UploadModule } from 'src/shared/upload.module';
+import { ProductAddon } from './entities/product-addon.entity';
 
 @Module({
   imports: [
@@ -30,13 +29,12 @@ import { UploadModule } from 'src/shared/upload.module';
       ProductVariant,
       ProductVariantCombination,
       ProductInventory,
-      ProductCustomization,
-      ProductCustomizationAddon,
       Store,
       ProductCategory,
       Category,
       Variant,
       CustomizationCategory,
+      ProductAddon,
     ]),
     FieldAttributeModule,
     CustomizationCategoriesModule,

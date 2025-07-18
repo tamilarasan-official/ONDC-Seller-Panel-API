@@ -7,6 +7,7 @@ import { Repository } from 'typeorm';
 import { CustomizationCategoryConfig } from './entities/customization-category-config.entity';
 import { ResponseDto } from 'src/shared/response.dto';
 import { DtoFactory } from 'src/shared/mappers/factory.util';
+import { Product } from 'src/products/entities/product.entity';
 
 @Injectable()
 export class CustomizationCategoriesService {
@@ -16,15 +17,30 @@ export class CustomizationCategoriesService {
 
     @InjectRepository(CustomizationCategoryConfig)
     private readonly customizationCategoryConfigRepository: Repository<CustomizationCategoryConfig>,
+
+    @InjectRepository(Product)
+    private readonly productRepository: Repository<Product>,
   ) {}
 
   async create(createCustomizationCategoryDto: CreateCustomizationCategoryDto) {
     const existingCategoryCount =
       await this.customizationCategoryRepository.count();
 
-    const customizationCategory = this.customizationCategoryRepository.create(
-      createCustomizationCategoryDto,
-    );
+    const { product_id, field_type, minimum, maximum, ...restDto } =
+      createCustomizationCategoryDto;
+
+    const product = await this.productRepository.findOne({
+      where: { id: product_id },
+    });
+
+    if (!product) {
+      return new ResponseDto(false, 'Product not found', 404);
+    }
+
+    const customizationCategory = this.customizationCategoryRepository.create({
+      ...restDto,
+      product,
+    });
 
     const savedCategory = await this.customizationCategoryRepository.save(
       customizationCategory,
@@ -33,9 +49,9 @@ export class CustomizationCategoriesService {
     const customizationCategoryConfig =
       this.customizationCategoryConfigRepository.create({
         customization_category: savedCategory,
-        field_type: createCustomizationCategoryDto.field_type,
-        minimum: createCustomizationCategoryDto.minimum,
-        maximum: createCustomizationCategoryDto.maximum,
+        field_type,
+        minimum,
+        maximum,
         sequence: existingCategoryCount + 1,
       });
 
@@ -85,29 +101,23 @@ export class CustomizationCategoriesService {
   }
 
   async findOne(id: number) {
-    const customizationCategory =
-      await this.customizationCategoryRepository.findOne({
-        where: { id },
-        relations: ['config'],
-      });
+    const customizationCategory = await this.customizationCategoryRepository
+      .createQueryBuilder('customizationCategory')
+      .leftJoinAndSelect('customizationCategory.config', 'config')
+      .leftJoinAndSelect('customizationCategory.addons', 'addons', 'addons.is_deleted = false')
+      .leftJoinAndSelect('addons.addon', 'productAddon')
+      .where('customizationCategory.id = :id', { id })
+      .getOne();
 
     if (!customizationCategory) {
-      return new ResponseDto(
-        false,
-        'Customization category not found',
-        404,
-        [],
-      );
+      return new ResponseDto(false, 'Customization category not found', 404);
     }
 
-    const customizationCategoryDto = DtoFactory.customizationCategoryListDto(
-      customizationCategory,
-    );
     return new ResponseDto(
       true,
       'Customization category retrieved successfully',
       200,
-      customizationCategoryDto,
+      customizationCategory,
     );
   }
 
@@ -122,52 +132,45 @@ export class CustomizationCategoriesService {
       });
 
     if (!customizationCategory) {
-      return new ResponseDto(
-        false,
-        'Customization category not found',
-        404,
-        [],
-      );
+      return new ResponseDto(false, 'Customization category not found', 404);
     }
 
-    const updatedCustomizationCategory =
-      this.customizationCategoryRepository.merge(
-        customizationCategory,
-        updateCustomizationCategoryDto,
-      );
+    const { field_type, minimum, maximum, ...restDto } =
+      updateCustomizationCategoryDto;
 
-    await this.customizationCategoryRepository.save(
-      updatedCustomizationCategory,
-    );
+    Object.assign(customizationCategory, restDto);
 
-    const config = customizationCategory.config;
-    config.field_type =
-      updateCustomizationCategoryDto.field_type ?? config.field_type;
-    config.minimum = updateCustomizationCategoryDto.minimum ?? config.minimum;
-    config.maximum = updateCustomizationCategoryDto.maximum ?? config.maximum;
-    config.sequence =
-      updateCustomizationCategoryDto.sequence ?? config.sequence;
+    await this.customizationCategoryRepository.save(customizationCategory);
 
-    await this.customizationCategoryConfigRepository.save(config);
+    const existingConfig = customizationCategory.config;
+
+    if (field_type !== undefined) {
+      existingConfig.field_type = field_type;
+    }
+    if (minimum !== undefined) {
+      existingConfig.minimum = minimum;
+    }
+    if (maximum !== undefined) {
+      existingConfig.maximum = maximum;
+    }
+
+    await this.customizationCategoryConfigRepository.save(existingConfig);
 
     const updatedCategory = await this.customizationCategoryRepository.findOne({
-      where: { id: updatedCustomizationCategory.id },
+      where: { id: id },
       relations: ['config'],
     });
 
     if (!updatedCategory) {
-      return new ResponseDto(
-        false,
-        'Updated customization category not found',
-        404,
-        [],
-      );
+      return new ResponseDto(false, 'Category not found', 404);
     }
+
     const customizationCategoryDto =
       DtoFactory.customizationCategoryListDto(updatedCategory);
+
     return new ResponseDto(
       true,
-      'Customization category updated successfully',
+      'Category updated successfully',
       200,
       customizationCategoryDto,
     );
@@ -180,20 +183,10 @@ export class CustomizationCategoriesService {
       });
 
     if (!customizationCategory) {
-      return new ResponseDto(
-        false,
-        'Customization category not found',
-        404,
-        [],
-      );
+      return new ResponseDto(false, 'Customization category not found', 404);
     }
 
     await this.customizationCategoryRepository.delete(id);
-    return new ResponseDto(
-      true,
-      'Customization category deleted successfully',
-      200,
-      [],
-    );
+    return new ResponseDto(true, 'Category deleted successfully', 200);
   }
 }

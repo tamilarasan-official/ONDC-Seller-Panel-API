@@ -57,13 +57,13 @@ interface FieldTypes {
 }
 
 export const FIELDTYPES: FieldTypes[] = [
-	{ id: 1, name: 'Text'},
-	{ id: 2, name: 'Textarea'},
-	{ id: 3, name: 'Select'},
-	{ id: 4, name: 'Radio'},
-	{ id: 5, name: 'Checkbox'},
-	{ id: 6, name: 'File'},
-	{ id: 7, name: 'Date'},
+	{ id: 1, name: 'Text' },
+	{ id: 2, name: 'Textarea' },
+	{ id: 3, name: 'Select' },
+	{ id: 4, name: 'Radio' },
+	{ id: 5, name: 'Checkbox' },
+	{ id: 6, name: 'File' },
+	{ id: 7, name: 'Date' },
 ];
 
 interface DeliveryChargeTypes {
@@ -79,3 +79,10 @@ export const DELIVERY_CHARGE_TYPES: DeliveryChargeTypes[] = [
 	{ id: 4, name: 'Rate by Distance', key: 'rate_by_distance' },
 	{ id: 5, name: 'Rate by Order Value', key: 'rate_by_order_value' }
 ];
+
+export enum UserRole {
+	SuperAdmin = 1,
+	SuperUser = 2,
+	StoreAdmin = 3,
+	StoreUser = 4,
+}

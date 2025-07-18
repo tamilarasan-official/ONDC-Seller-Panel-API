@@ -13,6 +13,8 @@ import { Category } from 'src/category/entities/category.entity';
 import { v4 as uuidv4 } from 'uuid';
 import path from 'path';
 import { UploadService } from 'src/shared/upload.service';
+import { ProductCategoryAttribute } from './entities/product-category-attribute.entity';
+import { Attribute } from 'src/attributes/entities/attribute.entity';
 @Injectable()
 export class ProductCategoriesService {
   constructor(
@@ -22,59 +24,103 @@ export class ProductCategoriesService {
     @InjectRepository(Category)
     private readonly categoryRepository: Repository<Category>,
 
+    @InjectRepository(ProductCategoryAttribute)
+    private readonly productCategoryAttributeRepository: Repository<ProductCategoryAttribute>,
+
+    @InjectRepository(Attribute)
+    private readonly attributeRepository: Repository<Attribute>,
+
     private readonly uploadService: UploadService,
   ) {}
 
   async create(
     createProductCategoryDto: CreateProductCategoryDto,
     file?: Express.Multer.File,
-  ): Promise<ResponseDto<ProductCategory>> {
-    const { categoryId, parentCategory } = createProductCategoryDto;
-  
-    if (categoryId) {
-      const category = await this.categoryRepository.findOne({ where: { id: categoryId } });
-      if (!category) {
-        throw new BadRequestException(
-          new ResponseDto(false, `Category ID ${categoryId} does not exist`, 400),
-        );
-      }
-    }
-  
-    let parentCategoryEntity: ProductCategory | null = null;
-    if (parentCategory?.id) {
-      parentCategoryEntity = await this.productCategoryRepository.findOne({ where: { id: parentCategory.id } });
-      if (!parentCategoryEntity) {
-        throw new BadRequestException(
-          new ResponseDto(false, `Parent Category ID ${parentCategory.id} does not exist`, 400),
-        );
-      }
-    }
-  
-    const productCategory = this.productCategoryRepository.create({
-      ...createProductCategoryDto,
-      category: categoryId ? { id: categoryId } : undefined,  
-      parentCategory: parentCategoryEntity ?? undefined, 
+  ) {
+    const { categoryId, parentCategoryId, attributes, ...restDto } =
+      createProductCategoryDto;
+
+    const category = await this.categoryRepository.findOne({
+      where: { id: categoryId },
     });
-  
-    if (file) {
-      const s3Key = `categories/${categoryId}/sub-categories/${Date.now()}-${uuidv4()}${path.extname(file.originalname)}`;
-      const fileUrl = await this.uploadService.uploadFile(file.buffer, file.mimetype, s3Key);
-      productCategory.icon = fileUrl;
-    }
-  
-    const savedCategory = await this.productCategoryRepository.save(productCategory);
-
-    const categoryData = await this.productCategoryRepository.findOne({ where: {id: savedCategory.id}});
-
-    if (!categoryData) {
-      throw new NotFoundException(
-        new ResponseDto(false, `Product category with ID ${savedCategory.id} not found`, 404),
+    if (!category) {
+      throw new BadRequestException(
+        new ResponseDto(false, `Category ID ${categoryId} does not exist`, 400),
       );
     }
 
-    return new ResponseDto(true, 'Product category created successfully', 201, categoryData);
+    let parentCategoryEntity: any;
+    if (parentCategoryId) {
+      parentCategoryEntity = await this.productCategoryRepository.findOne({
+        where: { id: parentCategoryId },
+      });
+      if (!parentCategoryEntity) {
+        throw new BadRequestException(
+          new ResponseDto(
+            false,
+            `Parent Category ID ${parentCategoryId} does not exist`,
+            400,
+          ),
+        );
+      }
+    }
+
+    const productCategory = this.productCategoryRepository.create({
+      ...restDto,
+      category: category,
+      parentCategory: parentCategoryId ? parentCategoryEntity : null,
+    });
+
+    if (file) {
+      const s3Key = `categories/${categoryId}/sub-categories/${Date.now()}-${uuidv4()}${path.extname(file.originalname)}`;
+      const fileUrl = await this.uploadService.uploadFile(
+        file.buffer,
+        file.mimetype,
+        s3Key,
+      );
+      productCategory.icon = fileUrl;
+    }
+
+    const savedCategory =
+      await this.productCategoryRepository.save(productCategory);
+
+    if (attributes && Array.isArray(attributes) && attributes.length > 0) {
+      const productCategoryAttributes: ProductCategoryAttribute[] = [];
+
+      for (const attrId of attributes) {
+        const attribute = await this.attributeRepository.findOne({
+          where: { id: attrId },
+        });
+
+        if (!attribute) {
+          throw new NotFoundException(
+            new ResponseDto(false, 'Attribute not found', 404),
+          );
+        }
+
+        const productCategoryAttribute =
+          this.productCategoryAttributeRepository.create({
+            productCategory: savedCategory,
+            attribute: attribute,
+          });
+
+        productCategoryAttributes.push(productCategoryAttribute);
+      }
+
+      if (productCategoryAttributes.length > 0) {
+        await this.productCategoryAttributeRepository.save(
+          productCategoryAttributes,
+        );
+      }
+    }
+
+    return new ResponseDto(
+      true,
+      'Product category created successfully',
+      201,
+      savedCategory,
+    );
   }
-  
 
   async findAll(): Promise<ResponseDto<ProductCategory[]>> {
     const productCategories = await this.productCategoryRepository.find({
@@ -92,7 +138,12 @@ export class ProductCategoriesService {
   async findOne(id: number): Promise<ResponseDto<ProductCategory>> {
     const productCategory = await this.productCategoryRepository.findOne({
       where: { id },
-      relations: ['parentCategory', 'children'],
+      relations: [
+        'parentCategory',
+        'children',
+        'attributes',
+        'attributes.attribute',
+      ],
     });
     if (!productCategory) {
       throw new NotFoundException(
@@ -111,57 +162,133 @@ export class ProductCategoriesService {
     id: number,
     updateProductCategoryDto: UpdateProductCategoryDto,
     file?: Express.Multer.File,
-  ): Promise<ResponseDto<ProductCategory>> {
-    const { categoryId, parentCategory } = updateProductCategoryDto;
-  
-    let category: Category | undefined = undefined;
-    if (categoryId) {
-      const foundCategory = await this.categoryRepository.findOne({ where: { id: categoryId } });
-      if (!foundCategory) {
-        throw new BadRequestException(
-          new ResponseDto(false, `Category ID ${categoryId} does not exist`, 400),
-        );
-      }
-      category = foundCategory;
-    }
-  
-    let parentCategoryEntity: ProductCategory | null = null;
-    if (parentCategory?.id) {
-      parentCategoryEntity = await this.productCategoryRepository.findOne({ where: { id: parentCategory.id } });
-      if (!parentCategoryEntity) {
-        throw new BadRequestException(
-          new ResponseDto(false, `Parent Category ID ${parentCategory.id} does not exist`, 400),
-        );
-      }
-    }
-  
-    await this.productCategoryRepository.update(id, {
-      ...updateProductCategoryDto,
-      category: category ?? undefined,
-      parentCategory: parentCategoryEntity ?? undefined,
+  ) {
+    const { categoryId, parentCategoryId, attributes, ...restDto } =
+      updateProductCategoryDto;
+
+    const productCategory = await this.productCategoryRepository.findOne({
+      where: { id },
+      relations: ['parentCategory', 'attributes'],
     });
 
-    const updatedCategory = await this.findOne(id);
-    
-    
-    if (file && updatedCategory.data) {
+    if (!productCategory) {
+      throw new NotFoundException(
+        new ResponseDto(false, `Product category with ID ${id} not found`, 404),
+      );
+    }
+
+    let parentCategoryEntity: ProductCategory | null = null;
+    if (parentCategoryId) {
+      parentCategoryEntity = await this.productCategoryRepository.findOne({
+        where: { id: parentCategoryId },
+      });
+      if (!parentCategoryEntity) {
+        throw new BadRequestException(
+          new ResponseDto(
+            false,
+            `Parent Category ID ${parentCategoryId} does not exist`,
+            400,
+          ),
+        );
+      }
+    }
+
+    Object.assign(productCategory, restDto);
+
+    if (categoryId) {
+      const category = await this.categoryRepository.findOne({
+        where: { id: categoryId },
+      });
+
+      if (!category) {
+        throw new BadRequestException(
+          new ResponseDto(
+            false,
+            `Category ID ${categoryId} does not exist`,
+            400,
+          ),
+        );
+      }
+
+      productCategory.category = category;
+    }
+
+    await this.productCategoryRepository.save(productCategory);
+
+    const updatedCategory = await this.productCategoryRepository.findOne({
+      where: { id: id },
+      relations: ['parentCategory', 'attributes'],
+    });
+
+    if (!updatedCategory) {
+      throw new NotFoundException(
+        new ResponseDto(false, `Product category with ID ${id} not found`, 404),
+      );
+    }
+
+    if (file && updatedCategory) {
       const s3Key = `categories/${categoryId}/sub-categories/${Date.now()}-${uuidv4()}${path.extname(file.originalname)}`;
-      const fileUrl = await this.uploadService.uploadFile(file.buffer, file.mimetype, s3Key);
-      updatedCategory.data.icon = fileUrl;
+      const fileUrl = await this.uploadService.uploadFile(
+        file.buffer,
+        file.mimetype,
+        s3Key,
+      );
+      updatedCategory.icon = fileUrl;
     }
 
-    if (updatedCategory.data) {
-      await this.productCategoryRepository.save(updatedCategory.data);
+    if (updatedCategory) {
+      if (parentCategoryEntity) {
+        updatedCategory.parentCategory = parentCategoryEntity;
+      }
+
+      await this.productCategoryRepository.save(updatedCategory);
     }
 
-    const categoryData = await this.productCategoryRepository.findOne({ where: {id: id}});
+    if (attributes && Array.isArray(attributes) && attributes.length > 0) {
+      await this.productCategoryAttributeRepository.delete({
+        productCategory: { id: id },
+      });
+
+      const productCategoryAttributes: ProductCategoryAttribute[] = [];
+
+      for (const attrId of attributes) {
+        const attribute = await this.attributeRepository.findOne({
+          where: { id: attrId },
+        });
+
+        if (!attribute) {
+          throw new NotFoundException(
+            new ResponseDto(false, 'Attribute not found', 404),
+          );
+        }
+
+        const productCategoryAttribute =
+          this.productCategoryAttributeRepository.create({
+            productCategory: updatedCategory,
+            attribute: attribute,
+          });
+
+        productCategoryAttributes.push(productCategoryAttribute);
+      }
+
+      if (productCategoryAttributes.length > 0) {
+        await this.productCategoryAttributeRepository.save(
+          productCategoryAttributes,
+        );
+      }
+    }
+
+    const categoryData = await this.productCategoryRepository.findOne({
+      where: { id: id },
+      relations: ['attributes', 'attributes.attribute'],
+    });
 
     if (!categoryData) {
       throw new NotFoundException(
         new ResponseDto(false, `Product category with ID ${id} not found`, 404),
       );
     }
-    
+
     return new ResponseDto(
       true,
       'Product category updated successfully',
@@ -169,7 +296,6 @@ export class ProductCategoriesService {
       categoryData,
     );
   }
-  
 
   async remove(id: number): Promise<ResponseDto<string>> {
     const productCategory = await this.productCategoryRepository.findOne({
@@ -187,5 +313,24 @@ export class ProductCategoriesService {
       200,
       `Category with ID ${id} deleted`,
     );
+  }
+
+  async deleteIcon(id: number): Promise<ResponseDto<string>> {
+    const productCategory = await this.productCategoryRepository.findOne({
+      where: { id },
+    });
+
+    if (!productCategory) {
+      throw new NotFoundException(
+        new ResponseDto(false, `Product category with ID ${id} not found`, 404),
+      );
+    }
+
+    if (productCategory.icon) {
+      productCategory.icon = '';
+      await this.productCategoryRepository.save(productCategory);
+    }
+
+    return new ResponseDto(true, 'Icon deleted successfully', 200);
   }
 }

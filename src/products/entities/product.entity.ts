@@ -10,6 +10,7 @@ import {
   Index,
   CreateDateColumn,
   UpdateDateColumn,
+  AfterInsert,
 } from 'typeorm';
 
 import { Store } from 'src/stores/entities/store.entity';
@@ -19,12 +20,17 @@ import { ProductTag } from './product-tag.entity';
 import { ProductManufacturer } from './product-manufacturer.entity';
 import { ProductVariant } from './product-variants.entity';
 import { ProductInventory } from './product-inventory.entity';
-import { ProductCustomization } from './product-customization.entity';
+import { CustomizationCategory } from 'src/customization-categories/entities/customization-category.entity';
+import { ProductAddon } from './product-addon.entity';
 
 @Entity()
 export class Product {
   @PrimaryGeneratedColumn()
   id: number;
+
+  @Column({ type: 'varchar', length: 50, nullable: true})
+  @Index()
+  fid: string;
 
   @ManyToOne(() => Store, (store) => store.products, {
     nullable: false,
@@ -57,10 +63,10 @@ export class Product {
   @Column({ type: 'int', default: 0 })
   stock_quantity: number;
 
-  @Column({ type: 'decimal', precision: 10, scale: 2 })
+  @Column({ type: 'decimal', precision: 10, scale: 2, default: 0 })
   original_price: number;
 
-  @Column({ type: 'decimal', precision: 10, scale: 2 })
+  @Column({ type: 'decimal', precision: 10, scale: 2, default: 0 })
   price: number;
 
   @Column({ type: 'varchar', length: 20, default: 'flat'})
@@ -114,8 +120,8 @@ export class Product {
   @Column({ type: 'varchar', length: 20, default: 'unit' })
   uom: string;
 
-  @Column({ type: 'varchar', length: 20, default: 'unit' })
-  uom_value: string;
+  @Column({ type: 'int', default: 0 })
+  uom_value: number;
 
   @Column({ type: 'text', nullable: true })
   thumbnail_image: string;
@@ -133,7 +139,7 @@ export class Product {
   have_variant: boolean;
 
   @Column({ type: 'boolean', default: false})
-  have_customization: boolean;
+  is_addon_item: boolean;
 
   @OneToMany(() => ProductImage, (image) => image.product, { cascade: true, eager: true })
   images: ProductImage[];
@@ -158,17 +164,28 @@ export class Product {
     cascade: true,
     eager: true,
   })
-  inventory: ProductInventory[];
+  inventories: ProductInventory[];
 
-  @OneToMany(() => ProductCustomization, (customization) => customization.product, {
+  @OneToMany(() => CustomizationCategory, (customizationCategory) => customizationCategory.product, {
     cascade: true,
     eager: true,
   })
-  customizations: ProductCustomization[];
+  customization_categories: CustomizationCategory[];
+
+  @OneToMany(() => ProductAddon, (addon) => addon.product, {
+    cascade: true,
+    eager: true,
+  })
+  addons: ProductAddon[];
 
   @CreateDateColumn({ type: 'timestamp', default: () => 'CURRENT_TIMESTAMP' })
   created_at: Date;
 
   @UpdateDateColumn({ type: 'timestamp', default: () => 'CURRENT_TIMESTAMP' })
   updated_at: Date;
+
+  @AfterInsert()
+    async setFormatId() {
+      this.fid = `${this.id}`;
+    }
 }

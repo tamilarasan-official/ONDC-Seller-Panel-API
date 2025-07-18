@@ -8,10 +8,12 @@ import {
 } from 'class-validator';
 
 export class StoreSearchDto {
+  @IsOptional()
   @IsString()
   domain: string;
 
   @IsString()
+  @IsOptional()
   partner_code: string;
 
   @IsOptional()
@@ -41,4 +43,8 @@ export class ProductSearchDto {
   @IsOptional()
   @IsDateString()
   last_updated_at?: string;
+
+  @IsOptional()
+  @IsArray()
+  product_ids?: [];
 }

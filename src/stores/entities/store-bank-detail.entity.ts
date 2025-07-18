@@ -15,10 +15,10 @@ export class StoreBankDetail {
   @Column({ type: 'varchar', length: 255, nullable: false })
   bank_name: string;
 
-  @Column({ type: 'varchar', length: 255, nullable: false })
+  @Column({ type: 'varchar', length: 255, nullable: true })
   branch_name: string;
 
-  @Column({ type: 'text', nullable: false })
+  @Column({ type: 'text', nullable: true })
   address: string;
 
   @Column({ type: 'varchar', length: 255, nullable: false })

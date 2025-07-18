@@ -14,19 +14,26 @@ import {
   Req,
 } from '@nestjs/common';
 import { StoresService } from './stores.service';
-import { CreateStoreDto } from './dto/create-store.dto';
+import { CreateStoreDto, RegisterStoreDto } from './dto/create-store.dto';
 import { UpdateStoreDto } from './dto/update-store.dto';
 import { AnyFilesInterceptor } from '@nestjs/platform-express';
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 
 @Controller('stores')
 export class StoresController {
-  constructor(private readonly storesService: StoresService) {}
+  constructor(private readonly storesService: StoresService) { }
 
   @Post()
   @UseInterceptors(AnyFilesInterceptor())
   create(@Body() createStoreDto: CreateStoreDto, @UploadedFiles() files: Express.Multer.File[]) {
     return this.storesService.create(createStoreDto, files);
+  }
+
+  @Post('registration')
+  @UseInterceptors(AnyFilesInterceptor())
+  createStore(
+    @Body() createStoreDto: RegisterStoreDto, @UploadedFiles() files: Express.Multer.File[]) {
+    return this.storesService.registration(createStoreDto, files);
   }
 
   @UseGuards(JwtAuthGuard)
@@ -48,5 +55,10 @@ export class StoresController {
     @UploadedFiles() files: Express.Multer.File[]
   ) {
     return this.storesService.updateStore(id, updateStoreDto, files);
+  }
+
+  @Delete(':id/delete-image')
+  async deleteImage(@Param('id') id: number) {
+    return this.storesService.deleteImage(id);
   }
 }

@@ -77,6 +77,8 @@ export class FieldAttributeService {
         options: field.options,
         is_mandatory: field.is_mandatory,
         status: field.status,
+        order: field.order,
+        parent_id: field.parent_id,
       })),
     };
 

@@ -11,7 +11,7 @@ import {
   Req,
 } from '@nestjs/common';
 import { UsersService } from './users.service';
-import { CreateUserDto } from './dto/create-user.dto';
+import { ChangePasswordDto, CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 
@@ -22,6 +22,11 @@ export class UsersController {
   @Post()
   create(@Body() createUserDto: CreateUserDto) {
     return this.usersService.create(createUserDto);
+  }
+
+  @Post('user-register')
+  createUsers(@Body() createUserDto: CreateUserDto) {
+    return this.usersService.createUser(createUserDto);
   }
 
   @Get()
@@ -48,5 +53,23 @@ export class UsersController {
   @Get('auth/profile')
   getProfile(@Req() req) {
     return this.usersService.profile(req.user);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('auth/change-password')
+  changePassword(
+    @Req() req,
+    @Body() changePasswordDto: ChangePasswordDto,
+  ) {
+    return this.usersService.changePassword(req.user, changePasswordDto);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Patch('auth/profile-update') 
+  updateProfile(
+    @Req() req,
+    @Body() updateUserDto: UpdateUserDto,
+  ) {
+    return this.usersService.updateProfile(req.user, updateUserDto);
   }
 }

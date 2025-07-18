@@ -13,9 +13,9 @@ export class CreateStoreBankDetailDto {
     @IsString()
     bank_name: string;
   
-    @IsNotEmpty()
+    @IsOptional()
     @IsString()
-    branch_name: string;
+    branch_name?: string;
   
     @IsNotEmpty()
     @IsString()

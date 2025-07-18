@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { ServeStaticModule } from '@nestjs/serve-static';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
@@ -26,6 +27,7 @@ import { UsersModule } from './users/users.module';
 import { AuthModule } from './auth/auth.module';
 import { OndcModule } from './ondc/ondc.module';
 import { SettlementsModule } from './settlements/settlements.module';
+import { DashboardModule } from './dashboard/dashboard.module';
 import 'dotenv/config';
 
 
@@ -33,6 +35,11 @@ import 'dotenv/config';
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
+    }),
+
+    ServeStaticModule.forRoot({
+      rootPath: join(__dirname, '..', 'uploads'),
+      serveRoot: '/uploads',
     }),
     MailerModule.forRootAsync({
       imports: [ConfigModule],
@@ -93,6 +100,7 @@ import 'dotenv/config';
     AuthModule,
     OndcModule,
     SettlementsModule,
+    DashboardModule,
   ],
   controllers: [AppController],
   providers: [AppService],

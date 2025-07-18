@@ -6,13 +6,25 @@ import {
   generateRefreshToken,
   verifyRefreshToken,
 } from '../shared/utils/jwt';
-import { LoginDto } from './dto/login.dto';
+import { LoginDto, UserLoginDto } from './dto/login.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { ResponseDto } from 'src/shared/response.dto';
+import { ForgotPasswordDto } from './dto/forgot-password.dto';
+import { MailService } from 'src/shared/mail.service';
+import { ResetPasswordDto } from './dto/reset-password.dto';
+import { InjectRepository } from '@nestjs/typeorm';
+import { User } from 'src/users/entities/user.entity';
+import { Repository } from 'typeorm';
 
 @Injectable()
 export class AuthService {
-  constructor(private readonly usersService: UsersService) {}
+  constructor(
+    private readonly usersService: UsersService,
+    private readonly mailService: MailService,
+
+    @InjectRepository(User)
+    private readonly userRepository: Repository<User>,
+  ) {}
 
   async login(loginDto: LoginDto) {
     const user = await this.usersService.findByEmail(loginDto.email);
@@ -40,14 +52,119 @@ export class AuthService {
     });
   }
 
+  async userLogin(userLoginDto: UserLoginDto) {
+    const user = await this.usersService.findByEmailOrMobile(userLoginDto.email, userLoginDto.phone_number);
+    
+    if (!user) {
+      throw new ResponseDto(false, 'Invalid email', 400);
+    }
+
+    const valid = await bcrypt.compare(userLoginDto.password, user.password);
+    if (!valid) {
+      throw new ResponseDto(false, 'Invalid password', 400);
+    }
+
+    const payload = {
+      id: user.id,
+      email: user.email,
+      roles: user.roles ? user.roles : [],
+      stores: user.store_ids ? user.store_ids : [],
+    };
+
+    Logger.log(`User ${user.email} logged in successfully`, 'AuthService');
+
+    return new ResponseDto(true, 'Authenticated successfully', 200, {
+      access_token: generateAccessToken(payload),
+      refresh_token: generateRefreshToken(payload),
+    });
+  }
+
   async refreshToken(refreshTokenDto: RefreshTokenDto) {
     try {
       const user = verifyRefreshToken(refreshTokenDto.refresh_token) as any;
       return new ResponseDto(true, 'Token updated', 200, {
-        accessToken: generateAccessToken({ id: user.id, email: user.email, role: user.roles, stores: user.stores }),
+        accessToken: generateAccessToken({
+          id: user.id,
+          email: user.email,
+          roles: user.roles,
+          stores: user.stores,
+        }),
       });
     } catch {
       throw new ResponseDto(false, 'Invalid refresh token', 400);
     }
+  }
+
+  async forgotPassword(forgotPasswordDto: ForgotPasswordDto) {
+    const user = await this.usersService.findByEmail(forgotPasswordDto.email);
+
+    if (!user) {
+      throw new ResponseDto(false, 'User not found', 404);
+    }
+
+    const resetToken = Math.random().toString(36).substring(2, 15);
+
+    const resetPasswordLink = `${process.env.FRONTEND_URL}/reset-password?token=${resetToken}`;
+
+    setImmediate(() => {
+        this.mailService
+          .forgotPassword(forgotPasswordDto.email, {
+            resetLink: resetPasswordLink,
+            userName: user.name,
+          })
+          .catch((err) => {
+            console.error('Error sending email:', err.message);
+          });
+      });
+
+    await this.usersService.update(user.id, { reset_token: resetToken });
+
+    Logger.log(
+      `Password reset requested for user: ${user.email}`,
+      'AuthService',
+    );
+
+    return new ResponseDto(true, 'Password reset link sent', 200);
+  }
+
+  async resetPassword(resetPasswordDto: ResetPasswordDto) {
+    const user = await this.userRepository.findOne({
+      where: { reset_token: resetPasswordDto.reset_token },
+    });
+
+    if (!user) {
+      throw new ResponseDto(false, 'Invalid or expired reset token', 400);
+    }
+
+    if (resetPasswordDto.new_password !== resetPasswordDto.confirm_password) {
+      throw new ResponseDto(
+        false,
+        'New password and confirm password do not match',
+        400,
+      );
+    }
+
+    const isMatch = await bcrypt.compare(
+      resetPasswordDto.new_password,
+      user.password,
+    );
+
+    if (isMatch) {
+      throw new ResponseDto(
+        false,
+        'New password cannot be the same as the old password',
+        400,
+      );
+    }
+
+    const hashedPassword = await bcrypt.hash(resetPasswordDto.new_password, 10);
+    await this.usersService.update(user.id, {
+      password: hashedPassword,
+      reset_token: "",
+    });
+
+    Logger.log(`Password reset successfully for user: ${user.email}`, 'AuthService');
+
+    return new ResponseDto(true, 'Password reset successfully', 200);
   }
 }

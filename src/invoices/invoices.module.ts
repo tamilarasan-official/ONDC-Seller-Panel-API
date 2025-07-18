@@ -10,6 +10,8 @@ import { OrderCancelReason } from 'src/order-cancel-reasons/entities/order-cance
 import { OrderReturnReason } from 'src/order-return-reasons/entities/order-return-reason.entity';
 import { OrdersModule } from 'src/orders/orders.module';
 import { Product } from 'src/products/entities/product.entity';
+import { ProductVariant } from 'src/products/entities/product-variants.entity';
+import { ProductAddon } from 'src/products/entities/product-addon.entity';
 
 @Module({
   imports: [
@@ -20,7 +22,9 @@ import { Product } from 'src/products/entities/product.entity';
       OrderItem,
       OrderCancelReason,
       OrderReturnReason,
-      Product
+      Product,
+      ProductVariant,
+      ProductAddon
     ]),
     forwardRef(() => OrdersModule),
   ],

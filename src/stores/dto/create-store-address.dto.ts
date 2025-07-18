@@ -63,4 +63,14 @@ export class CreateStoreAddressDto {
   @IsLongitude()
   @IsNotEmpty()
   longitude: number;
+
+  @IsString()
+  @Length(10, 20)
+  @IsOptional()
+  @Unique(['phone_number'])
+  alternate_phone_number: string;
+
+  @IsEmail()
+  @IsOptional()
+  alternate_email: string;
 }

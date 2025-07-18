@@ -9,6 +9,9 @@ export class StoreAddress {
 
   @Column({ type: 'varchar', length: 20, nullable: false })
   phone_number: string;
+  
+  @Column({ type: 'varchar', length: 255, nullable: false, default: null })
+  owner_name: string;
 
   @Column({ type: 'varchar', length: 255, nullable: false })
   email: string;
@@ -37,14 +40,20 @@ export class StoreAddress {
   @Column({ type: 'text', nullable: false })
   formatted_address: string;
 
-  @Column('decimal', { precision: 10, scale: 8, nullable: true })
+  @Column('decimal', { precision: 9, scale: 6, nullable: true })
   latitude: number;
 
-  @Column('decimal', { precision: 11, scale: 8, nullable: true })
+  @Column('decimal', { precision: 9, scale: 6, nullable: true })
   longitude: number;
 
   @OneToOne(() => Store, (store) => store.address, {
     onDelete: 'CASCADE',
   })
   store: Store;
+
+  @Column({ type: 'varchar', length: 20, nullable: false, default: null })
+  owner_phone_number: string;
+
+  @Column({ type: 'varchar', length: 255, nullable: false, default: null })
+  owner_email: string;
 }

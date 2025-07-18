@@ -11,10 +11,8 @@ import {
 import { Type } from 'class-transformer';
 
 class CartItemsDto {
-  @IsNumber()
-  @Type(() => Number)
   @IsNotEmpty()
-  product_id: number;
+  product_id: number | string;
 
   @IsNumber()
   @Type(() => Number)

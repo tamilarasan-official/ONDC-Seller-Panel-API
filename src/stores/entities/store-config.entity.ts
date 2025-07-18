@@ -2,6 +2,7 @@ import { Entity, OneToMany, OneToOne, PrimaryGeneratedColumn } from 'typeorm';
 import { Column } from 'typeorm';
 import { Store } from './store.entity';
 import { StoreConfigPincode } from './store-config-pincode.entity';
+import { StoreConfigZone } from './store-config-zone.entity';
 
 @Entity()
 export class StoreConfig {
@@ -49,4 +50,14 @@ export class StoreConfig {
 
   @Column({ type: 'integer', nullable: true })
   delivery_radius: number;
+
+  @OneToMany(
+    () => StoreConfigZone,
+    (storeConfigZone) => storeConfigZone.config,
+    {
+      cascade: true,
+      eager: true,
+    },
+  )
+  zones: StoreConfigZone[];
 }

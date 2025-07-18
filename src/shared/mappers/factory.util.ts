@@ -24,11 +24,11 @@ import { Product } from 'src/products/entities/product.entity';
 import { ProductCategory } from 'src/product-categories/entities/product-category.entity';
 import { SubCategoryResponseDto } from 'src/product-categories/dto/response/subcategory-response.dto';
 import {
-  ProductCustomizationAddonResponseDto,
-  ProductCustomizationResponseDto,
+  ProductAddonResponseDto,
   ProductIdResponseDto,
   ProductListResponseDto,
   productPriceResponseDto,
+  ProductVariantResponseDto,
 } from 'src/products/dto/response/product-response.dto';
 import { CustomizationCategory } from 'src/customization-categories/entities/customization-category.entity';
 import {
@@ -51,10 +51,11 @@ import { Role } from 'src/roles/entities/role.entity';
 import { RoleResponseDto } from 'src/roles/dto/response/role-response.dto';
 import { User } from 'src/users/entities/user.entity';
 import { UserResponseDto } from 'src/users/dto/response/user-response.dto';
-import { ProductCustomizationAddon } from 'src/products/entities/product-customization-addon.entity';
-import { ProductCustomization } from 'src/products/entities/product-customization.entity';
+import { ProductVariant } from 'src/products/entities/product-variants.entity';
+import { ProductAddon } from 'src/products/entities/product-addon.entity';
 
 export class DtoFactory {
+
   static storeListDto(store: Store): StoreListResponseDto {
     const dto = new StoreListResponseDto();
     dto.id = store.id;
@@ -91,10 +92,27 @@ export class DtoFactory {
       name: product.name,
       thumbnail_image: product.thumbnail_image,
       original_price: product.original_price,
+      discount_type: product.discount_type,
+      discount_value: product.discount_value,
       price: product.price,
       category: this.subCategoryListDto(product.category),
       stock: product.stock_quantity,
       status: product.status,
+      have_variant: product.have_variant,
+      variants: product.variants.map((variant) => this.productVariantListDto(variant)),
+    };
+  }
+
+  static productVariantListDto(productVariant: ProductVariant): ProductVariantResponseDto {
+    return {
+      id: productVariant.id,
+      fid: productVariant.fid,
+      name: productVariant.name,
+      image: productVariant.image ?? '',
+      original_price: productVariant.original_price,
+      price: productVariant.price,
+      stock: productVariant.stock_quantity,
+      status: true,
     };
   }
 
@@ -184,11 +202,10 @@ export class DtoFactory {
   }
 
   static orderItemDto(orderItem: OrderItem): OrderItemResponseDto {
-    const productDto = this.productIdDto(orderItem.product);
-
+    
     return {
       id: orderItem.id,
-      product_id: productDto.id,
+      product_id: orderItem.fid,
       product_name: orderItem.product_name,
       quantity: orderItem.quantity,
       original_price: orderItem.original_price,
@@ -383,8 +400,8 @@ export class DtoFactory {
       id: invoiceItem.id,
       invoice_id: invoiceItem.invoice?.id,
       order_item_id: orderItemDto.id,
-      product_id: productIdDto.id,
-      product_name: invoiceItem.order_item.product_name,
+      product_id: orderItemDto.product_id,
+      product_name: orderItemDto.product_name,
       quantity: priceData.quantity,
       original_price: priceData.prices.original_price,
       price: priceData.prices.price,
@@ -413,7 +430,7 @@ export class DtoFactory {
       const isGstInclusive = order_item.is_gst_inclusive;
 
       let discountAmountPerUnit = discountValue;
-      if(discountType == 'percentage') {
+      if (discountType == 'percentage') {
         discountAmountPerUnit = (discountValue / 100) * originalPrice;
       }
 
@@ -433,8 +450,8 @@ export class DtoFactory {
       const totalDiscount = discountAmountPerUnit * quantity;
 
       return {
-        product_id: order_item.product.id,
-        name: order_item.product.name,
+        product_id: order_item.fid,
+        name: order_item.product_name,
         quantity,
         prices: {
           original_price: originalPrice,
@@ -459,7 +476,7 @@ export class DtoFactory {
         acc.discount_total += item.discount_amount;
         acc.cgst += item.gst_amount / 2;
         acc.sgst += item.gst_amount / 2;
-        acc.total = acc.sub_total - acc.discount_total + acc.total_tax;
+        acc.total = acc.sub_total - acc.discount_total + (itemsArray[0]?.order_item.is_gst_inclusive ? 0 : acc.total_tax);
         return acc;
       },
       {
@@ -498,6 +515,7 @@ export class DtoFactory {
     }
 
     return {
+      id: user.id,
       name: user.name,
       email: user.email,
       phone_number: user.phone_number,
@@ -514,53 +532,15 @@ export class DtoFactory {
     return users.map((user) => this.userDto(user));
   }
 
-  static productCustomizationAddonDto(
-    productCustomizationAddon: ProductCustomizationAddon,
-  ): ProductCustomizationAddonResponseDto {
-    return {
-      id: productCustomizationAddon.id,
-      customization_category: this.customizationCategoryListDto(
-        productCustomizationAddon.customizationCategory,
-      ),
-    };
-  }
-
-  static productCustomizationAddonDtoArray(
-    productCustomizationAddons: ProductCustomizationAddon[],
-  ): ProductCustomizationAddonResponseDto[] {
-    return productCustomizationAddons.map((productCustomization) =>
-      this.productCustomizationAddonDto(productCustomization),
-    );
-  }
-
-  static productCustomizationDto(
-    productCustomization: ProductCustomization,
-  ): ProductCustomizationResponseDto {
-    return {
-      id: productCustomization.id,
-      product_id: this.productIdDto(productCustomization.product),
-      customization_category: this.customizationCategoryListDto(
-        productCustomization.customizationCategory,
-      ),
-      name: productCustomization.name,
-      description: productCustomization.description ?? '',
-      image: productCustomization.image ?? '',
-      stock: productCustomization.stock,
-      original_price: productCustomization.original_price,
-      price: productCustomization.price,
-      gst_price: productCustomization.gst_price,
-      is_veg: productCustomization.is_veg,
-      default: productCustomization.default,
-      addons: this.productCustomizationAddonDtoArray(
-        Array.isArray(productCustomization.addons)
-          ? productCustomization.addons
-          : [],
-      ),
-    };
-  }
-
-  static productCustomizationDtoArray(productCustomizations: ProductCustomization[]): ProductCustomizationResponseDto[]
+  static productAddonDto(productAddon: ProductAddon): ProductAddonResponseDto
   {
-    return productCustomizations.map((productCustomization) => this.productCustomizationDto(productCustomization));
+    return {
+      id: productAddon.id,
+      fid: productAddon.fid,
+      is_default: productAddon.is_default,
+      product_id: productAddon.product.id,
+      addon: this.productPriceDto(productAddon.addon),
+    };
   }
+
 }

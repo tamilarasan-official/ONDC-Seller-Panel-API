@@ -21,7 +21,10 @@ import {
   ReturnInvoiceDto,
 } from './dto/generate-invoice.dto';
 import { DtoFactory } from 'src/shared/mappers/factory.util';
-
+import { ProductInventory } from 'src/products/entities/product-inventory.entity';
+import { StockService } from 'src/shared/stock.service';
+import { ProductVariant } from 'src/products/entities/product-variants.entity';
+import { ProductAddon } from 'src/products/entities/product-addon.entity';
 @Injectable()
 export class OrdersService {
   constructor(
@@ -56,6 +59,17 @@ export class OrdersService {
     private readonly invoiceItemRepository: Repository<InvoiceItem>,
 
     private readonly invoiceService: InvoicesService,
+
+    @InjectRepository(ProductInventory)
+    private readonly productInventoryRepository: Repository<ProductInventory>,
+
+    @InjectRepository(ProductVariant)
+    private readonly productVariantRepository: Repository<ProductVariant>,
+
+    @InjectRepository(ProductAddon)
+    private readonly productAddonRepository: Repository<ProductAddon>,
+
+    private readonly stockService: StockService,
   ) {}
 
   async create(createOrderDto: CreateOrderDto) {
@@ -130,33 +144,116 @@ export class OrdersService {
 
     const orderItems = await Promise.all(
       createOrderDto.items.map(async (item) => {
-        const product = await this.productRepository.findOneBy({
-          id: item.product_id,
-          store: { id: store.id },
-        });
-        if (!product) {
-          throw new ResponseDto(
-            false,
-            `Product with id ${item.product_id} not found`,
-            404,
-          );
+        let product: Product | null = null;
+        let variant: ProductVariant | null = null;
+        let addon: ProductAddon | null = null;
+        if (
+          typeof item.product_id === 'string' &&
+          item.product_id.startsWith('v-')
+        ) {
+          const [, productIdString, variantIdString] =
+            item.product_id.split('-');
+          const productId = Number(productIdString);
+          const variantId = Number(variantIdString);
+
+          variant = await this.productVariantRepository.findOne({
+            where: {
+              id: variantId,
+              product: { id: productId },
+            },
+            relations: ['product'],
+          });
+
+          if (!variant) {
+            throw new ResponseDto(
+              false,
+              `Product variant with id ${item.product_id} not found`,
+              404,
+            );
+          }
+          product = variant.product;
+        } else if (
+          typeof item.product_id === 'string' &&
+          item.product_id.startsWith('a-')
+        ) {
+          const [, productIdString, addonIdString] = item.product_id.split('-');
+          const productId = Number(productIdString);
+          const addonId = Number(addonIdString);
+
+          addon = await this.productAddonRepository.findOne({
+            where: {
+              id: addonId,
+              product: { id: productId },
+            },
+            relations: ['product', 'addon'],
+          });
+
+          if (!addon) {
+            throw new ResponseDto(
+              false,
+              `Product addon with id ${item.product_id} not found`,
+              404,
+            );
+          }
+
+          product = addon.product;
+        } else {
+          product = await this.productRepository.findOneBy({
+            fid: String(item.product_id),
+            store: { id: store.id },
+          });
+          if (!product) {
+            throw new ResponseDto(
+              false,
+              `Product with id ${item.product_id} not found`,
+              404,
+            );
+          }
         }
 
         if (store.config.is_stock_check) {
-          if (product.stock_quantity < item.quantity) {
+          let stockQuantity: number;
+          if (variant) {
+            stockQuantity = variant.stock_quantity;
+          } else if (addon) {
+            stockQuantity = addon.addon.stock_quantity;
+          } else {
+            stockQuantity = product.stock_quantity;
+          }
+          if (stockQuantity < item.quantity) {
             throw new ResponseDto(
               false,
-              `Product with id ${item.product_id} has insufficient stock`,
+              `Product${variant ? ' variant' : addon ? ' addon' : ''} with id ${item.product_id} has insufficient stock`,
               400,
             );
           }
         }
 
-        const basePrice = Number(product.price);
-        const originalPrice = Number(product.original_price);
-        const discountType = product.discount_type;
-        const gstPercentage = Number(product.gst_percentage) || 0;
-        const discountValue = Number(product.discount_value);
+        let originalPrice: number,
+          basePrice: number,
+          discountType: string,
+          discountValue: number,
+          gstPercentage: number;
+
+        if (variant) {
+          originalPrice = Number(variant.original_price);
+          basePrice = Number(variant.price);
+          discountType = variant.discount_type;
+          discountValue = Number(variant.discount_value);
+          gstPercentage = Number(variant.gst_percentage);
+        } else if (addon) {
+          originalPrice = Number(addon.addon.price);
+          basePrice = Number(addon.addon.price);
+          discountType = addon.addon.discount_type;
+          discountValue = Number(addon.addon.discount_value);
+          gstPercentage = Number(addon.addon.gst_percentage);
+        } else {
+          originalPrice = Number(product.original_price);
+          basePrice = Number(product.price);
+          discountType = product.discount_type;
+          discountValue = Number(product.discount_value);
+          gstPercentage = Number(product.gst_percentage);
+        }
 
         let discountAmountPerUnit = discountValue;
         if (discountType == 'percentage') {
@@ -167,12 +264,14 @@ export class OrdersService {
         if (store.config.is_gst_inclusive) {
           totalPrice = originalPrice * item.quantity;
         } else {
-          const gstAmount = (basePrice * gstPercentage) / 100;
           totalPrice = originalPrice * item.quantity;
         }
 
         const orderItem = this.orderItemRepository.create({
           product,
+          product_variant: variant ?? undefined,
+          product_addon: addon ?? undefined,
+          fid: variant ? variant.fid : addon ? addon.fid : product.fid,
           order,
           product_name: product.name,
           quantity: item.quantity,
@@ -245,6 +344,20 @@ export class OrdersService {
 
     await this.orderRepository.save(order);
 
+    if (store.config.is_auto_invoice) {
+      const generateInvoiceDto: GenerateInvoiceDto = {
+        order_id: order.id,
+        items: orderItems.map((item) => ({
+          item_id: item.id,
+          product_id: item.product.id,
+          quantity: item.quantity,
+        })),
+        cancel_entire_order: false,
+        type: 'bill',
+      };
+
+      await this.invoiceService.generate(generateInvoiceDto);
+    }
     return new ResponseDto(true, `Order created successfully`, 201, order);
   }
 
@@ -273,16 +386,21 @@ export class OrdersService {
   }
 
   async findOne(id: number) {
-    const order = await this.orderRepository.findOne({
-      where: { id },
-      relations: [
-        'customer',
-        'order_items',
-        'order_items.product',
-        'shipping_address',
-      ],
-      order: { id: 'DESC' },
-    });
+    const order = await this.orderRepository
+      .createQueryBuilder('order')
+      .leftJoinAndSelect('order.customer', 'customer')
+      .leftJoinAndSelect('customer.billing_address', 'billing_address')
+      .leftJoinAndSelect('order.order_items', 'order_items')
+      .leftJoinAndSelect('order_items.product', 'product')
+      .leftJoinAndSelect('order_items.product_variant', 'product_variant')
+      .leftJoinAndSelect('product_variant.product', 'variant_product')
+      .leftJoinAndSelect('order_items.product_addon', 'product_addon')
+      .leftJoinAndSelect('product_addon.product', 'addon_product')
+      .leftJoinAndSelect('product_addon.addon', 'addon')
+      .leftJoinAndSelect('order.shipping_address', 'shipping_address')
+      .where('order.id = :id', { id })
+      .orderBy('order.id', 'DESC')
+      .getOne();
 
     if (!order) {
       throw new ResponseDto(false, `Order with id ${id} not found`, 404);
@@ -320,39 +438,123 @@ export class OrdersService {
 
     const cartItems = await Promise.all(
       items.map(async (item) => {
-        const product = await this.productRepository.findOneBy({
-          id: item.product_id,
-          store: {
-            id: store.id,
-          },
-        });
+        let product: Product | null = null;
+        let variant: ProductVariant | null = null;
+        let addon: ProductAddon | null = null;
 
-        if (!product) {
-          throw new ResponseDto(
-            false,
-            `Product with id ${item.product_id} not found`,
-            404,
-          );
+        if (
+          typeof item.product_id === 'string' &&
+          item.product_id.startsWith('v-')
+        ) {
+          const [, productIdString, variantIdString] =
+            item.product_id.split('-');
+          const productId = Number(productIdString);
+          const variantId = Number(variantIdString);
+
+          variant = await this.productVariantRepository.findOne({
+            where: {
+              id: variantId,
+              product: { id: productId },
+            },
+            relations: ['product'],
+          });
+
+          if (!variant) {
+            throw new ResponseDto(
+              false,
+              `Product variant with id ${item.product_id} not found`,
+              404,
+            );
+          }
+          product = variant.product;
+        } else if (
+          typeof item.product_id === 'string' &&
+          item.product_id.startsWith('a-')
+        ) {
+          const [, productIdString, addonIdString] = item.product_id.split('-');
+          const productId = Number(productIdString);
+          const addonId = Number(addonIdString);
+
+          addon = await this.productAddonRepository.findOne({
+            where: {
+              id: addonId,
+              product: { id: productId },
+            },
+            relations: ['product', 'addon'],
+          });
+
+          if (!addon) {
+            throw new ResponseDto(
+              false,
+              `Product addon with id ${item.product_id} not found`,
+              404,
+            );
+          }
+
+          product = addon.product;
+        } else {
+          product = await this.productRepository.findOneBy({
+            fid: String(item.product_id),
+            store: {
+              id: store.id,
+            },
+          });
+
+          if (!product) {
+            throw new ResponseDto(
+              false,
+              `Product with id ${item.product_id} not found`,
+              404,
+            );
+          }
         }
 
-        if (product.stock_quantity < item.quantity) {
+        let stockQuantity: number;
+        if (variant) {
+          stockQuantity = variant.stock_quantity;
+        } else if (addon) {
+          stockQuantity = addon.addon.stock_quantity;
+        } else {
+          stockQuantity = product.stock_quantity;
+        }
+        if (stockQuantity < item.quantity) {
           throw new ResponseDto(
             false,
-            `Product with id ${item.product_id} has insufficient stock`,
+            `Product${variant ? ' variant' : addon ? ' addon' : ''} with id ${item.product_id} has insufficient stock`,
             400,
           );
         }
 
-        const originalPrice = Number(product.original_price);
-        const basePrice = Number(product.price);
-        const discountType = product.discount_type;
-        const gstPercentage = Number(product.gst_percentage);
+        let originalPrice: number,
+          basePrice: number,
+          discountType: string,
+          discountValue: number,
+          gstPercentage: number;
+
+        if (variant) {
+          originalPrice = Number(variant.original_price);
+          basePrice = Number(variant.price);
+          discountType = variant.discount_type;
+          discountValue = Number(variant.discount_value);
+          gstPercentage = Number(variant.gst_percentage);
+        } else if (addon) {
+          originalPrice = Number(addon.addon.price);
+          basePrice = Number(addon.addon.price);
+          discountType = addon.addon.discount_type;
+          discountValue = Number(addon.addon.discount_value);
+          gstPercentage = Number(addon.addon.gst_percentage);
+        } else {
+          originalPrice = Number(product.original_price);
+          basePrice = Number(product.price);
+          discountType = product.discount_type;
+          discountValue = Number(product.discount_value);
+          gstPercentage = Number(product.gst_percentage);
+        }
         const isGstInclusive = store.config.is_gst_inclusive;
 
-        let discountAmountPerUnit = product.discount_value;
+        let discountAmountPerUnit = discountValue;
         if (discountType == 'percentage') {
-          discountAmountPerUnit =
-            (product.discount_value / 100) * originalPrice;
+          discountAmountPerUnit = (discountValue / 100) * originalPrice;
         }
 
         let rateWithGst: number, rateWithoutGst: number, gstAmount: number;
@@ -360,26 +562,30 @@ export class OrdersService {
         if (isGstInclusive) {
           const priceExcludingGst = basePrice / (1 + gstPercentage / 100);
           gstAmount = basePrice - priceExcludingGst;
-          rateWithoutGst = priceExcludingGst * item.quantity;
-          rateWithGst = basePrice * item.quantity;
+          rateWithoutGst = priceExcludingGst;
+          rateWithGst = basePrice;
         } else {
           gstAmount = (gstPercentage / 100) * basePrice;
-          rateWithoutGst = basePrice * item.quantity;
-          rateWithGst = (basePrice + gstAmount) * item.quantity;
+          rateWithoutGst = basePrice;
+          rateWithGst = basePrice + gstAmount;
         }
 
         const totalDiscount = discountAmountPerUnit * item.quantity;
 
         return {
-          product_id: product.id,
-          name: product.name,
+          product_id: variant ? variant.fid : addon ? addon.fid : product.id,
+          name: variant
+            ? variant.name
+            : addon
+              ? addon.addon.name
+              : product.name,
           quantity: item.quantity,
           prices: {
             original_price: originalPrice,
             price: basePrice,
             discount: {
               discount_type: discountType,
-              discount_value: product.discount_value,
+              discount_value: discountValue,
             },
             gst_percentage: gstPercentage,
             is_gst_inclusive: isGstInclusive,
@@ -589,7 +795,6 @@ export class OrdersService {
 
     let newOrderStatus = order.status;
 
-    // Check if all quantities are accounted for (either cancelled or delivered)
     const allQuantitiesCompleted =
       totalCancelledQty + totalDeliveredQty === totalOrderedQty;
     const hasDeliveredItems = totalDeliveredQty > 0;
@@ -599,11 +804,9 @@ export class OrdersService {
       if (totalCancelledQty === totalOrderedQty) {
         newOrderStatus = 'cancelled';
       } else if (hasDeliveredItems) {
-        // If some items are delivered and rest are cancelled
         newOrderStatus = 'completed';
       }
     } else if (hasDeliveredItems) {
-      // If some items are delivered but not all quantities are accounted for
       newOrderStatus = 'part-completed';
     } else if (
       totalShippedQty === totalOrderedQty - totalCancelledQty &&
@@ -625,13 +828,19 @@ export class OrdersService {
         }
       }
     } else {
-      const anyItemPartiallyBilled = order.order_items.some((item) => {
+      const anyItemPartiallyOrFullyBilled = order.order_items.some((item) => {
         const billedQty = getTotalQtyByType(item.id, 'bill');
         const cancelledQty = getTotalQtyByType(item.id, 'cancel');
-        return billedQty > 0 && billedQty + cancelledQty < item.quantity;
+        return billedQty > 0 && billedQty + cancelledQty <= item.quantity;
       });
 
-      if (anyItemPartiallyBilled) {
+      const notAllItemsFullyProcessed = !order.order_items.every((item) => {
+        const billedQty = getTotalQtyByType(item.id, 'bill');
+        const cancelledQty = getTotalQtyByType(item.id, 'cancel');
+        return billedQty + cancelledQty >= item.quantity;
+      });
+
+      if (anyItemPartiallyOrFullyBilled && notAllItemsFullyProcessed) {
         newOrderStatus = 'part-billed';
       } else if (some(statuses, shippingStatuses)) {
         newOrderStatus = 'part-shipped';

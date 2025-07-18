@@ -1,7 +1,7 @@
 import { Injectable, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Store } from 'src/stores/entities/store.entity';
-import { In, Repository } from 'typeorm';
+import { Brackets, In, Repository } from 'typeorm';
 import { ProductSearchDto, StoreSearchDto } from './dto/search.dto';
 import {
   DAYS,
@@ -18,13 +18,13 @@ export class OndcService {
 
     @InjectRepository(Product)
     private readonly productRepository: Repository<Product>,
-  ) {}
+  ) { }
 
   async fetchStores(storeSearchDto: StoreSearchDto) {
     const { city, id, pincode, domain, partner_code, last_updated_at } =
       storeSearchDto;
 
-    if (!domain) {
+    if (!id && !domain) {
       throw new BadRequestException('Domain is required');
     }
 
@@ -45,6 +45,8 @@ export class OndcService {
       .leftJoinAndSelect('store.address', 'address')
       .leftJoinAndSelect('store.category', 'category')
       .leftJoinAndSelect('store.config', 'config')
+      .leftJoinAndSelect('config.zones', 'zones')
+      .leftJoinAndSelect('zones.cities', 'cities')
       .leftJoinAndSelect('config.pincodes', 'pincodes')
       .leftJoinAndSelect('store.bankDetail', 'bankDetail')
       .leftJoinAndSelect('store.kycDocument', 'kycDocument')
@@ -55,12 +57,11 @@ export class OndcService {
       .leftJoinAndSelect('store.paymentMethod', 'paymentMethod')
       .leftJoinAndSelect('deliveryType.deliveryCharges', 'deliveryCharges')
 
-      .where('category.name = :domain', { domain })
-      .andWhere('store.status = :status', { status: 'active' })
+      .where('store.status = :status', { status: 'active' })
       .andWhere('config.is_ondc_enabled = :ondc_enabled', {
         ondc_enabled: true,
       })
-      .andWhere('store.organization_code = :partner_code', { partner_code })
+
       .andWhere((qb) => {
         const subQuery = qb
           .subQuery()
@@ -72,6 +73,14 @@ export class OndcService {
         return `${subQuery} > 0`;
       })
       .setParameter('productStatus', true);
+
+    if (domain) {
+      query.andWhere('category.name = :domain', { domain });
+    }
+
+    if (partner_code) {
+      query.andWhere('store.organization_code = :partner_code', { partner_code });
+    }
 
     if (city && city.length > 0) {
       if (pincode) {
@@ -112,7 +121,7 @@ export class OndcService {
   }
 
   async fetchProducts(productSearchDto: ProductSearchDto) {
-    const { store_id, last_updated_at } = productSearchDto;
+    const { store_id, last_updated_at, product_ids } = productSearchDto;
 
     if (!store_id) {
       throw new BadRequestException('Store ID is required');
@@ -120,9 +129,9 @@ export class OndcService {
 
     const query = this.productRepository
       .createQueryBuilder('product')
-      .leftJoinAndSelect('product.category', 'category')
       .leftJoinAndSelect('product.tags', 'tags')
       .leftJoinAndSelect('product.category', 'product_category')
+      .leftJoinAndSelect('product_category.category', 'parent_category')
       .leftJoinAndSelect('product.images', 'product_images')
       .leftJoinAndSelect('product.tags', 'product_tags')
       .leftJoinAndSelect('product.variants', 'product_variants')
@@ -138,21 +147,15 @@ export class OndcService {
         'product_variant_combinations.attribute',
         'product_variant_combinations_attribute',
       )
-      .leftJoinAndSelect('product.customizations', 'product_customizations')
-      .leftJoinAndSelect(
-        'product_customizations.customizationCategory',
-        'customization_category',
-      )
-      .leftJoinAndSelect(
-        'product_customizations.addons',
-        'product_customization_addons',
-      )
-      .leftJoinAndSelect(
-        'product_customization_addons.customizationCategory',
-        'product_customization_addon_customization_category',
-      )
       .where('product.storeId = :store_id', { store_id })
-      .andWhere('product.status = :status', { status: true });
+      .andWhere('product.status = :status', { status: true })
+
+    if (product_ids && product_ids.length > 0) {
+      query.andWhere(new Brackets((qb) => {
+        qb.where('product.fid IN (:...product_ids)', { product_ids }
+        ).orWhere('product_variants.fid IN (:...product_ids)', { product_ids });
+      }));
+    }
 
     if (last_updated_at) {
       query.andWhere('product.updated_at > :last_updated_at', {
@@ -163,13 +166,22 @@ export class OndcService {
     const products = await query.getMany();
 
     return products.map(product => {
+
+      product.category = {
+        id: product.category.id,
+        name: product.category.name,
+        description: product.category.description,
+        icon: product.category.icon,
+        parent: product.category.category
+      } as any;
+
       if (product.variants) {
         product.variants = product.variants.map(variant => {
           if (variant.combinations && variant.combinations.length > 0) {
-            const sortedCombinations = [...variant.combinations].sort((a, b) => 
+            const sortedCombinations = [...variant.combinations].sort((a, b) =>
               a.attribute.name.localeCompare(b.attribute.name)
             );
-            
+
             const variantValues = sortedCombinations.map(combo => combo.variant.name);
             variant['formatted_name'] = `${product.name} - ${variantValues.join(' ')}`;
           }
