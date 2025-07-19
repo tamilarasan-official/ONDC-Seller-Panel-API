@@ -80,5 +80,66 @@ export class MapsService {
         }
     }
 
+    async getSearchAddress(token: string,searchText: string   = '') {
+        if(!token) {
+            return ResponseDto.errorResponse(
+                'Authentication token is required',
+                401,
+                { error: 'Authentication token is required' }
+            );
+        }
+
+        if (!searchText) {
+            return ResponseDto.errorResponse(
+                'Search text is required',
+                400,
+                { error: 'Search address is required' }
+            );
+        }
+        if (searchText.length <= 6 || searchText.length > 100) {
+            return ResponseDto.errorResponse(
+                'Search text must be between 6 and 100 characters long',
+                400,
+                { error: 'Search text must be between 6 and 100 characters long' }
+            );
+        }
+
+        const apiKey = this.configService.get<string>('MAPPLS_API_KEY');
+        const atlasBaseUrl = this.configService.get<string>('MAPPLS_ATLAS_BASE_URL');
+
+        if (!apiKey) {
+            throw new Error('Mappls API key is not configured properly.');
+        }
+
+        try {
+            const headers = {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'Authorization': `Bearer ${token}`
+            };
+
+            const response = await axios.get(`${atlasBaseUrl}/api/places/textsearch/json?query=${searchText}&region=IND`, { headers });
+
+            if (response.status !== 200) {
+                return ResponseDto.errorResponse(
+                    'Failed to fetch search results',
+                    500,
+                    { error: response.statusText }
+                );
+            }
+
+            return ResponseDto.successResponse(
+                'Search results fetched successfully',
+                response.data,
+                200
+            );
+        } catch (error) {
+            return ResponseDto.errorResponse(
+                'Failed to fetch search results',
+                500,
+                { error: error?.response?.data || error.message }
+            );
+        }
+    }
 
 }
