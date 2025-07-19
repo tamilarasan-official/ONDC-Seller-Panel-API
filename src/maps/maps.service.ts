@@ -34,8 +34,8 @@ export class MapsService {
             params.append('grant_type', 'client_credentials');
             params.append('client_id', clientId);
             params.append('client_secret', clientSecret);
-            
-            const response = await axios.post(`${tokenBaseUrl}/oauth/token`, params, { headers });
+
+            const response = await axios.post(`${tokenBaseUrl}/api/security/oauth/token`, params, { headers });
 
             if (response.status !== 200) {
                 return ResponseDto.errorResponse(
