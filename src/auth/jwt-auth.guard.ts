@@ -23,8 +23,8 @@ export class JwtAuthGuard implements CanActivate {
       { method: 'POST', pattern: /^\/ondc\/products(\/|$)/ },
       { method: 'GET', pattern: /^\/invoices\/[^/]+\/packing-label(\/|$)/ },
       { method: 'POST', pattern: /^\/users\/.*user-register/ },
+      { method: 'GET', pattern: /^\/maps\/token(\/|$)/ },
     ];
-
     if (
       openRoutes.some((route) => {
         if (route instanceof RegExp) {

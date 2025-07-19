@@ -53,9 +53,21 @@ export class MapsService {
                 );
             }
 
+           
+             const responseData = {
+                access_token: response?.data?.access_token || '',
+                token_type: response?.data?.token_type || '',
+                client_id: response?.data?.client_id || '',
+                client_secret: clientSecret || '',
+                expires_in: response?.data?.expires_in || 0,
+                key: apiKey || ''
+            };
+
+            const base64EncodedData = Buffer.from(JSON.stringify(responseData)).toString('base64');
+
             return ResponseDto.successResponse(
                 'Token fetched successfully',
-                { data: response.data },
+                base64EncodedData,
                 200
             );
         } catch (error) {
