@@ -24,6 +24,7 @@ export class JwtAuthGuard implements CanActivate {
       { method: 'GET', pattern: /^\/invoices\/[^/]+\/packing-label(\/|$)/ },
       { method: 'POST', pattern: /^\/users\/.*user-register/ },
       { method: 'GET', pattern: /^\/maps\/token(\/|$)/ },
+      { method: 'GET', pattern: /^\/maps\/search(\/|$)/ },
     ];
     if (
       openRoutes.some((route) => {
