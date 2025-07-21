@@ -357,8 +357,10 @@ export class OrdersService {
       };
 
       await this.invoiceService.generate(generateInvoiceDto);
+      await this.updateOrderStatus(order.id);
     }
-    return new ResponseDto(true, `Order created successfully`, 201, order);
+    const orderDetails = await this.findOne(order.id)
+    return new ResponseDto(true, `Order created successfully`, 201, orderDetails);
   }
 
   async findAll(page: number = 1, limit: number = 10, storeId?: number) {
