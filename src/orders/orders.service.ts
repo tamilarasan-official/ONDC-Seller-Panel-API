@@ -273,7 +273,7 @@ export class OrdersService {
           product_addon: addon ?? undefined,
           fid: variant ? variant.fid : addon ? addon.fid : product.fid,
           order,
-          product_name: product.name,
+          product_name: variant ? variant.name : addon ? addon.addon.name : product.name,
           quantity: item.quantity,
           original_price: originalPrice,
           price: basePrice,
