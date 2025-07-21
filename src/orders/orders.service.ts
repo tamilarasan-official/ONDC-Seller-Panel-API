@@ -70,7 +70,7 @@ export class OrdersService {
     private readonly productAddonRepository: Repository<ProductAddon>,
 
     private readonly stockService: StockService,
-  ) {}
+  ) { }
 
   async create(createOrderDto: CreateOrderDto) {
     const order = this.orderRepository.create(createOrderDto);
@@ -360,7 +360,7 @@ export class OrdersService {
       await this.updateOrderStatus(order.id);
     }
     const orderDetails = await this.findOne(order.id)
-    return new ResponseDto(true, `Order created successfully`, 201, orderDetails);
+    return new ResponseDto(true, `Order created successfully`, 201, orderDetails.data);
   }
 
   async findAll(page: number = 1, limit: number = 10, storeId?: number) {
