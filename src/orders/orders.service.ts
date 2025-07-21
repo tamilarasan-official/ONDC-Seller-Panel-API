@@ -262,9 +262,9 @@ export class OrdersService {
 
         let totalPrice: number;
         if (store.config.is_gst_inclusive) {
-          totalPrice = originalPrice * item.quantity;
+          totalPrice = basePrice * item.quantity;
         } else {
-          totalPrice = originalPrice * item.quantity;
+          totalPrice = basePrice * item.quantity;
         }
 
         const orderItem = this.orderItemRepository.create({
@@ -311,14 +311,14 @@ export class OrdersService {
         const cgstRate = gstRate / 2;
         const sgstRate = gstRate / 2;
 
-        acc.sub_total += original_price * quantity;
+        acc.sub_total += price * quantity;
         acc.discount_amount += discountAmount * quantity;
         acc.tax_amount += gst_price * quantity;
 
         acc.cgst += price * cgstRate * quantity;
         acc.sgst += price * sgstRate * quantity;
         acc.total_amount += price * quantity + price * gstRate * quantity;
-
+        
         return acc;
       },
       {
@@ -331,7 +331,7 @@ export class OrdersService {
       },
     );
     summary.total_amount += shippingCharge;
-
+    
     Object.assign(order, {
       sub_total: summary.sub_total,
       discount_amount: summary.discount_amount,
@@ -341,9 +341,9 @@ export class OrdersService {
       total_amount: summary.total_amount,
       shipping_charge: shippingCharge,
     });
-
+    
     await this.orderRepository.save(order);
-
+    
     if (store.config.is_auto_invoice) {
       const generateInvoiceDto: GenerateInvoiceDto = {
         order_id: order.id,
@@ -596,18 +596,18 @@ export class OrdersService {
           rate_without_gst: rateWithoutGst,
           gst_amount: gstAmount * item.quantity,
           discount_amount: totalDiscount,
-          total_amount: originalPrice * item.quantity,
+          total_amount: basePrice * item.quantity,
         };
       }),
     );
 
     const summary = cartItems.reduce(
       (products, item) => {
-        products.sub_total += item.prices.original_price * item.quantity;
+        products.sub_total += item.prices.price * item.quantity;
         products.total_tax += item.gst_amount;
         products.discount_total += item.discount_amount;
         products.total =
-          products.sub_total - products.discount_total + products.total_tax;
+          products.sub_total + products.total_tax;
         return products;
       },
       {

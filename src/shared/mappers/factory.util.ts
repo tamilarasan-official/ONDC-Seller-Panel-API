@@ -465,18 +465,18 @@ export class DtoFactory {
         rate_without_gst: rateWithoutGst,
         gst_amount: gstAmount * quantity,
         discount_amount: totalDiscount,
-        total_amount: originalPrice * quantity,
+        total_amount: basePrice * quantity,
       };
     });
 
     const summary = invoiceItems.reduce(
       (acc, item) => {
-        acc.sub_total += item.prices.original_price * item.quantity;
+        acc.sub_total += item.prices.price * item.quantity;
         acc.total_tax += item.gst_amount;
         acc.discount_total += item.discount_amount;
         acc.cgst += item.gst_amount / 2;
         acc.sgst += item.gst_amount / 2;
-        acc.total = acc.sub_total - acc.discount_total + (itemsArray[0]?.order_item.is_gst_inclusive ? 0 : acc.total_tax);
+        acc.total = acc.sub_total + (itemsArray[0]?.order_item.is_gst_inclusive ? 0 : acc.total_tax);
         return acc;
       },
       {
