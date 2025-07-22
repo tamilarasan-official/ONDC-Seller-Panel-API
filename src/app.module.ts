@@ -28,6 +28,7 @@ import { AuthModule } from './auth/auth.module';
 import { OndcModule } from './ondc/ondc.module';
 import { SettlementsModule } from './settlements/settlements.module';
 import { DashboardModule } from './dashboard/dashboard.module';
+import { MapsModule } from './maps/maps.module';
 import 'dotenv/config';
 
 
@@ -48,7 +49,7 @@ import 'dotenv/config';
         transport: {
           host: configService.get<string>('MAILER_HOST'),
           port: configService.get<number>('MAILER_PORT'),
-          secure: true,
+          secure: false,
           auth: {
             user: configService.get<string>('MAILER_USER'),
             pass: configService.get<string>('MAILER_PASS'),
@@ -101,6 +102,7 @@ import 'dotenv/config';
     OndcModule,
     SettlementsModule,
     DashboardModule,
+    MapsModule,
   ],
   controllers: [AppController],
   providers: [AppService],
