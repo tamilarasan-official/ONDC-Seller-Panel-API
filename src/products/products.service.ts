@@ -817,15 +817,13 @@ export class ProductsService {
     const fieldAttributes = fieldAttributesResponse.data
       .fields as FieldAttributeType[];
 
-    const excelDateToJSDate = (excelDate: number): string => {
-      const date = new Date(
-        (excelDate - 1) * 24 * 60 * 60 * 1000 + Date.UTC(1900, 0, 1),
-      );
-      const year = date.getUTCFullYear();
-      const month = String(date.getUTCMonth() + 1).padStart(2, '0');
-      const day = String(date.getUTCDate()).padStart(2, '0');
-      return `${year}-${month}-${day}`;
-    };
+    const excelDateToString = (excelDate: number): string => {
+      const date = new Date(Math.round((excelDate - 25569) * 86400 * 1000));
+      const dd = String(date.getDate()).padStart(2, '0');
+      const mm = String(date.getMonth() + 1).padStart(2, '0');
+      const yyyy = date.getFullYear();
+      return `${dd}/${mm}/${yyyy}`;
+    }
 
     const products = rawData.map((row) => {
       const transformedRow: { [key: string]: any } = {};
@@ -964,7 +962,7 @@ export class ProductsService {
           'Importer FSSAI',
           'Instructions',
         ];
-        
+
         if (dto.category_id === 16) {
           conditionallyOptionalFields.push('Product Type');
         } else if (dto.category_id === 330) {
@@ -1060,11 +1058,7 @@ export class ProductsService {
               const numValue = Number(value);
               if (!isNaN(numValue)) {
                 try {
-                  const date = new Date(
-                    (numValue - 1) * 24 * 60 * 60 * 1000 + Date.UTC(1900, 0, 1),
-                  );
-
-                  const formattedDate = date.toISOString().slice(0, 10);
+                  const formattedDate = excelDateToString(numValue)
 
                   customFields[field.field_key] = formattedDate;
                 } catch (error) {
@@ -1090,6 +1084,10 @@ export class ProductsService {
                 rowErrors[field.field_name] =
                   `${field.field_name} must be a valid date`;
               }
+
+              continue;
+
+            default:
               break;
           }
 
@@ -1127,7 +1125,7 @@ export class ProductsService {
         }
 
         let productManufacturer;
-        if(customFields.manufacturer_name) {
+        if (customFields.manufacturer_name) {
           productManufacturer = await this.productManufacturerRepository.save({ name: customFields.manufacturer_name });
         }
 
@@ -1195,7 +1193,6 @@ export class ProductsService {
 
           custom_fields: customFields,
         };
-
         validProducts.push(newProduct);
       }
     }
