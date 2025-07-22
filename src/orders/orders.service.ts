@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { UpdateOrderDto } from './dto/update-order.dto';
 import { CartDto } from './dto/cart.dto';
@@ -318,7 +318,7 @@ export class OrdersService {
         acc.cgst += price * cgstRate * quantity;
         acc.sgst += price * sgstRate * quantity;
         acc.total_amount += price * quantity + price * gstRate * quantity;
-        
+
         return acc;
       },
       {
@@ -331,7 +331,7 @@ export class OrdersService {
       },
     );
     summary.total_amount += shippingCharge;
-    
+
     Object.assign(order, {
       sub_total: summary.sub_total,
       discount_amount: summary.discount_amount,
@@ -341,9 +341,9 @@ export class OrdersService {
       total_amount: summary.total_amount,
       shipping_charge: shippingCharge,
     });
-    
+
     await this.orderRepository.save(order);
-    
+
     if (store.config.is_auto_invoice) {
       const generateInvoiceDto: GenerateInvoiceDto = {
         order_id: order.id,
@@ -905,5 +905,46 @@ export class OrdersService {
     }
 
     return new ResponseDto(true, 'Invoice Created Successfully', 200);
+  }
+
+  async cancelOrder(id: number) {
+    const order = await this.orderRepository.findOne({
+      where: { id },
+      relations: ['order_items', 'order_items.product'],
+    });
+
+    if (!order) {
+      throw new NotFoundException(`Order with ID ${id} not found`);
+    }
+
+    if (order.status === 'cancelled') {
+      throw new BadRequestException('Order is already cancelled');
+    }
+
+    if (order.status === 'billed') return new ResponseDto(
+      false,
+      `Order cancellation not applicable`,
+      400,
+    );
+
+    const nonCancellableItems = order.order_items.filter(
+      (item) => item.product && !item.product.is_cancellable,
+    );
+
+    if (nonCancellableItems.length > 0) {
+
+      const productIds = nonCancellableItems.map((item) => item.product.id);
+
+      return new ResponseDto(
+        false,
+        `The following product(s) in the order are not cancellable: [${productIds.join(', ')}]`,
+        400,
+      );
+    }
+
+    order.status = 'cancelled';
+    await this.orderRepository.save(order);
+
+    return new ResponseDto(true, 'Order cancelled successfully', 200);
   }
 }

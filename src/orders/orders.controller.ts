@@ -19,7 +19,7 @@ import {
 
 @Controller('orders')
 export class OrdersController {
-  constructor(private readonly ordersService: OrdersService) {}
+  constructor(private readonly ordersService: OrdersService) { }
 
   @Post()
   create(@Body() createOrderDto: CreateOrderDto) {
@@ -63,5 +63,10 @@ export class OrdersController {
   @Post('return')
   returnInvoice(@Body() returnInvoiceDto: ReturnInvoiceDto) {
     return this.ordersService.returnInvoice(returnInvoiceDto);
+  }
+
+  @Patch(':id/cancel')
+  cancelOrder(@Param('id') id: number) {
+    return this.ordersService.cancelOrder(id);
   }
 }

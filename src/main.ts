@@ -15,7 +15,7 @@ async function bootstrap() {
       },
     }),
   );
-  app.useGlobalGuards(new JwtAuthGuard());
+  // app.useGlobalGuards(new JwtAuthGuard());
 
   app.enableCors({
     origin: '*',
