@@ -964,7 +964,7 @@ export class ProductsService {
           'Importer FSSAI',
           'Instructions',
         ];
-        
+
         if (dto.category_id === 16) {
           conditionallyOptionalFields.push('Product Type');
         } else if (dto.category_id === 330) {
@@ -1057,13 +1057,16 @@ export class ProductsService {
               break;
 
             case 7: // Date
-              const numValue = Number(value);
+              let numValue = Number(value);
               if (!isNaN(numValue)) {
                 try {
-                  const date = new Date(
-                    (numValue - 1) * 24 * 60 * 60 * 1000 + Date.UTC(1900, 0, 1),
-                  );
+                  let baseDate = Date.UTC(1900, 0, 1);
 
+                  if (numValue > 59) {
+                    numValue -= 1;
+                  }
+
+                  const date = new Date((numValue - 1) * 86400000 + baseDate);
                   const formattedDate = date.toISOString().slice(0, 10);
 
                   customFields[field.field_key] = formattedDate;
@@ -1090,10 +1093,19 @@ export class ProductsService {
                 rowErrors[field.field_name] =
                   `${field.field_name} must be a valid date`;
               }
+
+              continue;
+
+            default:
               break;
           }
 
-          customFields[field.field_key] = value;
+          if (!rowErrors[field.field_name]) {
+            customFields[field.field_key] = value;
+          }
+          //     break;
+
+          // customFields[field.field_key] = value;
         }
       }
 
@@ -1127,7 +1139,7 @@ export class ProductsService {
         }
 
         let productManufacturer;
-        if(customFields.manufacturer_name) {
+        if (customFields.manufacturer_name) {
           productManufacturer = await this.productManufacturerRepository.save({ name: customFields.manufacturer_name });
         }
 
@@ -1195,7 +1207,6 @@ export class ProductsService {
 
           custom_fields: customFields,
         };
-
         validProducts.push(newProduct);
       }
     }
@@ -1203,7 +1214,7 @@ export class ProductsService {
     const savedProducts = await this.productRepository.save(validProducts);
     for (const product of savedProducts) {
       product.fid = `${product.id}`;
-      await this.productRepository.save(product);
+      const fidSaved = await this.productRepository.save(product);
     }
     if (errors.length > 0) {
       const errorRows = errors.map((error) => {
