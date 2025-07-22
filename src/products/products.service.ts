@@ -817,15 +817,13 @@ export class ProductsService {
     const fieldAttributes = fieldAttributesResponse.data
       .fields as FieldAttributeType[];
 
-    const excelDateToJSDate = (excelDate: number): string => {
-      const date = new Date(
-        (excelDate - 1) * 24 * 60 * 60 * 1000 + Date.UTC(1900, 0, 1),
-      );
-      const year = date.getUTCFullYear();
-      const month = String(date.getUTCMonth() + 1).padStart(2, '0');
-      const day = String(date.getUTCDate()).padStart(2, '0');
-      return `${year}-${month}-${day}`;
-    };
+    const excelDateToString = (excelDate: number): string => {
+      const date = new Date(Math.round((excelDate - 25569) * 86400 * 1000));
+      const dd = String(date.getDate()).padStart(2, '0');
+      const mm = String(date.getMonth() + 1).padStart(2, '0');
+      const yyyy = date.getFullYear();
+      return `${dd}/${mm}/${yyyy}`;
+    }
 
     const products = rawData.map((row) => {
       const transformedRow: { [key: string]: any } = {};
@@ -1057,17 +1055,10 @@ export class ProductsService {
               break;
 
             case 7: // Date
-              let numValue = Number(value);
+              const numValue = Number(value);
               if (!isNaN(numValue)) {
                 try {
-                  let baseDate = Date.UTC(1900, 0, 1);
-
-                  if (numValue > 59) {
-                    numValue -= 1;
-                  }
-
-                  const date = new Date((numValue - 1) * 86400000 + baseDate);
-                  const formattedDate = date.toISOString().slice(0, 10);
+                  const formattedDate = excelDateToString(numValue)
 
                   customFields[field.field_key] = formattedDate;
                 } catch (error) {
@@ -1100,12 +1091,7 @@ export class ProductsService {
               break;
           }
 
-          if (!rowErrors[field.field_name]) {
-            customFields[field.field_key] = value;
-          }
-          //     break;
-
-          // customFields[field.field_key] = value;
+          customFields[field.field_key] = value;
         }
       }
 
@@ -1214,7 +1200,7 @@ export class ProductsService {
     const savedProducts = await this.productRepository.save(validProducts);
     for (const product of savedProducts) {
       product.fid = `${product.id}`;
-      const fidSaved = await this.productRepository.save(product);
+      await this.productRepository.save(product);
     }
     if (errors.length > 0) {
       const errorRows = errors.map((error) => {
