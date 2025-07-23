@@ -19,10 +19,6 @@ async function bootstrap() {
   );
   app.useGlobalGuards(new JwtAuthGuard());
 
-  console.log(`Environment: ${process.env.NODE_ENV}`);
-
-  console.log(`DB Name: ${process.env.POSTGRES_DB}`);
-
   app.enableCors({
     origin: '*',
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
