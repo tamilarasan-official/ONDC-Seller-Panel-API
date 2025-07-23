@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { UpdateOrderDto } from './dto/update-order.dto';
 import { CartDto } from './dto/cart.dto';
@@ -318,7 +318,7 @@ export class OrdersService {
         acc.cgst += price * cgstRate * quantity;
         acc.sgst += price * sgstRate * quantity;
         acc.total_amount += price * quantity + price * gstRate * quantity;
-        
+
         return acc;
       },
       {
@@ -331,7 +331,7 @@ export class OrdersService {
       },
     );
     summary.total_amount += shippingCharge;
-    
+
     Object.assign(order, {
       sub_total: summary.sub_total,
       discount_amount: summary.discount_amount,
@@ -341,9 +341,9 @@ export class OrdersService {
       total_amount: summary.total_amount,
       shipping_charge: shippingCharge,
     });
-    
+
     await this.orderRepository.save(order);
-    
+
     if (store.config.is_auto_invoice) {
       const generateInvoiceDto: GenerateInvoiceDto = {
         order_id: order.id,
@@ -356,8 +356,7 @@ export class OrdersService {
         type: 'bill',
       };
 
-      await this.invoiceService.generate(generateInvoiceDto);
-      await this.updateOrderStatus(order.id);
+      await this.generateInvoice(generateInvoiceDto);
     }
     const orderDetails = await this.findOne(order.id)
     return new ResponseDto(true, `Order created successfully`, 201, orderDetails.data);
@@ -673,6 +672,8 @@ export class OrdersService {
             orderItem.cancelled_quantity += item.quantity;
           } else {
             orderItem.billed_quantity += item.quantity;
+            console.log('item.quantity: ', item.quantity);
+            console.log('orderItem.billed_quantity: ', orderItem.billed_quantity);
           }
 
           await this.orderItemRepository.save(orderItem);
