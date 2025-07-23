@@ -903,13 +903,17 @@ export class ProductsService {
       ];
 
       for (const field of numericFields) {
-        if (product[field] !== undefined && product[field] !== '') {
-          const numValue = Number(product[field]);
-          if (isNaN(numValue)) {
-            rowErrors[field] = `${field} must be a number`;
-          }
+        let rawValue = String(product[field])
+          .replace(/[^0-9.-]/g, '')
+          .trim();
+        const numValue = Number(rawValue);
+        if (isNaN(numValue)) {
+          rowErrors[field] = `${field} must be a valid number`;
+        } else {
+          product[field] = numValue;
         }
       }
+
 
       // const booleanFields = [
       //   'status',
@@ -963,11 +967,17 @@ export class ProductsService {
           'Instructions',
         ];
 
-        if (dto.category_id === 16) {
-          conditionallyOptionalFields.push('Product Type');
-        } else if (dto.category_id === 330) {
-          conditionallyOptionalFields.push('Food Type');
+        const categoryName = storeCategory.name?.toLowerCase();
+
+        switch (categoryName) {
+          case 'grocery':
+            conditionallyOptionalFields.push('Product Type');
+            break;
+          case 'f&b':
+            conditionallyOptionalFields.push('Food Type');
+            break;
         }
+
 
         const isConditionallyOptional =
           !isPrePacked && conditionallyOptionalFields.includes(field.field_name);
