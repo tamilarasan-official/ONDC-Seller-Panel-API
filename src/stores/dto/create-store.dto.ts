@@ -1,0 +1,556 @@
+import { Transform, Type } from 'class-transformer';
+import {
+  ArrayNotEmpty,
+  IsArray,
+  IsBoolean,
+  IsDate,
+  IsEmail,
+  IsLatitude,
+  IsLongitude,
+  IsNotEmpty,
+  IsNumber,
+  IsOptional,
+  IsString,
+  IsUrl,
+  Length,
+  Matches,
+  MaxLength,
+  ValidateIf,
+  ValidateNested,
+} from 'class-validator';
+import { Unique } from 'typeorm';
+import { ApiProperty } from '@nestjs/swagger';
+
+export class StoreAddressDto {
+  @IsString()
+  @Length(10, 20)
+  @IsNotEmpty()
+  phone_number: string;
+
+  @IsEmail()
+  @IsNotEmpty()
+  email: string;
+
+  @IsString()
+  @IsNotEmpty()
+  address1: string;
+
+  @IsString()
+  @IsNotEmpty()
+  address2: string;
+
+  @IsString()
+  @IsNotEmpty()
+  address3: string;
+
+  @IsString()
+  @IsNotEmpty()
+  city: string;
+
+  @IsString()
+  @IsNotEmpty()
+  state: string;
+
+  @IsString()
+  @Length(5, 20)
+  @IsNotEmpty()
+  pincode: string;
+
+  @IsOptional()
+  @IsNotEmpty()
+  country: string;
+
+  @IsString()
+  @IsNotEmpty()
+  formatted_address: string;
+
+  @IsOptional()
+  @IsLatitude()
+  latitude: number;
+
+  @IsOptional()
+  @IsLongitude()
+  longitude: number;
+
+  @IsOptional()
+  @IsString()
+  owner_phone_number?: string;
+
+  @IsOptional()
+  @IsString()
+  owner_email?: string;
+
+  @IsOptional()
+  @IsString()
+  owner_name?: string;
+}
+
+export class RegisterStoreAddressDto {
+  @IsString()
+  @IsNotEmpty()
+  owner_name: string;
+
+  @IsString()
+  @Length(10, 20)
+  @IsNotEmpty()
+  phone_number: string;
+
+  @IsEmail()
+  @IsNotEmpty()
+  email: string;
+
+  @IsString()
+  @IsNotEmpty()
+  address1: string;
+
+  @IsString()
+  @IsNotEmpty()
+  address2: string;
+
+  @IsString()
+  @IsNotEmpty()
+  address3: string;
+
+  @IsString()
+  @IsNotEmpty()
+  city: string;
+
+  @IsString()
+  @IsNotEmpty()
+  state: string;
+
+  @IsString()
+  @Length(5, 20)
+  @IsNotEmpty()
+  pincode: string;
+
+  @IsOptional()
+  @IsNotEmpty()
+  country: string;
+
+  @IsString()
+  @IsNotEmpty()
+  formatted_address: string;
+
+  @IsOptional()
+  @IsLatitude()
+  latitude: number;
+
+  @IsOptional()
+  @IsLongitude()
+  longitude: number;
+
+  @IsString()
+  @Length(10, 20)
+  @IsNotEmpty()
+  owner_phone_number: string;
+
+  @IsEmail()
+  @IsNotEmpty()
+  owner_email: string;
+}
+
+export class StoreConfigDto {
+  @Transform(({ value }) => value === 'true' || value === true)
+  @IsBoolean()
+  @IsOptional()
+  is_ondc_enabled?: boolean;
+
+  @Transform(({ value }) => value === 'true' || value === true)
+  @IsBoolean()
+  @IsOptional()
+  is_auto_invoice?: boolean;
+
+  @Transform(({ value }) => value === 'true' || value === true)
+  @IsBoolean()
+  @IsOptional()
+  is_gst_inclusive?: boolean;
+
+  @Transform(({ value }) => value === 'true' || value === true)
+  @IsBoolean()
+  @IsOptional()
+  is_stock_check?: boolean;
+
+  @Transform(({ value }) => value === 'true' || value === true)
+  @IsBoolean()
+  @IsOptional()
+  is_pickup_available?: boolean;
+
+  @IsNumber()
+  @Type(() => Number)
+  @IsOptional()
+  minimum_purchase_amount?: number;
+
+  @IsNumber()
+  @Type(() => Number)
+  @IsOptional()
+  delivery_type: number;
+
+  @IsString()
+  @IsOptional()
+  delivery_tat?: string;
+
+  @IsArray()
+  @IsOptional()
+  @IsString({ each: true })
+  pincodes?: string[];
+
+  @ValidateIf((o) => o.delivery_type === 1)
+  @IsNumber()
+  @Type(() => Number)
+  delivery_radius?: number;
+
+  @ValidateIf((o) => o.delivery_type === 2)
+  @IsArray()
+  @ArrayNotEmpty()
+  @ValidateNested({ each: true })
+  @Type(() => StoreZoneDto)
+  zones?: StoreZoneDto[];
+}
+
+export class StoreZoneCityDto {
+  @IsString()
+  @IsNotEmpty()
+  name: string;
+
+  @IsArray()
+  @IsOptional()
+  @IsString({ each: true })
+  pincodes: string[];
+}
+
+export class StoreZoneDto {
+  @IsString()
+  @IsNotEmpty()
+  state: string;
+
+  @IsArray()
+  @ArrayNotEmpty()
+  @ValidateNested({ each: true })
+  @Type(() => StoreZoneCityDto)
+  cities: StoreZoneCityDto[];
+}
+
+export class StoreConfigPincodeDto {
+  @IsString()
+  @IsNotEmpty()
+  pincode: string;
+}
+
+export class StoreBankDetailDto {
+  @IsNotEmpty()
+  @IsNumber()
+  @Type(() => Number)
+  account_number: number;
+
+  @IsNotEmpty()
+  @IsString()
+  account_holder_name: string;
+
+  @IsNotEmpty()
+  @IsString()
+  bank_name: string;
+
+  @IsOptional()
+  @IsString()
+  branch_name?: string; //optional
+
+  @IsOptional()
+  @IsString()
+  address?: string;
+
+  @IsNotEmpty()
+  @IsString()
+  ifsc_code: string;
+
+  @IsNotEmpty()
+  @IsString()
+  pan_number: string;
+
+  @IsOptional()
+  @IsString()
+  upi_id?: string;
+}
+
+export class StoreKYCDocumentDto {
+  @IsOptional()
+  @ApiProperty({ type: 'string', format: 'binary' })
+  pan_card?: string;
+
+  @IsOptional()
+  @ApiProperty({ type: 'string', format: 'binary' })
+  aadhar_card?: string;
+
+  @IsOptional()
+  @ApiProperty({ type: 'string', format: 'binary' })
+  cancelled_cheque?: string;
+
+  @IsOptional()
+  @ApiProperty({ type: 'string', format: 'binary' })
+  address_proof?: string;
+
+  @IsOptional()
+  @ApiProperty({ type: 'string', format: 'binary' })
+  owner_pan_card?: string;
+
+  @IsOptional()
+  @ApiProperty({ type: 'string', format: 'binary' })
+  store_front_image?: string;
+}
+
+export class StoreAvailableDayDto {
+  @IsNumber()
+  @Type(() => Number)
+  day: number;
+}
+
+export class StoreHolidayDto {
+  @IsDate()
+  date: Date;
+}
+
+export class StoreTimingDto {
+  @IsNotEmpty()
+  @IsString()
+  opening_time: string;
+
+  @IsNotEmpty()
+  @IsString()
+  closing_time: string;
+
+  @IsArray()
+  @IsOptional()
+  @IsString({ each: true })
+  available_days?: string[];
+
+  @IsArray()
+  @IsOptional()
+  @IsString({ each: true })
+  holidays?: string[];
+}
+
+export class StoreDeliveryChargeDto {
+
+  @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  amount?: number;
+
+  @IsOptional()
+  @IsString()
+  state?: string;
+
+  @IsOptional()
+  @IsString()
+  city?: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  minimum?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  maximum?: number;
+
+}
+
+export class StoreDeliveryChargeTypeDto {
+  @IsNumber()
+  @Type(() => Number)
+  delivery_charge_type_id: number;
+
+  @Transform(({ value }) => value === 'true' || value === true)
+  @IsBoolean()
+  @IsOptional()
+  is_threshold?: boolean;
+
+  @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  threshold_amount?: number;
+
+  @IsArray()
+  @IsOptional()
+  @ValidateNested({ each: true })
+  @Type(() => StoreDeliveryChargeDto)
+  deliveryCharges?: StoreDeliveryChargeDto[];
+}
+
+export class CreateStoreDto {
+  @IsNotEmpty()
+  @IsString()
+  name: string;
+
+  @IsNotEmpty()
+  @IsString()
+  display_name: string;
+
+  @IsNotEmpty()
+  @IsString()
+  organization_code: string;
+
+  @IsOptional()
+  @IsString()
+  logo?: string;
+
+  @IsOptional()
+  @IsString()
+  gst_no?: string;
+
+  @IsOptional()
+  @IsString()
+  fssai_no?: string;
+
+  @Transform(({ value }) => value === 'true' || value === true)
+  @IsBoolean()
+  @IsOptional()
+  is_kyc_verified?: boolean;
+
+  @Transform(({ value }) => value === 'true' || value === true)
+  @IsBoolean()
+  @IsOptional()
+  participate_ondc?: boolean;
+
+  @IsOptional()
+  @IsString()
+  udhayam_id?: string;
+
+  @IsOptional()
+  @IsString()
+  status?: string;
+
+  @IsNumber()
+  @Type(() => Number)
+  categoryId: number;
+
+  @IsOptional()
+  @IsUrl()
+  website?: string;
+
+  @ValidateNested()
+  @Type(() => StoreAddressDto)
+  address: StoreAddressDto;
+
+  @ValidateNested()
+  @Type(() => StoreConfigDto)
+  config: StoreConfigDto;
+
+  @ValidateNested()
+  @Type(() => StoreBankDetailDto)
+  bankDetail: StoreBankDetailDto;
+
+  @ValidateNested()
+  @Type(() => StoreKYCDocumentDto)
+  kycDocument: StoreKYCDocumentDto;
+
+  @ValidateNested()
+  @Type(() => StoreTimingDto)
+  timing: StoreTimingDto;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => StoreDeliveryChargeTypeDto)
+  deliveryType?: StoreDeliveryChargeTypeDto;
+
+  @IsOptional()
+  aadhar_no?: string;
+
+  @IsOptional()
+  store_type?: string;
+
+  @IsOptional()
+  location_type: string;
+}
+
+export class RegisterStoreDto {
+  @IsNotEmpty()
+  @IsString()
+  name: string;
+
+  @IsOptional()
+  @IsString()
+  logo?: string;
+
+  @IsOptional()
+  @IsString()
+  gst_no?: string;
+
+  @IsOptional()
+  @IsString()
+  fssai_no?: string;
+
+  @IsOptional()
+  @IsString()
+  aadhar_no?: string;
+
+  @Transform(({ value }) => value === 'true' || value === true)
+  @IsBoolean()
+  @IsOptional()
+  is_kyc_verified?: boolean;
+
+  @Transform(({ value }) => value === 'true' || value === true)
+  @IsBoolean()
+  @IsOptional()
+  participate_ondc?: boolean;
+
+  @IsOptional()
+  @IsString()
+  udhayam_id?: string;
+
+  @IsOptional()
+  @IsString()
+  status?: string;
+
+  @IsNumber()
+  @Type(() => Number)
+  categoryId: number;
+
+  @IsOptional()
+  @IsUrl()
+  website?: string;
+
+  @ValidateNested()
+  @Type(() => RegisterStoreAddressDto)
+  address: RegisterStoreAddressDto;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => StoreConfigDto)
+  config?: StoreConfigDto;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => StoreBankDetailDto)
+  bankDetail?: StoreBankDetailDto;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => StoreKYCDocumentDto)
+  kycDocument?: StoreKYCDocumentDto;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => StoreTimingDto)
+  timing?: StoreTimingDto;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => StoreDeliveryChargeTypeDto)
+  deliveryType?: StoreDeliveryChargeTypeDto;
+
+  @IsNotEmpty()
+  store_type: string;
+
+  @IsOptional()
+  location_type: string;
+
+  @IsNotEmpty()
+  @IsNumber()
+  @Type(() => Number)
+  user_id: number;
+
+  @IsNotEmpty()
+  password: string;
+}

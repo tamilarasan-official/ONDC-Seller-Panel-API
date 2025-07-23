@@ -1,0 +1,546 @@
+import { Category } from 'src/category/entities/category.entity';
+import { CategoryViewResponseDto } from 'src/category/dto/response/category-response.dto';
+import {
+  StoreBasicResponseDto,
+  StoreListResponseDto,
+} from 'src/stores/dto/response/store-response.dto';
+import { Store } from 'src/stores/entities/store.entity';
+import { Customer } from 'src/customers/entities/customer.entity';
+import {
+  CustomerBillingAddressResponseDto,
+  CustomerResponseDto,
+} from 'src/customers/dto/response/customer-response.dto';
+import { Order } from 'src/orders/entities/order.entity';
+import {
+  OrderItemResponseDto,
+  OrderListResponseDto,
+  OrderResponseDto,
+  ShippingAddressResponseDto,
+} from 'src/orders/dto/response/order-response.dto';
+import { OrderItem } from 'src/orders/entities/order-item.entity';
+import { CustomerBillingAddress } from 'src/customers/entities/customer-billing-address.entity';
+import { CustomerShippingAddress } from 'src/customers/entities/customer-shipping-address.entity';
+import { Product } from 'src/products/entities/product.entity';
+import { ProductCategory } from 'src/product-categories/entities/product-category.entity';
+import { SubCategoryResponseDto } from 'src/product-categories/dto/response/subcategory-response.dto';
+import {
+  ProductAddonResponseDto,
+  ProductIdResponseDto,
+  ProductListResponseDto,
+  productPriceResponseDto,
+  ProductVariantResponseDto,
+} from 'src/products/dto/response/product-response.dto';
+import { CustomizationCategory } from 'src/customization-categories/entities/customization-category.entity';
+import {
+  CustomizationCategoryConfigResponseDto,
+  CustomizationCategoryResponseDto,
+} from 'src/customization-categories/dto/response/customization-category-response.dto';
+import { CustomizationCategoryConfig } from 'src/customization-categories/entities/customization-category-config.entity';
+import { OrderCancelReason } from 'src/order-cancel-reasons/entities/order-cancel-reason.entity';
+import { OrderCancelReasonResponseDto } from 'src/order-cancel-reasons/dto/response/order-cancel-reason-response.dto';
+import { OrderReturnReason } from 'src/order-return-reasons/entities/order-return-reason.entity';
+import { OrderReturnReasonResponseDto } from 'src/order-return-reasons/dto/response/order-return-reason-response.dto';
+import { Invoice } from 'src/invoices/entities/invoice.entity';
+import {
+  InvoiceItemResponseDto,
+  InvoiceListResponseDto,
+  InvoiceResponseDto,
+} from 'src/invoices/dto/response/invoice-response.dto';
+import { InvoiceItem } from 'src/invoices/entities/invoice-item.entity';
+import { Role } from 'src/roles/entities/role.entity';
+import { RoleResponseDto } from 'src/roles/dto/response/role-response.dto';
+import { User } from 'src/users/entities/user.entity';
+import { UserResponseDto } from 'src/users/dto/response/user-response.dto';
+import { ProductVariant } from 'src/products/entities/product-variants.entity';
+import { ProductAddon } from 'src/products/entities/product-addon.entity';
+
+export class DtoFactory {
+
+  static storeListDto(store: Store): StoreListResponseDto {
+    const dto = new StoreListResponseDto();
+    dto.id = store.id;
+    dto.name = store.name;
+    dto.logo = store.logo;
+    dto.city = store.address?.city;
+    dto.phone_number = store.address?.phone_number;
+    dto.email = store.address?.email;
+    dto.status = store.status;
+    dto.category = this.categoryListDto(store.category);
+    dto.is_kyc_verified = store.is_kyc_verified;
+
+    return dto;
+  }
+
+  static storeListDtoArray(stores: Store[]): StoreListResponseDto[] {
+    return stores.map((store) => this.storeListDto(store));
+  }
+
+  static storeBasicDto(store: Store): StoreBasicResponseDto {
+    return {
+      id: store.id,
+      name: store.name,
+    };
+  }
+
+  static storeBasicDtoArray(stores: Store[]): StoreBasicResponseDto[] {
+    return stores.map((store) => this.storeBasicDto(store));
+  }
+
+  static productListDto(product: Product): ProductListResponseDto {
+    return {
+      id: product.id,
+      name: product.name,
+      thumbnail_image: product.thumbnail_image,
+      original_price: product.original_price,
+      discount_type: product.discount_type,
+      discount_value: product.discount_value,
+      price: product.price,
+      category: this.subCategoryListDto(product.category),
+      stock: product.stock_quantity,
+      status: product.status,
+      have_variant: product.have_variant,
+      variants: product.variants.map((variant) => this.productVariantListDto(variant)),
+    };
+  }
+
+  static productVariantListDto(productVariant: ProductVariant): ProductVariantResponseDto {
+    return {
+      id: productVariant.id,
+      fid: productVariant.fid,
+      name: productVariant.name,
+      image: productVariant.image ?? '',
+      original_price: productVariant.original_price,
+      price: productVariant.price,
+      stock: productVariant.stock_quantity,
+      status: true,
+    };
+  }
+
+  static productListDtoArray(products: Product[]): ProductListResponseDto[] {
+    return products.map((product) => this.productListDto(product));
+  }
+
+  static productIdDto(product: Product): ProductIdResponseDto {
+    return {
+      id: product.id,
+    };
+  }
+
+  static subCategoryListDto(
+    subCategory: ProductCategory,
+  ): SubCategoryResponseDto {
+    return {
+      id: subCategory.id,
+      name: subCategory.name,
+      description: subCategory.description ?? '',
+      icon: subCategory.icon,
+      status: subCategory.status,
+    };
+  }
+
+  static categoryListDto(category: Category): CategoryViewResponseDto {
+    const dto = new CategoryViewResponseDto();
+    dto.id = category.id;
+    dto.name = category.name;
+    dto.description = category.description;
+    dto.icon = category.icon;
+
+    return dto;
+  }
+
+  static customerListDto(customer: Customer): CustomerResponseDto {
+    return {
+      id: customer.id,
+      name: customer.name,
+      email: customer.email,
+      phone: customer.phone,
+      billing_address: this.customerBillingAddressDto(customer.billing_address),
+    };
+  }
+
+  static customerBillingAddressDto(
+    billingAddress: CustomerBillingAddress,
+  ): CustomerBillingAddressResponseDto {
+    return {
+      id: billingAddress.id,
+      address1: billingAddress.address1,
+      address2: billingAddress.address2 ?? '',
+      address3: billingAddress.address3 ?? '',
+      city: billingAddress.city,
+      state: billingAddress.state,
+      pincode: billingAddress.pincode,
+    };
+  }
+
+  static customerShippingAddressDto(
+    shippingAddress: CustomerShippingAddress,
+  ): ShippingAddressResponseDto {
+    return {
+      id: shippingAddress.id,
+      address1: shippingAddress.address1,
+      address2: shippingAddress.address2 ?? '',
+      address3: shippingAddress.address3 ?? '',
+      city: shippingAddress.city,
+      state: shippingAddress.state,
+      pincode: shippingAddress.pincode,
+    };
+  }
+
+  static orderListDto(order: Order): OrderListResponseDto {
+    return {
+      id: order.id,
+      order_date: order.created_at,
+      total_amount: order.total_amount,
+      status: order.status,
+      payment_method: order.payment_method,
+      customer: this.customerListDto(order.customer),
+    };
+  }
+
+  static orderListDtoArray(orders: Order[]): OrderListResponseDto[] {
+    return orders.map((order) => this.orderListDto(order));
+  }
+
+  static orderItemDto(orderItem: OrderItem): OrderItemResponseDto {
+    
+    return {
+      id: orderItem.id,
+      product_id: orderItem.fid,
+      product_name: orderItem.product_name,
+      quantity: orderItem.quantity,
+      original_price: orderItem.original_price,
+      price: orderItem.price,
+      discount_type: orderItem.discount_type,
+      discount_value: orderItem.discount_value,
+      gst_price: orderItem.gst_price,
+      is_gst_inclusive: orderItem.is_gst_inclusive,
+      gst_percentage: orderItem.gst_percentage,
+      total_price: orderItem.total_price,
+      billed_quantity: orderItem.billed_quantity,
+      cancelled_quantity: orderItem.cancelled_quantity,
+      returned_quantity: orderItem.returned_quantity,
+    };
+  }
+
+  static orderItemDtoArray(orderItems: OrderItem[]): OrderItemResponseDto[] {
+    return orderItems.map((orderItem) => this.orderItemDto(orderItem));
+  }
+
+  static orderDto(order: Order): OrderResponseDto {
+    return {
+      id: order.id,
+      order_code: order.order_code,
+      order_date: order.created_at,
+      status: order.status,
+      customer: this.customerListDto(order.customer),
+      store_data: order.store_data,
+      order_through: order.order_through,
+      delivery_type: order.delivery_type,
+      payment_status: order.payment_status,
+      payment_method: order.payment_method,
+      external_order_id: order.external_order_id,
+      tax_amount: order.tax_amount,
+      discount_amount: order.discount_amount,
+      sub_total: order.sub_total,
+      shipping_charge: order.shipping_charge,
+      cgst: order.cgst,
+      sgst: order.sgst,
+      igst: order.igst,
+      total_amount: order.total_amount,
+      order_items: this.orderItemDtoArray(order.order_items),
+      shipping_address: this.customerShippingAddressDto(order.shipping_address),
+    };
+  }
+
+  static customizationCategoryConfigDto(
+    customizationCategoryConfig: CustomizationCategoryConfig,
+  ): CustomizationCategoryConfigResponseDto {
+    return {
+      id: customizationCategoryConfig.id,
+      field_type: customizationCategoryConfig.field_type,
+      minimum: customizationCategoryConfig.minimum,
+      maximum: customizationCategoryConfig.maximum,
+      sequence: customizationCategoryConfig.sequence,
+    };
+  }
+
+  static customizationCategoryListDto(
+    customizationCategory: CustomizationCategory,
+  ): CustomizationCategoryResponseDto {
+    const customizationCategoryConfig = this.customizationCategoryConfigDto(
+      customizationCategory.config,
+    );
+    return {
+      id: customizationCategory.id,
+      name: customizationCategory.name,
+      default: customizationCategory.default,
+      field_type: customizationCategoryConfig.field_type,
+      minimum: customizationCategoryConfig.minimum,
+      maximum: customizationCategoryConfig.maximum,
+      sequence: customizationCategoryConfig.sequence,
+    };
+  }
+
+  static customizationCategoryListDtoArray(
+    customizationCategories: CustomizationCategory[],
+  ): CustomizationCategoryResponseDto[] {
+    return customizationCategories.map((customizationCategory) =>
+      this.customizationCategoryListDto(customizationCategory),
+    );
+  }
+
+  static orderCancelReasonDto(
+    orderCancelReason: OrderCancelReason | null,
+  ): OrderCancelReasonResponseDto | null {
+    if (!orderCancelReason) return null;
+    return {
+      id: orderCancelReason.id,
+      code: orderCancelReason.code,
+      reason: orderCancelReason.reason,
+      is_rto: orderCancelReason.is_rto,
+      is_part_cancel: orderCancelReason.is_part_cancel,
+      cancelled_by: orderCancelReason.cancelled_by,
+    };
+  }
+
+  static orderReturnReasonDto(
+    orderReturnReason: OrderReturnReason | null,
+  ): OrderReturnReasonResponseDto | null {
+    if (!orderReturnReason) return null;
+    return {
+      id: orderReturnReason.id,
+      code: orderReturnReason.code,
+      reason: orderReturnReason.reason,
+    };
+  }
+  static async invoiceDto(invoice: Invoice): Promise<InvoiceResponseDto> {
+    const invoiceItems = invoice.invoice_items || [];
+    const { summary } = await this.itemPriceCalculation(invoiceItems);
+
+    return {
+      id: invoice.id,
+      order_id: invoice.order.id,
+      code: invoice.code,
+      customer: await this.customerListDto(invoice.order.customer),
+      shipping: await this.customerShippingAddressDto(
+        invoice.order.shipping_address,
+      ),
+      store: invoice.order.store_data,
+      payment_method: invoice.order.payment_method,
+      invoice_date: invoice.created_at,
+      type: invoice.type,
+      status: invoice.status,
+      sub_total: summary.sub_total,
+      tax_amount: summary.total_tax,
+      discount_amount: summary.discount_total,
+      cgst: summary.cgst,
+      sgst: summary.sgst,
+      total_amount: summary.total,
+      cancel_reason: await this.orderCancelReasonDto(invoice.cancel_reason),
+      items: await Promise.all(
+        invoiceItems.map((item) => this.invoiceItemDto(item)),
+      ),
+      external_reference_value: invoice.external_reference_value,
+      is_from_buyer: invoice.is_from_buyer,
+    };
+  }
+
+  static async invoiceDtoArray(
+    invoices: Invoice[],
+  ): Promise<InvoiceResponseDto[]> {
+    return Promise.all(invoices.map((invoice) => this.invoiceDto(invoice)));
+  }
+
+  static async invoiceListDto(
+    invoice: Invoice,
+  ): Promise<InvoiceListResponseDto> {
+    const invoiceItems = invoice.invoice_items || [];
+    const { summary } = await this.itemPriceCalculation(invoiceItems);
+
+    return {
+      id: invoice.id,
+      order_id: invoice.order.id,
+      customer_name: this.customerListDto(invoice.order.customer).name,
+      payment_method: invoice.order.payment_method,
+      invoice_date: invoice.created_at,
+      status: invoice.status,
+      total_amount: summary.total,
+    };
+  }
+
+  static async invoiceListDtoArray(
+    invoices: Invoice[],
+  ): Promise<InvoiceListResponseDto[]> {
+    return Promise.all(invoices.map((invoice) => this.invoiceListDto(invoice)));
+  }
+
+  static productPriceDto(product: Product): productPriceResponseDto {
+    return {
+      id: product.id,
+      name: product.name,
+      original_price: product.original_price,
+      price: product.price,
+      discount_type: product.discount_type,
+      discount_value: product.discount_value,
+      gst_percentage: product.gst_percentage,
+      gst_price: product.gst_price,
+    };
+  }
+
+  static async invoiceItemDto(
+    invoiceItem: InvoiceItem,
+  ): Promise<InvoiceItemResponseDto> {
+    const orderItemDto = this.orderItemDto(invoiceItem.order_item);
+    const productIdDto = this.productIdDto(invoiceItem.order_item.product);
+
+    const { items } = await this.itemPriceCalculation(invoiceItem);
+    const priceData = items[0];
+
+    return {
+      id: invoiceItem.id,
+      invoice_id: invoiceItem.invoice?.id,
+      order_item_id: orderItemDto.id,
+      product_id: orderItemDto.product_id,
+      product_name: orderItemDto.product_name,
+      quantity: priceData.quantity,
+      original_price: priceData.prices.original_price,
+      price: priceData.prices.price,
+      discount_type: priceData.prices.discount_type,
+      discount_value: priceData.prices.discount_value,
+      is_gst_inclusive: priceData.prices.is_gst_inclusive,
+      gst_percentage: priceData.prices.gst_percentage,
+      total_price: priceData.total_amount,
+      return_reason: await this.orderReturnReasonDto(invoiceItem.return_reason),
+      ttl_approval: invoiceItem.ttl_approval,
+      ttl_reverseqc: invoiceItem.ttl_reverseqc,
+      return_image: invoiceItem.return_image,
+    };
+  }
+
+  static async itemPriceCalculation(itemsOrItem: InvoiceItem[] | InvoiceItem) {
+    const itemsArray = Array.isArray(itemsOrItem) ? itemsOrItem : [itemsOrItem];
+
+    const invoiceItems = itemsArray.map((item) => {
+      const { order_item, quantity } = item;
+      const originalPrice = Number(order_item.original_price);
+      const basePrice = Number(order_item.price);
+      const discountType = order_item.discount_type;
+      const discountValue = Number(order_item.discount_value);
+      const gstPercentage = Number(order_item.gst_percentage);
+      const isGstInclusive = order_item.is_gst_inclusive;
+
+      let discountAmountPerUnit = discountValue;
+      if (discountType == 'percentage') {
+        discountAmountPerUnit = (discountValue / 100) * originalPrice;
+      }
+
+      let rateWithGst: number, rateWithoutGst: number, gstAmount: number;
+
+      if (isGstInclusive) {
+        const priceExcludingGst = basePrice / (1 + gstPercentage / 100);
+        gstAmount = basePrice - priceExcludingGst;
+        rateWithoutGst = priceExcludingGst * quantity;
+        rateWithGst = basePrice * quantity;
+      } else {
+        gstAmount = (gstPercentage / 100) * basePrice;
+        rateWithoutGst = basePrice * quantity;
+        rateWithGst = (basePrice + gstAmount) * quantity;
+      }
+
+      const totalDiscount = discountAmountPerUnit * quantity;
+
+      return {
+        product_id: order_item.fid,
+        name: order_item.product_name,
+        quantity,
+        prices: {
+          original_price: originalPrice,
+          price: basePrice,
+          discount_type: order_item.discount_type,
+          discount_value: order_item.discount_value,
+          is_gst_inclusive: order_item.is_gst_inclusive,
+          gst_percentage: gstPercentage,
+        },
+        rate_with_gst: rateWithGst,
+        rate_without_gst: rateWithoutGst,
+        gst_amount: gstAmount * quantity,
+        discount_amount: totalDiscount,
+        total_amount: basePrice * quantity,
+      };
+    });
+
+    const summary = invoiceItems.reduce(
+      (acc, item) => {
+        acc.sub_total += item.prices.price * item.quantity;
+        acc.total_tax += item.gst_amount;
+        acc.discount_total += item.discount_amount;
+        acc.cgst += item.gst_amount / 2;
+        acc.sgst += item.gst_amount / 2;
+        acc.total = acc.sub_total + (itemsArray[0]?.order_item.is_gst_inclusive ? 0 : acc.total_tax);
+        return acc;
+      },
+      {
+        sub_total: 0,
+        total_tax: 0,
+        discount_total: 0,
+        cgst: 0,
+        sgst: 0,
+        total: 0,
+      },
+    );
+
+    return {
+      items: invoiceItems,
+      summary,
+    };
+  }
+
+  static roleDto(role: Role): RoleResponseDto {
+    return {
+      id: role.id,
+      name: role.name,
+      description: role.description ?? '',
+      status: role.status,
+      permissions: role.permissions ?? {},
+    };
+  }
+
+  static roleDtoArray(roles: Role[]): RoleResponseDto[] {
+    return roles.map((role) => this.roleDto(role));
+  }
+
+  static userDto(user: User): UserResponseDto {
+    if (!user.roles?.length) {
+      throw new Error('User must have at least one role');
+    }
+
+    return {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      phone_number: user.phone_number,
+      role: this.roleDto(user.roles[0]),
+      stores: this.storeBasicDtoArray(
+        (user.stores ?? [])
+          .map((userStore) => userStore.store)
+          .filter((store) => store !== undefined),
+      ),
+    };
+  }
+
+  static userDtoArray(users: User[]): UserResponseDto[] {
+    return users.map((user) => this.userDto(user));
+  }
+
+  static productAddonDto(productAddon: ProductAddon): ProductAddonResponseDto
+  {
+    return {
+      id: productAddon.id,
+      fid: productAddon.fid,
+      is_default: productAddon.is_default,
+      product_id: productAddon.product.id,
+      addon: this.productPriceDto(productAddon.addon),
+    };
+  }
+
+}

@@ -1,27 +1,111 @@
 import { Module } from '@nestjs/common';
+import { ServeStaticModule } from '@nestjs/serve-static';
+import { ConfigModule, ConfigService } from '@nestjs/config';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { join } from 'path';
 import { CategoryModule } from './category/category.module';
 import { ProductCategoriesModule } from './product-categories/product-categories.module';
+import { StoresModule } from './stores/stores.module';
+import { AttributesModule } from './attributes/attributes.module';
+import { ProductsModule } from './products/products.module';
+import { CustomizationCategoriesModule } from './customization-categories/customization-categories.module';
+import { MailerModule } from '@nestjs-modules/mailer';
+import { FieldAttributeModule } from './field-attribute/field-attribute.module';
+import { LocationsModule } from './locations/locations.module';
+import { OrderCancelReasonsModule } from './order-cancel-reasons/order-cancel-reasons.module';
+import { OrderReturnReasonsModule } from './order-return-reasons/order-return-reasons.module';
+import { AuditLogsModule } from './audit-logs/audit-logs.module';
+import { CustomersModule } from './customers/customers.module';
+import { OrdersModule } from './orders/orders.module';
+import { OrganizationModule } from './organization/organization.module';
+import { HandlebarsAdapter } from '@nestjs-modules/mailer/dist/adapters/handlebars.adapter';
+import { InvoicesModule } from './invoices/invoices.module';
+import { RolesModule } from './roles/roles.module';
+import { UsersModule } from './users/users.module';
+import { AuthModule } from './auth/auth.module';
+import { OndcModule } from './ondc/ondc.module';
+import { SettlementsModule } from './settlements/settlements.module';
+import { DashboardModule } from './dashboard/dashboard.module';
+import { MapsModule } from './maps/maps.module';
+import 'dotenv/config';
+
 
 @Module({
   imports: [
-    TypeOrmModule.forRoot({
-      type: 'postgres',
-      host: 'localhost',
-      port: 5432,
-      username: 'postgres',
-      password: 'Valar@12345',
-      database: 'admin_api',
-      entities: [join(__dirname, '**/*.entity{.ts,.js}')],
-      synchronize: false
+    ConfigModule.forRoot({
+      envFilePath: `.env.${process.env.NODE_ENV}`,
+      isGlobal: true,
+    }),
+
+    ServeStaticModule.forRoot({
+      rootPath: join(__dirname, '..', 'uploads'),
+      serveRoot: '/uploads',
+    }),
+    MailerModule.forRootAsync({
+      imports: [ConfigModule],
+      inject: [ConfigService],
+      useFactory: (configService: ConfigService) => ({
+        transport: {
+          host: configService.get<string>('MAILER_HOST'),
+          port: configService.get<number>('MAILER_PORT'),
+          secure: false,
+          auth: {
+            user: configService.get<string>('MAILER_USER'),
+            pass: configService.get<string>('MAILER_PASS'),
+          },
+        },
+        defaults: {
+          from: `"No Reply" <${configService.get<string>('MAILER_FROM')}>`,
+        },
+        template: {
+          dir: join(__dirname, 'templates'),
+          adapter: new HandlebarsAdapter(),
+          options: {
+            strict: true,
+          },
+        },
+      }),
+    }),
+    TypeOrmModule.forRootAsync({
+      imports: [ConfigModule],
+      inject: [ConfigService],
+      useFactory: (configService: ConfigService) => ({
+        type: 'postgres',
+        host: configService.get<string>('POSTGRES_HOST'),
+        port: configService.get<number>('POSTGRES_PORT'),
+        username: configService.get<string>('POSTGRES_USER'),
+        password: configService.get<string>('POSTGRES_PASSWORD'),
+        database: configService.get<string>('POSTGRES_DB'),
+        entities: [join(__dirname, '**/*.entity{.ts,.js}')],
+        synchronize: false
+      }),
     }),
     CategoryModule,
-    ProductCategoriesModule
+    ProductCategoriesModule,
+    StoresModule,
+    AttributesModule,
+    ProductsModule,
+    CustomizationCategoriesModule,
+    FieldAttributeModule,
+    LocationsModule,
+    OrderCancelReasonsModule,
+    OrderReturnReasonsModule,
+    AuditLogsModule,
+    CustomersModule,
+    OrdersModule,
+    OrganizationModule,
+    InvoicesModule,
+    RolesModule,
+    UsersModule,
+    AuthModule,
+    OndcModule,
+    SettlementsModule,
+    DashboardModule,
+    MapsModule,
   ],
   controllers: [AppController],
   providers: [AppService],
 })
-export class AppModule {}
+export class AppModule { }

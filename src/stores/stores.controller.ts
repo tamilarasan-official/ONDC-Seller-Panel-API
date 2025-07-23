@@ -1,0 +1,64 @@
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Patch,
+  Param,
+  Delete,
+  UseInterceptors,
+  UploadedFiles,
+  ParseIntPipe,
+  Query,
+  UseGuards,
+  Req,
+} from '@nestjs/common';
+import { StoresService } from './stores.service';
+import { CreateStoreDto, RegisterStoreDto } from './dto/create-store.dto';
+import { UpdateStoreDto } from './dto/update-store.dto';
+import { AnyFilesInterceptor } from '@nestjs/platform-express';
+import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
+
+@Controller('stores')
+export class StoresController {
+  constructor(private readonly storesService: StoresService) { }
+
+  @Post()
+  @UseInterceptors(AnyFilesInterceptor())
+  create(@Body() createStoreDto: CreateStoreDto, @UploadedFiles() files: Express.Multer.File[]) {
+    return this.storesService.create(createStoreDto, files);
+  }
+
+  @Post('registration')
+  @UseInterceptors(AnyFilesInterceptor())
+  createStore(
+    @Body() createStoreDto: RegisterStoreDto, @UploadedFiles() files: Express.Multer.File[]) {
+    return this.storesService.registration(createStoreDto, files);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get()
+  findAll(@Query('page') page: number = 1, @Query('limit') limit: number = 10, @Req() req) {
+    return this.storesService.findAll(page, limit, req.user);
+  }
+
+  @Get(':id')
+  findOne(@Param('id', ParseIntPipe) id: number) {
+    return this.storesService.findOne(id);
+  }
+
+  @Patch(':id')
+  @UseInterceptors(AnyFilesInterceptor())
+  update(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() updateStoreDto: UpdateStoreDto,
+    @UploadedFiles() files: Express.Multer.File[]
+  ) {
+    return this.storesService.updateStore(id, updateStoreDto, files);
+  }
+
+  @Delete(':id/delete-image')
+  async deleteImage(@Param('id') id: number) {
+    return this.storesService.deleteImage(id);
+  }
+}

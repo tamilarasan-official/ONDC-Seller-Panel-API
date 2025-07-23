@@ -6,6 +6,11 @@ import { Repository } from 'typeorm';
 import { Category } from './entities/category.entity';
 import { ResponseDto } from 'src/shared/response.dto';
 import { ProductCategory } from 'src/product-categories/entities/product-category.entity';
+import { CategoryAttribute } from './entities/category-attribute.entity';
+import { Attribute } from 'src/attributes/entities/attribute.entity';
+import { UploadService } from 'src/shared/upload.service';
+import { v4 as uuidv4 } from 'uuid';
+import path from 'path';
 
 @Injectable()
 export class CategoryService {
@@ -15,24 +20,61 @@ export class CategoryService {
 
     @InjectRepository(ProductCategory)
     private readonly productCategoryRepository: Repository<ProductCategory>,
+
+    @InjectRepository(CategoryAttribute)
+    private readonly categoryAttributeRepository: Repository<CategoryAttribute>,
+
+    @InjectRepository(Attribute)
+    private readonly attributeRepository: Repository<Attribute>,
+
+    private readonly uploadService: UploadService,
   ) {}
 
   async create(
     createCategoryDto: CreateCategoryDto,
     file?: Express.Multer.File,
   ) {
-    const category = this.categoryRepository.create(createCategoryDto);
+    const { attributes, ...categoryData } = createCategoryDto;
+    const category = this.categoryRepository.create(categoryData);
 
     if (file) {
-      category.icon = `icons/${file.filename}`;
+      const s3Key = `icons/${Date.now()}-${uuidv4()}${path.extname(file.originalname)}`;
+      const fileUrl = await this.uploadService.uploadFile(file.buffer, file.mimetype, s3Key);
+      category.icon = fileUrl;
     }
 
-    const categoryData = await this.categoryRepository.save(category);
+    const savedCategory = await this.categoryRepository.save(category);
+
+    if (attributes && Array.isArray(attributes) && attributes.length > 0) {
+      const categoryAttributes: CategoryAttribute[] = [];
+  
+      for (const attrId of attributes) {
+        const attribute = await this.attributeRepository.findOne({ where: { id: attrId } });
+  
+        if (!attribute) {
+          throw new NotFoundException(
+            new ResponseDto(false, 'Attribute not found', 404),
+          );
+        }
+  
+        const categoryAttribute = this.categoryAttributeRepository.create({
+          category: savedCategory,
+          attribute: attribute,
+        });
+  
+        categoryAttributes.push(categoryAttribute);
+      }
+  
+      if (categoryAttributes.length > 0) {
+        await this.categoryAttributeRepository.save(categoryAttributes);
+      }
+    }
+
     return new ResponseDto<Category>(
       true,
       'Category created successfully',
       201,
-      categoryData,
+      savedCategory,
     );
   }
 
@@ -42,6 +84,8 @@ export class CategoryService {
         'productCategories',
         'productCategories.parentCategory',
         'productCategories.children',
+        'attributes',
+        'attributes.attribute',
       ],
     });
   
@@ -72,6 +116,8 @@ export class CategoryService {
         'productCategories',
         'productCategories.parentCategory',
         'productCategories.children',
+        'attributes',
+        'attributes.attribute',
       ],
     });
 
@@ -112,10 +158,43 @@ export class CategoryService {
     Object.assign(category, updateCategoryDto);
 
     if (file) {
-      category.icon = `icons/${file.filename}`;
+      const s3Key = `icons/${Date.now()}-${uuidv4()}${path.extname(file.originalname)}`;
+      const fileUrl = await this.uploadService.uploadFile(file.buffer, file.mimetype, s3Key);
+      category.icon = fileUrl;
     }
 
     const updatedCategory = await this.categoryRepository.save(category);
+
+    if (updateCategoryDto.attributes && Array.isArray(updateCategoryDto.attributes)) {
+      // Delete existing category attributes
+      await this.categoryAttributeRepository.delete({ category: category });
+  
+      const categoryAttributes: CategoryAttribute[] = [];
+  
+      for (const attrId of updateCategoryDto.attributes) {
+        const attribute = await this.attributeRepository.findOne({ where: { id: attrId } });
+  
+        if (!attribute) {
+          throw new NotFoundException(
+            new ResponseDto(false, 'Attribute not found', 404),
+          );
+        }
+  
+        const categoryAttribute = this.categoryAttributeRepository.create({
+          category: category,
+          attribute: attribute,
+        });
+  
+        categoryAttributes.push(categoryAttribute);
+      }
+  
+      if (categoryAttributes.length > 0) {
+        await this.categoryAttributeRepository.save(categoryAttributes);
+      }
+    } else {
+      await this.categoryAttributeRepository.delete({ category: category });
+    }
+    
     return new ResponseDto<Category>(
       true,
       'Category updated successfully',
@@ -133,5 +212,20 @@ export class CategoryService {
 
     await this.categoryRepository.remove(category);
     return new ResponseDto(true, 'Category deleted successfully', 200);
+  }
+
+  async deleteIcon(id: number) {
+    const category = await this.categoryRepository.findOne({ where: { id } });
+    if (!category)
+      throw new NotFoundException(
+        new ResponseDto(false, 'Category not found', 404),
+      );
+
+    if (category.icon) {
+      category.icon = '';
+      await this.categoryRepository.save(category);
+    }
+
+    return new ResponseDto(true, 'Icon deleted successfully', 200);
   }
 }

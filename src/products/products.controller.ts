@@ -1,0 +1,125 @@
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Patch,
+  Param,
+  Delete,
+  UseInterceptors,
+  UploadedFiles,
+  UploadedFile,
+  Query,
+} from '@nestjs/common';
+import { ProductsService } from './products.service';
+import {
+  CreateProductAddonDto,
+  CreateProductDto,
+} from './dto/create-product.dto';
+import { UpdateProductDto } from './dto/update-product.dto';
+import { AnyFilesInterceptor, FileInterceptor } from '@nestjs/platform-express';
+import { CreateVariantDto, ProductVariantDto } from './dto/product-variant.dto';
+import { BulkProductUploadDto } from './dto/bulk-product.dto';
+import { PredefineProductDto } from './dto/predefine-product.dto';
+
+@Controller('products')
+export class ProductsController {
+  constructor(private readonly productsService: ProductsService) { }
+
+  @Post()
+  @UseInterceptors(AnyFilesInterceptor())
+  create(
+    @Body() createProductDto: CreateProductDto,
+    @UploadedFiles() files: Express.Multer.File[],
+  ) {
+    return this.productsService.create(createProductDto, files);
+  }
+
+  @Get()
+  findAll(
+    @Query('page') page: number = 1,
+    @Query('limit') limit: number = 10,
+    @Query('store_id') storeId: number,
+    @Query('type') type?: string,
+    @Query('group') group?: string,
+  ) {
+    return this.productsService.findAll(page, limit, +storeId, type, group);
+  }
+
+  @Get(':id')
+  findOne(@Param('id') id: string) {
+    return this.productsService.findOne(+id);
+  }
+
+  @Patch(':id')
+  @UseInterceptors(AnyFilesInterceptor())
+  update(
+    @Param('id') id: string,
+    @Body() updateProductDto: UpdateProductDto,
+    @UploadedFiles() files: Express.Multer.File[],
+  ) {
+    return this.productsService.update(+id, updateProductDto, files);
+  }
+
+  @Delete(':id')
+  remove(@Param('id') id: string) {
+    return this.productsService.remove(+id);
+  }
+
+  @Post(':id/variants')
+  @UseInterceptors(AnyFilesInterceptor())
+  async variants(
+    @Param('id') id: string,
+    @Body('variants') variants: CreateVariantDto[],
+    @UploadedFiles() files: Express.Multer.File[],
+  ) {
+    if (files?.length) {
+      variants.forEach((variant, index) => {
+        const imageFile = files.find(
+          (f) => f.fieldname === `variants[${index}][image]`,
+        );
+        if (imageFile) {
+          variant.image = imageFile;
+        }
+      });
+    }
+    return this.productsService.variants(+id, variants, files);
+  }
+
+  @Post('bulk-upload')
+  @UseInterceptors(FileInterceptor('file'))
+  async bulkUpload(
+    @Body() bulkProductUploadDto: BulkProductUploadDto,
+    @UploadedFile() file: Express.Multer.File,
+  ) {
+    return this.productsService.bulkUpload(bulkProductUploadDto, file);
+  }
+
+  @Post(':id/addons')
+  async addons(
+    @Param('id') id: string,
+    @Body() createProductAddonDto: CreateProductAddonDto,
+  ) {
+    return this.productsService.addons(+id, createProductAddonDto);
+  }
+
+  @Delete(':id/addons/:addon_id')
+  async deleteAddon(
+    @Param('id') id: string,
+    @Param('addon_id') addonId: string,
+  ) {
+    return this.productsService.deleteAddon(+id, +addonId);
+  }
+
+  @Delete(':id/delete-image')
+  async deleteImage(@Param('id') id: number) {
+    return this.productsService.deleteImage(+id);
+  }
+
+  @Post(':storeid/predefine-product-upload')
+  async productUpload(
+    @Param('storeid') storeId: number,
+    @Body() data: PredefineProductDto[]) {
+    return this.productsService.productUpload(storeId, data);
+  }
+}

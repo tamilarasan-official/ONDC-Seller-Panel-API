@@ -22,11 +22,7 @@ export class ProductCategoriesController {
   ) {}
 
   @Post()
-  @UseInterceptors(
-    FileInterceptor('icon', {
-      storage: new UploadService().getMulterOptions('icons').storage,
-    }),
-  )
+  @UseInterceptors(FileInterceptor('icon'))
   async create(
     @UploadedFile() file: Express.Multer.File,
     @Body() createProductCategoryDto: CreateProductCategoryDto,
@@ -45,6 +41,7 @@ export class ProductCategoriesController {
   }
 
   @Patch(':id')
+  @UseInterceptors(FileInterceptor('icon'))
   async update(
     @Param('id') id: string,
     @Body() updateProductCategoryDto: UpdateProductCategoryDto,
@@ -56,5 +53,10 @@ export class ProductCategoriesController {
   @Delete(':id')
   async remove(@Param('id') id: string) {
     return this.productCategoriesService.remove(+id);
+  }
+
+  @Delete(':id/delete-icon')
+  async deleteIcon(@Param('id') id: string) {
+    return this.productCategoriesService.deleteIcon(+id);
   }
 }
