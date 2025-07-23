@@ -21,7 +21,13 @@ async function bootstrap() {
 
   const allowedOrigins = [
     'https://admindemo.valardigital.in',
-    'https://registerdemo.valardigital.in',
+    'https://adminuat.valardigital.in',
+    'https://ondcstg.squadcube.in',
+    'https://ondcbeta.squadcube.in',
+    'https://ondcvalarbeta.squadcube.in',
+    'https://ondcbeta.valardigital.in',
+    'https://ondc.valardigital.in',
+    'https://admin.valardigital.in',
   ];
 
   app.enableCors({
