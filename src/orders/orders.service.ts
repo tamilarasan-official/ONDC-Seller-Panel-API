@@ -356,8 +356,7 @@ export class OrdersService {
         type: 'bill',
       };
 
-      await this.invoiceService.generate(generateInvoiceDto);
-      await this.updateOrderStatus(order.id);
+      await this.generateInvoice(generateInvoiceDto);
     }
     const orderDetails = await this.findOne(order.id)
     return new ResponseDto(true, `Order created successfully`, 201, orderDetails.data);
@@ -673,6 +672,8 @@ export class OrdersService {
             orderItem.cancelled_quantity += item.quantity;
           } else {
             orderItem.billed_quantity += item.quantity;
+            console.log('item.quantity: ', item.quantity);
+            console.log('orderItem.billed_quantity: ', orderItem.billed_quantity);
           }
 
           await this.orderItemRepository.save(orderItem);
@@ -905,46 +906,5 @@ export class OrdersService {
     }
 
     return new ResponseDto(true, 'Invoice Created Successfully', 200);
-  }
-
-  async cancelOrder(id: number) {
-    const order = await this.orderRepository.findOne({
-      where: { id },
-      relations: ['order_items', 'order_items.product'],
-    });
-
-    if (!order) {
-      throw new NotFoundException(`Order with ID ${id} not found`);
-    }
-
-    if (order.status === 'cancelled') {
-      throw new BadRequestException('Order is already cancelled');
-    }
-
-    if (order.status === 'billed') return new ResponseDto(
-      false,
-      `Order cancellation not applicable`,
-      400,
-    );
-
-    const nonCancellableItems = order.order_items.filter(
-      (item) => item.product && !item.product.is_cancellable,
-    );
-
-    if (nonCancellableItems.length > 0) {
-
-      const productIds = nonCancellableItems.map((item) => item.product.id);
-
-      return new ResponseDto(
-        false,
-        `The following product(s) in the order are not cancellable: [${productIds.join(', ')}]`,
-        400,
-      );
-    }
-
-    order.status = 'cancelled';
-    await this.orderRepository.save(order);
-
-    return new ResponseDto(true, 'Order cancelled successfully', 200);
   }
 }

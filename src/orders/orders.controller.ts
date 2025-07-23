@@ -64,9 +64,4 @@ export class OrdersController {
   returnInvoice(@Body() returnInvoiceDto: ReturnInvoiceDto) {
     return this.ordersService.returnInvoice(returnInvoiceDto);
   }
-
-  @Patch(':id/cancel')
-  cancelOrder(@Param('id') id: number) {
-    return this.ordersService.cancelOrder(id);
-  }
 }
