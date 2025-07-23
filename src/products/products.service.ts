@@ -967,12 +967,6 @@ export class ProductsService {
           'Instructions',
         ];
 
-        // if (dto.category_id === 16) {
-        //   conditionallyOptionalFields.push('Product Type');
-        // } else if (dto.category_id === 330) {
-        //   conditionallyOptionalFields.push('Food Type');
-        // }
-
         const categoryName = storeCategory.name?.toLowerCase();
 
         switch (categoryName) {
