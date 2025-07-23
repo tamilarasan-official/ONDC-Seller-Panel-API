@@ -1223,16 +1223,8 @@ export class ProductsService {
           'Product Category': error.rowData.category || 'Not specified',
         };
 
-        const validationStatus = {};
-        Object.keys(error.rowData).forEach((field) => {
-          validationStatus[`${field}_validation`] = error.errors[field]
-            ? 'Failed'
-            : 'Passed';
-        });
-
         return {
           ...errorDetails,
-          ...validationStatus,
         };
       });
 
