@@ -717,8 +717,17 @@ export class StoresService {
       }
 
       // Extract nested properties and update store
-      const { config, timing, deliveryType, ...filteredUpdateDto } =
-        updateStoreDto;
+      const {
+        config,
+        timing,
+        deliveryType,
+        logo,
+        categoryId,
+        address,
+        bankDetail,
+        kycDocument,
+        ...filteredUpdateDto
+      } = updateStoreDto;
       Object.assign(store, filteredUpdateDto);
       await this.storeRepository.save(store);
 
