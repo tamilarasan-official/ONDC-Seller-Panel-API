@@ -28,6 +28,8 @@ async function bootstrap() {
     'https://ondcbeta.valardigital.in',
     'https://ondc.valardigital.in',
     'https://admin.valardigital.in',
+    'http://localhost:3000',
+    'http://localhost:3001'
   ];
 
   app.enableCors({

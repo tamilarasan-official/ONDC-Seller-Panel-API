@@ -68,7 +68,7 @@ export class InvoicesService {
     private readonly productAddonRepository: Repository<ProductAddon>,
 
     private readonly configService: ConfigService,
-  ) {}
+  ) { }
 
   async generate(generateInvoiceDto: GenerateInvoiceDto) {
     const { order_id, items, cancel_reason_id, type } = generateInvoiceDto;
@@ -391,7 +391,7 @@ export class InvoicesService {
 
     const env: any = this.configService.get<string>('NODE_ENV')?.toLowerCase();
 
-    if (['local', 'dev', 'demo'].includes(env)) {
+    if (!['prod'].includes(env)) {
       const dummyResponse = {
         isSelfWbn: true,
         remark: 'Successfully created shipment',
@@ -411,7 +411,7 @@ export class InvoicesService {
       return dummyResponse;
     }
 
-    const response = await postToLogistics('/goswift/shipments', payload);
+    const response = await postToLogistics('goswift/shipments', payload);
     invoice.tracking_id = response.data.tracking_id;
     invoice.status = 'packed';
     await this.invoiceRepository.save(invoice);
@@ -437,7 +437,7 @@ export class InvoicesService {
 
     let response: Buffer;
 
-    if (['local', 'dev', 'demo'].includes(env)) {
+    if (!['prod'].includes(env)) {
       const dummyPath = path.join(__dirname, '..', '..', '..', 'uploads', 'packing-labels', 'c81d0b67-6696-4bd9-a17e-d4c4c66c80db.pdf');
       if (!fs.existsSync(dummyPath)) {
         throw new NotFoundException('File not found in assets directory');
@@ -445,7 +445,7 @@ export class InvoicesService {
       response = fs.readFileSync(dummyPath);
     } else {
       const realResponse = await postToLogistics(
-        '/goswift/shipments/packing-label',
+        'goswift/shipments/packing-label',
         {
           ids: [invoice.tracking_id],
         },
@@ -498,7 +498,7 @@ export class InvoicesService {
 
     let cancelResponse: any;
 
-    if (['local', 'dev', 'demo'].includes(env)) {
+    if (!['prod'].includes(env)) {
       cancelResponse = {
         tracking_id: invoice.tracking_id,
         status: 'cancelled',
@@ -507,7 +507,7 @@ export class InvoicesService {
       };
     } else {
       cancelResponse = await postToLogistics(
-        `/goswift/shipments/${invoice.tracking_id}/cancel`,
+        `goswift/shipments/${invoice.tracking_id}/cancel`,
       );
     }
 
