@@ -22,5 +22,5 @@ jobs:
 
       - name: Deploy to Dev Server
         run: |
-          ssh ${{ secrets.DEV_SERVER_USER }}@${{ secrets.DEV_SERVER_HOST }} "bash ~/deployments/preprod/ondcdemo_admin_api.sh"
+          ssh ${{ secrets.DEV_SERVER_USER }}@${{ secrets.DEV_SERVER_HOST }} "bash ~/deployments/preprod/ondcdemo-admin-api.sh.sh"
           echo "✅ ONDC Seller Admin API - Demo deployment complete!"
