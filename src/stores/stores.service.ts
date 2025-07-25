@@ -619,27 +619,30 @@ export class StoresService {
     });
   }
 
-  async findOne(id: number) {
-    const store = await this.storeRepository.findOne({
-      where: { id },
-      relations: [
-        'category',
-        'category.attributes',
-        'category.attributes.attribute',
-        'address',
-        'bankDetail',
-        'availableDays',
-        'kycDocument',
-        'holidays',
-        'timing',
-        'config',
-        'config.pincodes',
-        'deliveryType',
-        'deliveryType.deliveryCharges',
-        'config.zones',
-        'config.zones.cities',
-      ],
-    });
+  async findOne(id: number): Promise<ResponseDto<any>> {
+    const store = await this.storeRepository
+      .createQueryBuilder('store')
+      .leftJoinAndSelect('store.category', 'category')
+      .leftJoinAndSelect('category.attributes', 'categoryAttributes')
+      .leftJoinAndSelect('categoryAttributes.attribute', 'attribute')
+
+      .leftJoinAndSelect('store.address', 'address')
+      .leftJoinAndSelect('store.bankDetail', 'bankDetail')
+      .leftJoinAndSelect('store.availableDays', 'availableDays')
+      .leftJoinAndSelect('store.kycDocument', 'kycDocument')
+      .leftJoinAndSelect('store.holidays', 'holidays')
+      .leftJoinAndSelect('store.timing', 'timing')
+
+      .leftJoinAndSelect('store.config', 'config')
+      .leftJoinAndSelect('config.pincodes', 'pincodes')
+      .leftJoinAndSelect('config.zones', 'zones')
+      .leftJoinAndSelect('zones.cities', 'cities')
+
+      .leftJoinAndSelect('store.deliveryType', 'deliveryType')
+      .leftJoinAndSelect('deliveryType.deliveryCharges', 'deliveryCharges')
+
+      .where('store.id = :id', { id })
+      .getOne();
 
     if (!store) {
       throw new NotFoundException(

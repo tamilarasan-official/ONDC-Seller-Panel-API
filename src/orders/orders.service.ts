@@ -672,8 +672,6 @@ export class OrdersService {
             orderItem.cancelled_quantity += item.quantity;
           } else {
             orderItem.billed_quantity += item.quantity;
-            console.log('item.quantity: ', item.quantity);
-            console.log('orderItem.billed_quantity: ', orderItem.billed_quantity);
           }
 
           await this.orderItemRepository.save(orderItem);
