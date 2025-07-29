@@ -254,38 +254,6 @@ export class StoresService {
 
       const createdStore = await this.findOne(store.id);
 
-      const createUser = await this.userService.create({
-        name: createStoreDto.bankDetail.account_holder_name,
-        email: createStoreDto.address.email,
-        phone_number: createStoreDto.address.phone_number,
-        stores: [store.id],
-        role: 3,
-      });
-
-      if (!createUser) {
-        throw new ResponseDto(false, 'Error creating user', 400);
-      }
-
-      const createdUserPassword = createUser.data?.plain;
-
-      setImmediate(() => {
-        this.mailService
-          .storeCreation(createStoreDto.address.email, {
-            id: store.id,
-            name: createStoreDto.name,
-            city: createStoreDto.address.city,
-            state: createStoreDto.address.state,
-            logo: store.logo,
-            email: createStoreDto.address.email,
-            category: store.category.name,
-            created_at: store.created_at.toLocaleDateString('en-GB'),
-            password: createdUserPassword,
-          })
-          .catch((err) => {
-            console.error('Error sending store creation email:', err.message);
-          });
-      });
-
       return createdStore;
     } catch (error) {
       if (queryRunner.isTransactionActive) {
@@ -583,6 +551,7 @@ export class StoresService {
   async findAll(
     page: number = 1,
     limit: number = 10,
+    group: string,
     user?: any,
   ): Promise<ResponseDto<any>> {
     const where: any = {};
@@ -596,19 +565,38 @@ export class StoresService {
       where.id = In(user.stores);
     }
 
-    const [stores, total] = await this.storeRepository.findAndCount({
-      where,
-      relations: ['category', 'address'],
-      skip: (page - 1) * limit,
-      take: limit,
-      order: { id: 'DESC' },
-    });
+    const queryBuilder = this.storeRepository
+      .createQueryBuilder('store')
+      .leftJoinAndSelect('store.category', 'category')
+      .leftJoinAndSelect('store.address', 'address');
 
-    if (!stores || stores.length === 0) {
-      return new ResponseDto(false, 'No stores found', 404, null);
+    if (
+      user &&
+      user.roles &&
+      user.stores &&
+      user.roles.some((r) => r === 3 || r === 4)
+    ) {
+      queryBuilder.where('store.id IN (:...storeIds)', { storeIds: user.stores });
     }
 
-    const storeList = DtoFactory.storeListDtoArray(stores);
+    queryBuilder.orderBy('store.id', 'DESC');
+
+    let results: Store[] = [];
+    let total = 0;
+
+    total = await queryBuilder.getCount();
+
+    if (!group || group !== 'all') {
+      queryBuilder.skip((page - 1) * limit).take(limit);
+    }
+
+    results = await queryBuilder.getMany();
+
+    if (!results.length) {
+      return new ResponseDto(true, 'No stores found', 200, []);
+    }
+
+    const storeList = DtoFactory.storeListDtoArray(results);
 
     return new ResponseDto(true, 'Stores retrieved successfully', 200, {
       stores: storeList,

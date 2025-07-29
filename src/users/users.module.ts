@@ -11,7 +11,7 @@ import { MailService } from 'src/shared/mail.service';
 @Module({
   imports: [TypeOrmModule.forFeature([Store, User, Role, UserStore])],
   controllers: [UsersController],
-  providers: [UsersService],
+  providers: [UsersService, MailService],
   exports: [UsersService]
 })
 export class UsersModule {}

@@ -11,6 +11,7 @@ import { Store } from 'src/stores/entities/store.entity';
 import { DtoFactory } from 'src/shared/mappers/factory.util';
 import { Role } from 'src/roles/entities/role.entity';
 import { UserRole } from 'src/config/constants';
+import { MailService } from 'src/shared/mail.service';
 
 @Injectable()
 export class UsersService {
@@ -24,6 +25,8 @@ export class UsersService {
     @InjectRepository(Store)
     private readonly storeRepository: Repository<Store>,
     private dataSource: DataSource,
+    private readonly mailService: MailService,
+
   ) { }
 
   async create(createUserDto: CreateUserDto) {
@@ -31,6 +34,13 @@ export class UsersService {
     const plainPassword = Math.random().toString(36).slice(-8);
     const hashedPassword = await bcrypt.hash(plainPassword, 10);
 
+    const existingUser = await this.userRepository.findOne({
+      where: [{ email: createUserDto.email }, { phone_number: createUserDto.phone_number }],
+    });
+
+    if (existingUser) {
+      return new ResponseDto(false, 'User already exists with this email or phone number', 400);
+    }
 
     const user = this.userRepository.create({
       name: createUserDto.name,
@@ -69,9 +79,18 @@ export class UsersService {
       }
     }
 
-    return new ResponseDto(true, 'User created successfully', 201, {
-      plain: plainPassword,
-    });
+    setImmediate(() => {
+        this.mailService
+          .storeCreation(createUserDto.email, {
+            email: createUserDto.email,
+            password: plainPassword,
+          })
+          .catch((err) => {
+            console.error('Error sending store creation email:', err.message);
+          });
+      });
+
+    return new ResponseDto(true, 'User created successfully', 201, user);
   }
 
   async createUser(createUserDto: CreateUserDto) {
