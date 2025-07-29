@@ -611,6 +611,7 @@ export class StoresService {
     const store = await this.storeRepository
       .createQueryBuilder('store')
       .leftJoinAndSelect('store.category', 'category')
+      .leftJoinAndSelect('category.productCategories', 'productCategories') 
       .leftJoinAndSelect('category.attributes', 'categoryAttributes')
       .leftJoinAndSelect('categoryAttributes.attribute', 'attribute')
 
