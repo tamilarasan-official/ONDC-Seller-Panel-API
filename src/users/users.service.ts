@@ -12,6 +12,7 @@ import { DtoFactory } from 'src/shared/mappers/factory.util';
 import { Role } from 'src/roles/entities/role.entity';
 import { UserRole } from 'src/config/constants';
 import { MailService } from 'src/shared/mail.service';
+import { ConfigService } from '@nestjs/config';
 
 @Injectable()
 export class UsersService {
@@ -26,6 +27,7 @@ export class UsersService {
     private readonly storeRepository: Repository<Store>,
     private dataSource: DataSource,
     private readonly mailService: MailService,
+    private readonly configService: ConfigService,
 
   ) { }
 
@@ -79,18 +81,21 @@ export class UsersService {
       }
     }
 
+    const frontendUrl = this.configService.get('FRONTEND_URL');
+
     setImmediate(() => {
         this.mailService
-          .storeCreation(createUserDto.email, {
+          .userCreation(createUserDto.email, {
             email: createUserDto.email,
             password: plainPassword,
+            loginUrl: frontendUrl,
           })
           .catch((err) => {
             console.error('Error sending store creation email:', err.message);
           });
       });
 
-    return new ResponseDto(true, 'User created successfully', 201, user);
+    return new ResponseDto(true, 'User created successfully', 201);
   }
 
   async createUser(createUserDto: CreateUserDto) {

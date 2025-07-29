@@ -49,6 +49,7 @@ export class MailService {
         context: {
           email: userDetails.email,
           password: userDetails.password,
+          loginUrl: userDetails.loginUrl,
         },
       });
 
