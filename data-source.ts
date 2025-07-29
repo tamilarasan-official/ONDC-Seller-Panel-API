@@ -3,7 +3,7 @@ import { join } from 'path';
 import * as dotenv from 'dotenv';
 
 dotenv.config({
-  path: `.env.${process.env.NODE_ENV}`,
+  path: `.env`,
 });
 
 export const AppDataSource = new DataSource({
