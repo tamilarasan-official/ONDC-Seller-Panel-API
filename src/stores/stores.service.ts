@@ -238,7 +238,7 @@ export class StoresService {
 
         await queryRunner.manager.save(storeConfig);
       }
-      
+
       if (files?.length) {
         const fileFields = ['logo'];
         for (const file of files) {
@@ -1005,4 +1005,15 @@ export class StoresService {
 
     return new ResponseDto(true, 'Image deleted successfully', 200);
   }
+
+  async getStoreList(): Promise<ResponseDto<any>> {
+    const stores = await this.storeRepository
+      .createQueryBuilder('store')
+      .select(['store.id', 'store.name'])
+      .orderBy('store.name', 'ASC')
+      .getMany();
+
+    return new ResponseDto(true, 'Store list fetched successfully', 200, stores);
+  }
+
 }

@@ -42,6 +42,11 @@ export class StoresController {
     return this.storesService.findAll(page, limit, req.user);
   }
 
+  @Get('list')
+  getStoreList() {
+    return this.storesService.getStoreList();
+  }
+
   @Get(':id')
   findOne(@Param('id', ParseIntPipe) id: number) {
     return this.storesService.findOne(id);
@@ -61,4 +66,6 @@ export class StoresController {
   async deleteImage(@Param('id') id: number) {
     return this.storesService.deleteImage(id);
   }
+
+
 }

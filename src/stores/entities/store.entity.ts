@@ -13,6 +13,7 @@ import { StoreConfig } from './store-config.entity';
 import { Product } from 'src/products/entities/product.entity';
 import { StoreDeliveryChargeType } from './store-delivery-charge-type.entity';
 import { Order } from 'src/orders/entities/order.entity';
+import { Attribute } from 'src/attributes/entities/attribute.entity';
 
 @Entity()
 export class Store {
@@ -141,6 +142,9 @@ export class Store {
 
   @Column({ type: 'varchar', nullable: true, length: 255 })
   aadhar_no?: string;
+
+  @OneToMany(() => Attribute, (attribute) => attribute.store)
+  attributes: Attribute[];
 
   @CreateDateColumn({ type: 'timestamp', default: () => 'CURRENT_TIMESTAMP' })
   created_at: Date;
