@@ -93,11 +93,11 @@ export class Product {
   @Column({ type: 'varchar', length: 10, default: 'cm' })
   dimension_uom: string;
 
-  @Column({ type: 'decimal', precision: 10, scale: 2, default: 0 })
-  weight: number;
+  @Column({ type: 'decimal', precision: 10, scale: 2, nullable: true })
+  weight?: number;
 
-  @Column({ type: 'varchar', length: 10, default: 'kg' })
-  weight_uom: string;
+  @Column({ type: 'varchar', length: 10, nullable: true })
+  weight_uom?: string;
 
   @Column({ type: 'boolean', default: false })
   is_cancellable: boolean;

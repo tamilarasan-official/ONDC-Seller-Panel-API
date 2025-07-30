@@ -914,23 +914,6 @@ export class ProductsService {
         }
       }
 
-
-      // const booleanFields = [
-      //   'status',
-      //   'is_cancellable',
-      //   'is_returnable',
-      //   'have_variant',
-      //   'is_addon_item',
-      // ];
-      // for (const field of booleanFields) {
-      //   if (product[field] !== undefined && product[field] !== '') {
-      //     const value = String(product[field]).toLowerCase();
-      //     if (!['true', 'false', '0', '1', 'yes', 'no'].includes(value)) {
-      //       rowErrors[field] = `${field} must be a boolean value`;
-      //     }
-      //   }
-      // }
-
       ['is_cancellable', 'is_returnable'].forEach((field) => {
         const value = product[field];
         if (value !== undefined && value !== '') {
@@ -1112,21 +1095,13 @@ export class ProductsService {
           rowData: product,
         });
       } else {
-        // const convertToBoolean = (value: any) => {
-        //   if (typeof value === 'boolean') return value;
-        //   if (typeof value === 'string') {
-        //     const lowered = value.toLowerCase();
-        //     return ['true', '1', 'yes'].includes(lowered);
-        //   }
-        //   return false;
-        // };
+        
         const convertYesNoToBoolean = (value: any) => {
           if (typeof value === 'string') {
             const trimmed = value.trim().toLowerCase();
             if (trimmed === 'yes') return true;
             if (trimmed === 'no') return false;
           }
-          // throw new Error(`Value "${value}" is not valid. Only "Yes" or "No" are allowed.`);
         };
 
         let gst_price = 0;
@@ -1142,13 +1117,13 @@ export class ProductsService {
         const newProduct: Partial<Product> = {
           store,
           category: productCategory,
-          name: String(product.name),
-          short_description: String(product.short_description || null),
-          long_description: String(product.long_description || null),
-          barcode: String(product.barcode),
-          brand: String(customFields.manufacturer_name || ''),
+          name: product.name,
+          short_description: product?.short_description ?? null,
+          long_description: product?.long_description ?? null,
+          barcode: product?.barcode ?? null,
+          brand: String(customFields.manufacturer_name) ?? '',
           sequence: typeof product.sequence === 'number' ? product.sequence : 0,
-          status: convertYesNoToBoolean(product.status ?? true),
+          status: convertYesNoToBoolean(product?.status) ?? true,
 
           original_price:
             typeof product.original_price === 'number'
@@ -1179,9 +1154,9 @@ export class ProductsService {
           length: typeof product.length === 'number' ? product.length : 0,
           breadth: typeof product.breadth === 'number' ? product.breadth : 0,
           height: typeof product.height === 'number' ? product.height : 0,
-          dimension_uom: String(product.dimension_uom || 'cm'),
-          weight: typeof product.weight === 'number' ? product.weight : 0,
-          weight_uom: String(product.weight_uom || 'kg'),
+          dimension_uom: String(product?.dimension_uom) ?? 'cm',
+          weight: product?.weight ?? null,
+          weight_uom: product?.weight_uom ?? null,
 
           is_cancellable: convertYesNoToBoolean(product.is_cancellable),
           is_returnable: convertYesNoToBoolean(product.is_returnable),
@@ -1194,8 +1169,8 @@ export class ProductsService {
               ? product.shipment_buffer_window
               : 0,
 
-          uom: String(product.uom || 'unit'),
-          uom_value: Number(product.uom_value || 0),
+          uom: String(product?.uom) ?? 'unit',
+          uom_value: Number(product?.uom_value) ?? 0,
 
           manufacturer: productManufacturer,
           have_variant: convertYesNoToBoolean(product.have_variant),
