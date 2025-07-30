@@ -41,7 +41,7 @@ export class UsersService {
     });
 
     if (existingUser) {
-      return new ResponseDto(false, 'User already exists with this email or phone number', 400);
+      throw new ResponseDto(false, 'User already exists with this email or phone number', 400);
     }
 
     const user = this.userRepository.create({
