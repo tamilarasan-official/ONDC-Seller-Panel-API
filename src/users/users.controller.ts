@@ -29,9 +29,10 @@ export class UsersController {
     return this.usersService.createUser(createUserDto);
   }
 
+  @UseGuards(JwtAuthGuard)
   @Get()
-  findAll(@Query('page') page: number, @Query('limit') limit: number) {
-    return this.usersService.findAll(page, limit);
+  findAll(@Query('page') page: number, @Query('limit') limit: number, @Req() req) {
+    return this.usersService.findAll(page, limit, req.user);
   }
 
   @Get(':id')
