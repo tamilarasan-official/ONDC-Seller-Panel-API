@@ -382,7 +382,7 @@ export class OrdersService {
       this.mailService
         .orderNotification(store.address.email, formatOrderData)
         .catch((err) => {
-          console.error('Error sending store creation email:', err.message);
+          console.error('Error sending order notification email:', err.message);
         });
     });
 
