@@ -1225,7 +1225,8 @@ export class ProductsService {
             : [];
 
         if (imageUrls.length > 0) {
-          product.thumbnail_image = rawRow['Images'][0];
+          product.thumbnail_image = imageUrls[0];
+
           const productImages = await this.createProductImages(
             product,
             imageUrls,
