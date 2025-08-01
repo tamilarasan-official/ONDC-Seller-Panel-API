@@ -525,6 +525,7 @@ export class DtoFactory {
           .map((userStore) => userStore.store)
           .filter((store) => store !== undefined),
       ),
+      status: user.status,
     };
   }
 
