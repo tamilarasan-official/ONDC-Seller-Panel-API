@@ -142,6 +142,10 @@ export class Product {
   @Column({ type: 'boolean', default: false})
   is_addon_item: boolean;
 
+  @Column({ type: 'varchar', length: 50, nullable: true })
+  @Index()
+  reference_code: string;
+
   @OneToMany(() => ProductImage, (image) => image.product, { cascade: true, eager: true })
   images: ProductImage[];
 
