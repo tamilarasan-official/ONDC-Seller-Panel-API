@@ -471,6 +471,10 @@ export class RegisterStoreDto {
 
   @IsOptional()
   @IsString()
+  display_name?: string;
+
+  @IsOptional()
+  @IsString()
   logo?: string;
 
   @IsOptional()
