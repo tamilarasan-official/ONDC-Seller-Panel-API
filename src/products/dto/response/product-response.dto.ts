@@ -15,6 +15,18 @@ export class ProductListResponseDto {
     variants: ProductVariantResponseDto[];
 }   
 
+export class ProductBasicResponseDto {
+    id: number;
+    name: string;
+    thumbnail_image: string;
+    original_price: number;
+    price: number;
+    discount_type: string;
+    discount_value: number;
+    stock: number;
+    status: boolean;
+}
+
 export class ProductVariantResponseDto {
     id: number;
     fid: string;
