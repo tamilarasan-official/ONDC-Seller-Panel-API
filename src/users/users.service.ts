@@ -55,6 +55,7 @@ export class UsersService {
       email: createUserDto.email,
       phone_number: createUserDto.phone_number,
       password: hashedPassword,
+      status: 'active',
     });
 
     const role = await this.roleRepository.findOne({
@@ -178,6 +179,7 @@ export class UsersService {
         phone_number: createUserDto.phone_number,
         password: hashedPassword,
         roles: [role],
+        status: 'active',
       });
 
       const savedUser = await queryRunner.manager.save(user);

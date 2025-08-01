@@ -36,6 +36,10 @@ export class CreateUserDto {
   @IsOptional()
   @IsString()
   password?: string;
+
+  @IsOptional()
+  @IsString()
+  status?: string;
 }
 
 export class ChangePasswordDto {
