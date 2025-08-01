@@ -1,4 +1,9 @@
-import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { UpdateOrderDto } from './dto/update-order.dto';
 import { CartDto } from './dto/cart.dto';
@@ -25,6 +30,7 @@ import { ProductInventory } from 'src/products/entities/product-inventory.entity
 import { StockService } from 'src/shared/stock.service';
 import { ProductVariant } from 'src/products/entities/product-variants.entity';
 import { ProductAddon } from 'src/products/entities/product-addon.entity';
+import { MailService } from 'src/shared/mail.service';
 @Injectable()
 export class OrdersService {
   constructor(
@@ -70,7 +76,9 @@ export class OrdersService {
     private readonly productAddonRepository: Repository<ProductAddon>,
 
     private readonly stockService: StockService,
-  ) { }
+
+    private readonly mailService: MailService,
+  ) {}
 
   async create(createOrderDto: CreateOrderDto) {
     const order = this.orderRepository.create(createOrderDto);
@@ -273,7 +281,11 @@ export class OrdersService {
           product_addon: addon ?? undefined,
           fid: variant ? variant.fid : addon ? addon.fid : product.fid,
           order,
-          product_name: variant ? variant.name : addon ? addon.addon.name : product.name,
+          product_name: variant
+            ? variant.name
+            : addon
+              ? addon.addon.name
+              : product.name,
           quantity: item.quantity,
           original_price: originalPrice,
           price: basePrice,
@@ -342,7 +354,37 @@ export class OrdersService {
       shipping_charge: shippingCharge,
     });
 
-    await this.orderRepository.save(order);
+    const savedOrder = await this.orderRepository.save(order);
+
+    const orderData = await this.orderRepository
+      .createQueryBuilder('order')
+      .leftJoinAndSelect('order.customer', 'customer')
+      .leftJoinAndSelect('customer.billing_address', 'billing_address')
+      .leftJoinAndSelect('order.order_items', 'order_items')
+      .leftJoinAndSelect('order_items.product', 'product')
+      .leftJoinAndSelect('order_items.product_variant', 'product_variant')
+      .leftJoinAndSelect('product_variant.product', 'variant_product')
+      .leftJoinAndSelect('order_items.product_addon', 'product_addon')
+      .leftJoinAndSelect('product_addon.product', 'addon_product')
+      .leftJoinAndSelect('product_addon.addon', 'addon')
+      .leftJoinAndSelect('order.shipping_address', 'shipping_address')
+      .where('order.id = :id', { id: savedOrder.id })
+      .orderBy('order.id', 'DESC')
+      .getOne();
+
+    if (!orderData) {
+      throw new NotFoundException(`Order with id ${savedOrder.id} not found`);
+    }
+
+    const formatOrderData = DtoFactory.orderDto(orderData);
+
+    setImmediate(() => {
+      this.mailService
+        .orderNotification(store.address.email, formatOrderData)
+        .catch((err) => {
+          console.error('Error sending store creation email:', err.message);
+        });
+    });
 
     if (store.config.is_auto_invoice) {
       const generateInvoiceDto: GenerateInvoiceDto = {
@@ -358,8 +400,13 @@ export class OrdersService {
 
       await this.generateInvoice(generateInvoiceDto);
     }
-    const orderDetails = await this.findOne(order.id)
-    return new ResponseDto(true, `Order created successfully`, 201, orderDetails.data);
+    const orderDetails = await this.findOne(order.id);
+    return new ResponseDto(
+      true,
+      `Order created successfully`,
+      201,
+      orderDetails.data,
+    );
   }
 
   async findAll(page: number = 1, limit: number = 10, storeId?: number) {
@@ -605,8 +652,7 @@ export class OrdersService {
         products.sub_total += item.prices.price * item.quantity;
         products.total_tax += item.gst_amount;
         products.discount_total += item.discount_amount;
-        products.total =
-          products.sub_total + products.total_tax;
+        products.total = products.sub_total + products.total_tax;
         return products;
       },
       {

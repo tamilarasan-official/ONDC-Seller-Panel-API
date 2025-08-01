@@ -1,0 +1,331 @@
+<html>
+  <head>
+    <meta charset='UTF-8' />
+    <title>New Order Received - #{{order.id}}</title>
+  </head>
+  <body
+    style='font-family: Arial, sans-serif; background-color: #f2f4f6; margin: 0; padding: 0;'
+  >
+    <table width='100%' cellpadding='0' cellspacing='0'>
+      <tr>
+        <td align='center' style='padding: 40px 0;'>
+          <table
+            width='600'
+            cellpadding='0'
+            cellspacing='0'
+            style='background-color: #ffffff; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1);'
+          >
+            <!-- Header with Logo -->
+            <tr>
+              <td align='center' style='padding: 30px;'>
+                <img
+                  src='{{order.store_data.logo}}'
+                  alt='{{order.store_data.name}}'
+                  width='120'
+                  style='margin-bottom: 15px;'
+                />
+                <h2 style='color: #2c3e50;'>🎉 New Order Received!</h2>
+                <p style='font-size: 16px; color: #333;'>You have received a new
+                  order. Please review the details below and
+                  prepare for fulfillment.</p>
+              </td>
+            </tr>
+
+            <!-- Order Summary -->
+            <tr>
+              <td style='padding: 0 30px 20px 30px;'>
+                <table
+                  width='100%'
+                  style='border: 1px solid #eee; border-radius: 6px;'
+                >
+                  <tr style='background-color: #f8f9fa;'>
+                    <td style='padding: 15px; border-bottom: 1px solid #eee;'>
+                      <h3 style='margin: 0; font-size: 18px; color: #333;'>Order
+                        Summary</h3>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td style='padding: 15px;'>
+                      <table width='100%' style='font-size: 14px; color: #666;'>
+                        <tr>
+                          <td style='padding: 5px 0; width: 140px;'><strong
+                            >Order Number:</strong></td>
+                          <td
+                            style='padding: 5px 0; font-weight: bold; color: #333;'
+                          >#ORD-{{order.id}}</td>
+                        </tr>
+                        <tr>
+                          <td style='padding: 5px 0;'><strong>Order Date:</strong></td>
+                          <td style='padding: 5px 0;'>{{order.order_date}}</td>
+                        </tr>
+                        <tr>
+                          <td style='padding: 5px 0;'><strong>Order Total:</strong></td>
+                          <td
+                            style='padding: 5px 0; font-weight: bold; font-size: 16px; color: #28a745;'
+                          >₹{{order.total_amount}}</td>
+                        </tr>
+                        <tr>
+                          <td style='padding: 5px 0;'><strong>Payment Status:</strong></td>
+                          <td style='padding: 5px 0;'>
+                            <span
+                              style='background-color: #d4edda; color: #155724; padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: bold;'
+                            >
+                              PAID
+                            </span>
+                          </td>
+                        </tr>
+                        <tr>
+                          <td style='padding: 5px 0;'><strong>Payment Method:</strong></td>
+                          <td style='padding: 5px 0;'>{{order.payment_method}}</td>
+                        </tr>
+                      </table>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+
+            <!-- Shipping Details -->
+            <tr>
+              <td style='padding: 0 30px 20px 30px;'>
+                <table width='100%' cellpadding='0' cellspacing='0'>
+                  <tr>
+                    <td
+                      width='48%'
+                      style='vertical-align: top; padding-right: 10px;'
+                    >
+                      <table
+                        width='100%'
+                        style='border: 1px solid #eee; border-radius: 6px;'
+                      >
+                        <tr style='background-color: #f8f9fa;'>
+                          <td
+                            style='padding: 15px; border-bottom: 1px solid #eee;'
+                          >
+                            <h3
+                              style='margin: 0; font-size: 16px; color: #333;'
+                            >🚚 Billing Address</h3>
+                          </td>
+                        </tr>
+                        <tr>
+                          <td
+                            style='padding: 15px; font-size: 14px; color: #666; line-height: 1.5;'
+                          >
+                            <strong>{{order.customer.name}}</strong><br />
+                            {{order.customer.billing_address.address1}}<br />
+                            {{order.customer.billing_address.address2}}<br />
+                            {{order.customer.billing_address.address3}}<br />
+                            {{order.customer.billing_address.city}}, {{order.customer.billing_address.state}}, {{order.customer.billing_address.pincode}} <br />
+                            <a
+                              href='tel:+91{{order.customer.phone}}'
+                              style='color: #007bff;'
+                            >{{order.customer.phone}}</a>
+                          </td>
+                        </tr>
+                      </table>
+                    </td>
+                    <td width='4%'></td>
+                    <td
+                      width='48%'
+                      style='vertical-align: top; padding-right: 10px;'
+                    >
+                      <table
+                        width='100%'
+                        style='border: 1px solid #eee; border-radius: 6px;'
+                      >
+                        <tr style='background-color: #f8f9fa;'>
+                          <td
+                            style='padding: 15px; border-bottom: 1px solid #eee;'
+                          >
+                            <h3
+                              style='margin: 0; font-size: 16px; color: #333;'
+                            >🚚 Delivery Address</h3>
+                          </td>
+                        </tr>
+                        <tr>
+                          <td
+                            style='padding: 15px; font-size: 14px; color: #666; line-height: 1.5;'
+                          >
+                            <strong>{{order.customer.name}}</strong><br />
+                            {{order.shipping_address.address1}}<br />
+                            {{order.shipping_address.address2}}<br />
+                            {{order.shipping_address.address3}}<br />
+                            {{order.shipping_address.city}}, {{order.shipping_address.state}}, {{order.shipping_address.pincode}} <br />
+                            <a
+                              href='tel:+91{{order.customer.phone}}'
+                              style='color: #007bff;'
+                            >{{order.customer.phone}}</a>
+                          </td>
+                        </tr>
+                      </table>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+
+            <!-- Items to Fulfill -->
+            <tr>
+              <td style='padding: 0 30px 20px 30px;'>
+                <h3
+                  style='color: #333; margin: 0 0 15px 0; font-size: 18px;'
+                >Items Details</h3>
+                <table
+                  width='100%'
+                  style='border: 1px solid #eee; border-radius: 6px;'
+                >
+                  <thead>
+                    <tr style='background-color: #f8f9fa;'>
+                      <th
+                        style='padding: 12px; text-align: left; border-bottom: 1px solid #eee; font-size: 14px;'
+                      >Product</th>
+                      <th
+                        style='padding: 12px; text-align: center; border-bottom: 1px solid #eee; font-size: 14px;'
+                      >Price (₹)</th>
+                      <th
+                        style='padding: 12px; text-align: center; border-bottom: 1px solid #eee; font-size: 14px;'
+                      >Quantity</th>
+                      <th
+                        style='padding: 12px; text-align: right; border-bottom: 1px solid #eee; font-size: 14px;'
+                      >Total (₹)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {{#each order.order_items}}
+                    <tr>
+                      <td
+                        style='padding: 15px; border-bottom: 1px solid #f0f0f0;'
+                      >
+                        <table width='100%' cellpadding='0' cellspacing='0'>
+                          <tr>
+                            <td width='60' style='vertical-align: top;'>
+                              <img
+                                src='{{product_image}}'
+                                alt='{{product_name}}'
+                                width='60'
+                                height='60'
+                                style='border-radius: 4px; object-fit: cover;'
+                              />
+                            </td>
+                            <td
+                              style='padding-left: 15px; vertical-align: top;'
+                            >
+                              <div
+                                style='font-weight: bold; color: #333; margin-bottom: 5px;'
+                              >{{product_name}}</div>
+                              {{!-- <div style='font-size: 12px; color: #666;'>Size:
+                                L, Color: Blue</div> --}}
+                            </td>
+                          </tr>
+                        </table>
+                      </td>
+                      <td
+                        style='padding: 15px; text-align: center; border-bottom: 1px solid #f0f0f0; font-weight: bold; font-size: 16px;'
+                      >{{price}}</td>
+                      <td
+                        style='padding: 15px; text-align: center; border-bottom: 1px solid #f0f0f0; font-weight: bold; font-size: 16px;'
+                      >{{quantity}}</td>
+
+                      <td
+                        style='padding: 15px; text-align: right; border-bottom: 1px solid #f0f0f0; font-weight: bold;'
+                      >₹{{total_price}}</td>
+                    </tr>
+                    {{/each}}
+                  </tbody>
+                  <tfoot>
+                    <tr
+                      style='background-color: #f8f9fa; border-top: 2px solid #dee2e6;'
+                    >
+                      <td
+                        colspan='3'
+                        style='padding: 15px; font-weight: bold; font-size: 16px;'
+                      >Total Amount:</td>
+                      <td
+                        style='padding: 15px; text-align: right; font-weight: bold; font-size: 18px; color: #28a745;'
+                      >₹{{order.sub_total}}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </td>
+            </tr>
+
+            <!-- Financial Summary -->
+            <tr>
+              <td style='padding: 0 30px 20px 30px;'>
+                <table
+                  width='100%'
+                  style='border: 1px solid #eee; border-radius: 6px;'
+                >
+                  <tr style='background-color: #f8f9fa;'>
+                    <td style='padding: 15px; border-bottom: 1px solid #eee;'>
+                      <h3 style='margin: 0; font-size: 18px; color: #333;'>💰
+                        Summary</h3>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td style='padding: 15px;'>
+                      <table width='100%' style='font-size: 14px;'>
+                        <tr>
+                          <td style='padding: 5px 0; color: #666;'>Sub Total:</td>
+                          <td
+                            style='padding: 5px 0; text-align: right; font-weight: bold;'
+                          >₹{{order.sub_total}}</td>
+                        </tr>
+                        <tr>
+                          <td style='padding: 5px 0; color: #666;'>Delivery
+                            Charges:</td>
+                          <td
+                            style='padding: 5px 0; text-align: right; font-weight: bold;'
+                          >₹{{order.shipping_charge}}</td>
+                        </tr>
+                        <tr>
+                          <td style='padding: 5px 0; color: #666;'>CGST:</td>
+                          <td
+                            style='padding: 5px 0; text-align: right; font-weight: bold;'
+                          >₹{{order.cgst}}</td>
+                        </tr>
+                        <tr>
+                          <td style='padding: 5px 0; color: #666;'>SGST:</td>
+                          <td
+                            style='padding: 5px 0; text-align: right; font-weight: bold;'
+                          >₹{{order.sgst}}</td>
+                        </tr>
+
+                        <tr style='border-top: 1px solid #dee2e6;'>
+                          <td
+                            style='padding: 10px 0 5px 0; font-weight: bold; font-size: 16px; color: #28a745;'
+                          >Total:</td>
+                          <td
+                            style='padding: 10px 0 5px 0; text-align: right; font-weight: bold; font-size: 18px; color: #28a745;'
+                          >₹{{order.total_amount}}</td>
+                        </tr>
+                      </table>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+
+            <!-- Footer -->
+            <tr>
+              <td
+                style='background-color: #f9f9f9; padding: 20px 30px; text-align: center; border-top: 1px solid #eee;'
+              >
+                <p style='font-size: 13px; color: #999; margin: 0 0 10px 0;'>
+                  This is an automated notification. For support, contact
+                  <a
+                    href='mailto:support@valardigital.in'
+                    style='color: #1a73e8;'
+                  >support@valardigital.in</a>
+                </p>
+                <p style='font-size: 12px; color: #ccc; margin: 0;'>
+                  &copy; 2025 Valar Commerce Admin Panel. All rights reserved.
+                </p>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>
