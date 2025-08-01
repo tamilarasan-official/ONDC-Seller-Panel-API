@@ -1181,7 +1181,7 @@ export class ProductsService {
           length: typeof product.length === 'number' ? product.length : 0,
           breadth: typeof product.breadth === 'number' ? product.breadth : 0,
           height: typeof product.height === 'number' ? product.height : 0,
-          dimension_uom: product?.dimension_uom ?? null,
+          dimension_uom: product?.dimension_uom ?? 'cm',
           weight: product?.weight ?? null,
           weight_uom: product?.weight_uom ?? null,
 
