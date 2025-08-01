@@ -34,7 +34,8 @@ export const EXCEL_COLUMN_MAPPINGS = {
   'Shipment Buffer Window': 'shipment_buffer_window',
   
   'UOM': 'uom',
-  'UOM Value': 'uom_value'
+  'UOM Value': 'uom_value',
+  'ProductCode': 'reference_code',
 } as const;
 
 export type ExcelColumnKeys = keyof typeof EXCEL_COLUMN_MAPPINGS;
