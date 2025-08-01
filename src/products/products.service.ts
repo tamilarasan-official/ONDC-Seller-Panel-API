@@ -1149,6 +1149,7 @@ export class ProductsService {
           brand: String(customFields.manufacturer_name) ?? '',
           sequence: typeof product.sequence === 'number' ? product.sequence : 0,
           status: convertYesNoToBoolean(product?.status) ?? true,
+          reference_code: product?.reference_code ?? null,
 
           original_price:
             typeof product.original_price === 'number'
