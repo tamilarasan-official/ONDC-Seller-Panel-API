@@ -58,4 +58,21 @@ export class MailService {
       console.error('Error sending email:', error);
     }
   }
+
+  async orderNotification(to: string, order: any) {
+    try {
+      await this.mailerService.sendMail({
+        to,
+        subject: 'New Order Notification',
+        template: 'order-notification',
+        context: {
+          order: order
+        },
+      });
+
+      console.log('Order notification email sent successfully');
+    } catch (error) {
+      console.error('Error sending order notification email:', error);
+    }
+  }
 }
