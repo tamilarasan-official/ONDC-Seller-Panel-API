@@ -856,7 +856,6 @@ export class ProductsService {
     const errors: BulkProductError[] = [];
     const validProducts: Array<Partial<Product>> = [];
 
-
     for (let i = 0; i < products.length; i++) {
       const { rawRow, transformedRow: product } = products[i];
       const rowErrors: { [key: string]: string } = {};
@@ -960,7 +959,6 @@ export class ProductsService {
       let customFields: { [key: string]: any } = {};
       if (fieldAttributes.length > 0) {
         for (const field of fieldAttributes) {
-
           const value = rawRow[field.field_name];
 
           const isPrePackedRaw = rawRow['Is Pre Packed'];
@@ -1215,6 +1213,30 @@ export class ProductsService {
       const rawRow = products[i].rawRow;
 
       product.fid = `${product.id}`;
+
+      if (rawRow['Images'] !== '') {
+        const imageString = rawRow['Images'];
+        const imageUrls =
+          typeof imageString === 'string'
+            ? imageString
+                .split(',')
+                .map((url: string) => url.trim())
+                .filter(Boolean)
+            : [];
+
+        if (imageUrls.length > 0) {
+          product.thumbnail_image = rawRow['Images'][0];
+          const productImages = await this.createProductImages(
+            product,
+            imageUrls,
+          );
+
+          if (productImages.length > 0) {
+            await this.productImageRepository.save(productImages);
+          }
+        }
+      }
+
       await this.productRepository.save(product);
 
       const productAttributes = await this.generateProductAttributes(
@@ -1338,6 +1360,26 @@ export class ProductsService {
     }
 
     return productAttributes;
+  }
+
+  private async createProductImages(product: Product, imageUrls: string[]) {
+    const productImages: ProductImage[] = [];
+
+    const otherImages = imageUrls.slice(1);
+
+    for (const url of otherImages) {
+      if (typeof url === 'string' && url.trim()) {
+        productImages.push(
+          this.productImageRepository.create({
+            image: url.trim(),
+            status: true,
+            product,
+          }),
+        );
+      }
+    }
+
+    return productImages;
   }
 
   async addons(
