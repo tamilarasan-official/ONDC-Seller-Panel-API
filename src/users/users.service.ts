@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -246,7 +246,17 @@ export class UsersService {
       .take(limit);
 
     if ([3, 4].some((roleId) => user.roles.includes(roleId))) {
-      query.andWhere('store.id IN (:...storeIds)', { storeIds: user.stores });
+      if (user.stores && user.stores.length > 0) {
+        query.andWhere('store.id IN (:...storeIds)', { storeIds: user.stores });
+      } else {
+        throw new BadRequestException(
+          new ResponseDto(
+            false,
+            'No stores mapped for the logged in user',
+            400,
+          ),
+        );
+      }
     }
 
     const [results, total] = await query.getManyAndCount();
