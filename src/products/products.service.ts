@@ -957,8 +957,6 @@ export class ProductsService {
         ...subCategoryFields,
       ];
 
-      console.log("fieldAttributes:", fieldAttributes);
-
       let customFields: { [key: string]: any } = {};
       if (fieldAttributes.length > 0) {
         for (const field of fieldAttributes) {
@@ -1142,12 +1140,6 @@ export class ProductsService {
         if (product.gst_percentage != 0) {
           gst_price = (product.price * product.gst_percentage) / 100;
         }
-
-        // product attributes - mapped from category and subcategory
-
-        const categoryAttributes = storeCategory.attributes || [];
-
-        // end
 
         const newProduct: Partial<Product> = {
           store,
