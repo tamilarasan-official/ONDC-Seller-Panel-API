@@ -22,6 +22,7 @@ import { ProductVariant } from './product-variants.entity';
 import { ProductInventory } from './product-inventory.entity';
 import { CustomizationCategory } from 'src/customization-categories/entities/customization-category.entity';
 import { ProductAddon } from './product-addon.entity';
+import { ProductAttribute } from './product-attribute.entity';
 
 @Entity()
 export class Product {
@@ -177,6 +178,12 @@ export class Product {
     eager: true,
   })
   addons: ProductAddon[];
+
+  @OneToMany(() => ProductAttribute, (ProductAttribute) => ProductAttribute.product, {
+    cascade: true,
+    eager: true,
+  })
+  productAttributes: ProductAttribute[];
 
   @CreateDateColumn({ type: 'timestamp', default: () => 'CURRENT_TIMESTAMP' })
   created_at: Date;
