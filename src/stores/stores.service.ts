@@ -31,6 +31,7 @@ import { StorePaymentMethod } from './entities/store-payment-method.entity';
 import { StoreConfigZone } from './entities/store-config-zone.entity';
 import { StoreConfigZoneCity } from './entities/store-config-zone-city.entity';
 import { Location } from '../locations/entities/location.entity';
+import { FilterDto } from 'src/filters/dto/create-filter.dto';
 
 @Injectable()
 export class StoresService {
@@ -238,7 +239,7 @@ export class StoresService {
 
         await queryRunner.manager.save(storeConfig);
       }
-      
+
       if (files?.length) {
         const fileFields = ['logo'];
         for (const file of files) {
@@ -551,8 +552,9 @@ export class StoresService {
   async findAll(
     page: number = 1,
     limit: number = 10,
-    group: string,
-    user?: any,
+    filters?: FilterDto,
+    group?: string,
+    user?: any
   ): Promise<ResponseDto<any>> {
     const where: any = {};
 
@@ -577,6 +579,18 @@ export class StoresService {
       user.roles.some((r) => r === 3 || r === 4)
     ) {
       queryBuilder.where('store.id IN (:...storeIds)', { storeIds: user.stores });
+    }
+
+    if (filters?.status?.length) {
+      queryBuilder.andWhere('store.status IN (:...status)', {
+        status: filters.status,
+      });
+    }
+
+    if (filters?.category_id?.length) {
+      queryBuilder.andWhere('category.id IN (:...category_id)', {
+        category_id: filters.category_id,
+      });
     }
 
     queryBuilder.orderBy('store.id', 'DESC');
@@ -611,7 +625,7 @@ export class StoresService {
     const store = await this.storeRepository
       .createQueryBuilder('store')
       .leftJoinAndSelect('store.category', 'category')
-      .leftJoinAndSelect('category.productCategories', 'productCategories') 
+      .leftJoinAndSelect('category.productCategories', 'productCategories')
       .leftJoinAndSelect('category.attributes', 'categoryAttributes')
       .leftJoinAndSelect('categoryAttributes.attribute', 'attribute')
 

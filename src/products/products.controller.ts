@@ -39,11 +39,10 @@ export class ProductsController {
   findAll(
     @Query('page') page: number = 1,
     @Query('limit') limit: number = 10,
-    @Query('store_id') storeId: number,
-    @Query('type') type?: string,
-    @Query('group') group?: string,
+    @Query('type') type: string = 'bill', @Query('store_id') store_id: number, @Query('group') group: string,
+    @Query() filters?
   ) {
-    return this.productsService.findAll(page, limit, +storeId, type, group);
+    return this.productsService.findAll(page, limit, filters, group, store_id, type);
   }
 
   @Get(':id')

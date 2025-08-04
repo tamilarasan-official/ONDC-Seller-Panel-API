@@ -25,6 +25,7 @@ import { ProductInventory } from 'src/products/entities/product-inventory.entity
 import { StockService } from 'src/shared/stock.service';
 import { ProductVariant } from 'src/products/entities/product-variants.entity';
 import { ProductAddon } from 'src/products/entities/product-addon.entity';
+import { FilterDto } from 'src/filters/dto/create-filter.dto';
 @Injectable()
 export class OrdersService {
   constructor(
@@ -362,23 +363,45 @@ export class OrdersService {
     return new ResponseDto(true, `Order created successfully`, 201, orderDetails.data);
   }
 
-  async findAll(page: number = 1, limit: number = 10, storeId?: number) {
-    const [orders, total] = await this.orderRepository.findAndCount({
-      where: storeId ? { store: { id: storeId } } : {},
-      relations: ['customer'],
-      skip: (page - 1) * limit,
-      take: limit,
-      order: { id: 'DESC' },
-    });
+  async findAll(
+    page: number = 1,
+    limit: number = 10,
+    filters?: FilterDto,
+    storeId?: number
+  ) {
+    const query = this.orderRepository
+      .createQueryBuilder('order')
+      .leftJoinAndSelect('order.customer', 'customer')
+      .leftJoinAndSelect('customer.billing_address', 'billing_address');
+
+    const [order] = await query.getManyAndCount();
+    const options = DtoFactory.orderListDtoArray(order);
+    const orderStatus = options.map((order) => order.status)
+
+    if (storeId) {
+      query.andWhere('order.storeId = :storeId', { storeId: storeId });
+    }
+
+    if (filters?.status?.length) {
+      query.andWhere('order.status IN (:...status)', {
+        status: filters.status,
+      });
+    }
+
+    query.skip((page - 1) * limit).take(limit);
+
+    query.orderBy('order.id', 'DESC');
+
+    const [orders, total] = await query.getManyAndCount();
 
     if (!orders || orders.length === 0) {
-      throw new ResponseDto(false, `No orders found`, 404);
+      throw new ResponseDto(false, 'No orders found', 404);
     }
 
     const orderList = DtoFactory.orderListDtoArray(orders);
 
-    return new ResponseDto(true, `Orders retrieved successfully`, 200, {
-      orders: orderList,
+    return new ResponseDto(true, 'Orders retrieved successfully', 200, {
+      orders: orderList, orderStatus,
       total,
       page,
       limit,

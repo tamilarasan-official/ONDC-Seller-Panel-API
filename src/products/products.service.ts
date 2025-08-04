@@ -38,6 +38,7 @@ import { Category } from 'src/category/entities/category.entity';
 import { ProductAddon } from './entities/product-addon.entity';
 import { query } from 'express';
 import { PredefineProductDto } from './dto/predefine-product.dto';
+import { FilterDto } from 'src/filters/dto/create-filter.dto';
 
 interface ProductRow {
   [key: string]: string | number;
@@ -272,9 +273,10 @@ export class ProductsService {
   async findAll(
     page: number = 1,
     limit: number = 10,
+    filters?: FilterDto,
+    group?: string,
     storeId?: number,
     type?: string,
-    group?: string,
   ) {
     const queryBuilder = this.productRepository
       .createQueryBuilder('product')
@@ -282,33 +284,43 @@ export class ProductsService {
       .leftJoinAndSelect('product.variants', 'variants');
 
     if (storeId) {
-      queryBuilder.where('product.storeId = :storeId', { storeId });
+      queryBuilder.where('product.storeId = :storeId', {
+        storeId: storeId,
+      });
     }
 
-    if (type && type == 'addon') {
+    if (type === 'addon') {
       queryBuilder.andWhere('product.is_addon_item = :isAddon', {
         isAddon: true,
       });
     }
 
+    if (filters?.category_id?.length) {
+      queryBuilder.andWhere('category.id IN (:...category_id)', {
+        category_id: filters.category_id,
+      });
+    }
+
+    if (filters?.status?.length) {
+      queryBuilder.andWhere('product.status IN (:...status)', {
+        status: filters.status,
+      });
+    }
+
     queryBuilder.orderBy('product.id', 'DESC');
-
-    let results: Product[] = [];
-    let total = 0;
-
-    total = await queryBuilder.getCount();
 
     if (!group || (group !== 'all' && !type) || type !== 'addon') {
       queryBuilder.skip((page - 1) * limit).take(limit);
     }
 
-    results = await queryBuilder.getMany();
+    const [products, total] = await queryBuilder.getManyAndCount();
 
-    if (!results.length) {
+    if (!products.length) {
       return new ResponseDto(true, 'No products found', 200, []);
     }
 
-    const productList = DtoFactory.productListDtoArray(results);
+    const productList = DtoFactory.productListDtoArray(products);
+
     return new ResponseDto(true, 'products retrieved successfully', 200, {
       products: productList,
       total,
@@ -1095,7 +1107,7 @@ export class ProductsService {
           rowData: product,
         });
       } else {
-        
+
         const convertYesNoToBoolean = (value: any) => {
           if (typeof value === 'string') {
             const trimmed = value.trim().toLowerCase();
