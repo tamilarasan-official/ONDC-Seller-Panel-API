@@ -1,4 +1,4 @@
-import { Injectable, BadRequestException } from '@nestjs/common';
+import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Store } from 'src/stores/entities/store.entity';
 import { Brackets, In, Repository } from 'typeorm';
@@ -9,6 +9,9 @@ import {
   DELIVERY_CHARGE_TYPES,
 } from 'src/config/constants';
 import { Product } from 'src/products/entities/product.entity';
+import { DeliveryChargesDto } from './dto/delivery.charges.dto';
+import { postToLogistics } from 'src/shared/utils/util';
+import { ResponseDto } from 'src/shared/response.dto';
 
 @Injectable()
 export class OndcService {
@@ -191,4 +194,68 @@ export class OndcService {
       return product;
     });
   }
+
+  async fetchDeliveryCharges(deliveryChargesDto: DeliveryChargesDto) {
+    const { store_id, order_amount, delivery_address } = deliveryChargesDto;
+
+    if (!store_id) {
+      throw new BadRequestException('Store ID is required');
+    }
+
+    if (!order_amount || order_amount <= 0) {
+      throw new BadRequestException('Order amount must be greater than zero');
+    }
+
+    if (!delivery_address || !delivery_address.pin_code) {
+      throw new BadRequestException('Delivery address with pin code is required');
+    }
+
+    // TODO: Implement in future, to check the area is serviceable or not based on delivery type
+    const query = this.storeRepository
+      .createQueryBuilder('store')
+      .leftJoinAndSelect('store.address', 'address')
+      // .leftJoinAndSelect('store.config', 'config') 
+      .where('store.id = :store_id', { store_id });
+
+    const store = await query.getOne();
+
+    if (!store) {
+      throw new NotFoundException('Store not found');
+    }
+
+    if(store.status !== 'active') {
+      throw new BadRequestException('Store is not active');
+    }
+
+    const pickupPincode = store.address.pincode;
+    const dropPincode = delivery_address.pin_code;
+
+    const params = {
+      shippingDirection: 'FORWARD',
+      pickupPincode,
+      dropPincode,
+      length: 0,
+      width: 0,
+      height: 0,
+      weight: 1000, // default 1000 grams
+      paymentType: 'Prepaid',
+      invoiceAmount: order_amount,
+    };
+
+    const response = await postToLogistics(
+      'goswift/shipments/calculate-rate',
+      params,false
+    );
+
+    if (!response || response.success==false || !response.data) {
+      throw new BadRequestException('Failed to fetch delivery charges from logistics');
+    }
+    
+    const deliveryCharge = response?.data?.total || 0;
+
+    return ResponseDto.successResponse("Delivery charges fetched successfully", {
+      amount: deliveryCharge
+    });
+  }
+
 }
