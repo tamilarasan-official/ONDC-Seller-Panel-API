@@ -613,8 +613,11 @@ export class StoresService {
       .leftJoinAndSelect('store.category', 'category')
       .leftJoinAndSelect('category.productCategories', 'productCategories') 
       .leftJoinAndSelect('category.attributes', 'categoryAttributes')
-      .leftJoinAndSelect('categoryAttributes.attribute', 'attribute')
-
+      .leftJoinAndSelect('categoryAttributes.attribute', 'catAttribute')
+      .leftJoinAndSelect('catAttribute.variants', 'catVariants')
+      .leftJoinAndSelect('productCategories.attributes', 'productCategoryAttributes') 
+      .leftJoinAndSelect('productCategoryAttributes.attribute', 'productCatAttribute')
+      .leftJoinAndSelect('productCatAttribute.variants', 'productCatVariants')
       .leftJoinAndSelect('store.address', 'address')
       .leftJoinAndSelect('store.bankDetail', 'bankDetail')
       .leftJoinAndSelect('store.availableDays', 'availableDays')
