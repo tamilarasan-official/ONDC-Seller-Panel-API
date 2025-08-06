@@ -73,7 +73,7 @@ export class Product {
   @Column({ type: 'varchar', length: 20, default: 'flat'})
   discount_type: string;
 
-  @Column({ type: 'int', default: 0 })
+  @Column({ type: 'decimal', precision: 10, scale: 2, default: 0 })
   discount_value: number;
 
   @Column({ type: 'int', default: 0 })
@@ -121,7 +121,7 @@ export class Product {
   @Column({ type: 'varchar', length: 20, default: 'unit' })
   uom: string;
 
-  @Column({ type: 'int', default: 0 })
+  @Column({ type: 'decimal', precision: 10, scale: 2, default: 0 })
   uom_value: number;
 
   @Column({ type: 'text', nullable: true })
