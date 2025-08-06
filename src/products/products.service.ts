@@ -332,7 +332,14 @@ export class ProductsService {
       .leftJoinAndSelect('store.category', 'category')
       .leftJoinAndSelect('category.productCategories', 'productCategories')
       .leftJoinAndSelect('category.attributes', 'categoryAttributes')
-      .leftJoinAndSelect('categoryAttributes.attribute', 'attributeDetails')
+      .leftJoinAndSelect('categoryAttributes.attribute', 'categoryAttribute')
+      .leftJoinAndSelect('categoryAttribute.variants', 'categoryVariants')
+      .leftJoinAndSelect('productCategories.attributes', 'productCategoryAttributes')
+      .leftJoinAndSelect(
+        'productCategoryAttributes.attribute',
+        'productCategoryAttribute',
+      )
+      .leftJoinAndSelect('productCategoryAttribute.variants', 'productCategoryVariants')
       .leftJoinAndSelect('product.category', 'product_category')
       .leftJoinAndSelect('product.images', 'images')
       .leftJoinAndSelect('product.tags', 'tags')
