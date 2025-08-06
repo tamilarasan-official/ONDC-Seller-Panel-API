@@ -81,30 +81,6 @@ export class StoresService {
 
       const store = queryRunner.manager.create(Store, restDto);
 
-      if (createStoreDto.address) {
-        const existingAddress = await queryRunner.manager
-          .createQueryBuilder(StoreAddress, 'storeAddress')
-          .where(
-            'storeAddress.phone_number = :phone_number OR storeAddress.email = :email',
-            {
-              phone_number: createStoreDto.address.phone_number,
-              email: createStoreDto.address.email,
-            },
-          )
-          .setLock('pessimistic_read')
-          .getOne();
-
-        if (existingAddress) {
-          throw new BadRequestException(
-            new ResponseDto(
-              false,
-              `Email or phone number already in use. Try logging in or using another.`,
-              400,
-            ),
-          );
-        }
-      }
-
       if (createStoreDto.categoryId) {
         const category = await this.categoryRepository.findOne({
           where: { id: createStoreDto.categoryId },
