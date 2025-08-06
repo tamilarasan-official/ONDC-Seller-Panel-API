@@ -23,5 +23,5 @@ export class CreateCategoryDto {
   @IsArray()
   @Type(() => Number)
   @IsNumber({}, { each: true })
-  attributes: number[];
+  attributes: number[] = [];
 }
