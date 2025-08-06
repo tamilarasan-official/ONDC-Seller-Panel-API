@@ -244,37 +244,40 @@ export class ProductCategoriesService {
       await this.productCategoryRepository.save(updatedCategory);
     }
 
-    if (attributes && Array.isArray(attributes) && attributes.length > 0) {
+    if (attributes && Array.isArray(attributes)) {
       await this.productCategoryAttributeRepository.delete({
         productCategory: { id: id },
       });
 
-      const productCategoryAttributes: ProductCategoryAttribute[] = [];
+      const cleanedAttributes = attributes.filter(id => typeof id === 'number' && !isNaN(id) && id > 0);
+      if (cleanedAttributes.length > 0) {
+        const productCategoryAttributes: ProductCategoryAttribute[] = [];
 
-      for (const attrId of attributes) {
-        const attribute = await this.attributeRepository.findOne({
-          where: { id: attrId },
-        });
-
-        if (!attribute) {
-          throw new NotFoundException(
-            new ResponseDto(false, 'Attribute not found', 404),
-          );
-        }
-
-        const productCategoryAttribute =
-          this.productCategoryAttributeRepository.create({
-            productCategory: updatedCategory,
-            attribute: attribute,
+        for (const attrId of attributes) {
+          const attribute = await this.attributeRepository.findOne({
+            where: { id: attrId },
           });
 
-        productCategoryAttributes.push(productCategoryAttribute);
-      }
+          if (!attribute) {
+            throw new NotFoundException(
+              new ResponseDto(false, 'Attribute not found', 404),
+            );
+          }
 
-      if (productCategoryAttributes.length > 0) {
-        await this.productCategoryAttributeRepository.save(
-          productCategoryAttributes,
-        );
+          const productCategoryAttribute =
+            this.productCategoryAttributeRepository.create({
+              productCategory: updatedCategory,
+              attribute: attribute,
+            });
+
+          productCategoryAttributes.push(productCategoryAttribute);
+        }
+
+        if (productCategoryAttributes.length > 0) {
+          await this.productCategoryAttributeRepository.save(
+            productCategoryAttributes,
+          );
+        }
       }
     }
 

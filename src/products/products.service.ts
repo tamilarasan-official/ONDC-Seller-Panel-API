@@ -332,7 +332,14 @@ export class ProductsService {
       .leftJoinAndSelect('store.category', 'category')
       .leftJoinAndSelect('category.productCategories', 'productCategories')
       .leftJoinAndSelect('category.attributes', 'categoryAttributes')
-      .leftJoinAndSelect('categoryAttributes.attribute', 'attributeDetails')
+      .leftJoinAndSelect('categoryAttributes.attribute', 'categoryAttribute')
+      .leftJoinAndSelect('categoryAttribute.variants', 'categoryVariants')
+      .leftJoinAndSelect('productCategories.attributes', 'productCategoryAttributes')
+      .leftJoinAndSelect(
+        'productCategoryAttributes.attribute',
+        'productCategoryAttribute',
+      )
+      .leftJoinAndSelect('productCategoryAttribute.variants', 'productCategoryVariants')
       .leftJoinAndSelect('product.category', 'product_category')
       .leftJoinAndSelect('product.images', 'images')
       .leftJoinAndSelect('product.tags', 'tags')
@@ -1146,7 +1153,7 @@ export class ProductsService {
           short_description: product?.short_description ?? null,
           long_description: product?.long_description ?? null,
           barcode: product?.barcode ?? null,
-          brand: String(customFields.manufacturer_name) ?? '',
+          brand: product?.brand ?? null,
           sequence: typeof product.sequence === 'number' ? product.sequence : 0,
           status: convertYesNoToBoolean(product?.status) ?? true,
           reference_code: product?.reference_code ?? null,
@@ -1156,7 +1163,7 @@ export class ProductsService {
               ? product.original_price
               : 0,
           price: typeof product.price === 'number' ? product.price : 0,
-          discount_type: String(product?.discount_type) ?? 'flat',
+          discount_type: product?.discount_type ?? 'flat',
           discount_value:
             typeof product.discount_value === 'number'
               ? product.discount_value
@@ -1195,7 +1202,7 @@ export class ProductsService {
               ? product.shipment_buffer_window
               : 0,
 
-          uom: String(product?.uom) ?? 'unit',
+          uom: product?.uom ?? 'unit',
           uom_value: Number(product?.uom_value) ?? 0,
 
           have_variant: false,

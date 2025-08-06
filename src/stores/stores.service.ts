@@ -81,30 +81,6 @@ export class StoresService {
 
       const store = queryRunner.manager.create(Store, restDto);
 
-      if (createStoreDto.address) {
-        const existingAddress = await queryRunner.manager
-          .createQueryBuilder(StoreAddress, 'storeAddress')
-          .where(
-            'storeAddress.phone_number = :phone_number OR storeAddress.email = :email',
-            {
-              phone_number: createStoreDto.address.phone_number,
-              email: createStoreDto.address.email,
-            },
-          )
-          .setLock('pessimistic_read')
-          .getOne();
-
-        if (existingAddress) {
-          throw new BadRequestException(
-            new ResponseDto(
-              false,
-              `Email or phone number already in use. Try logging in or using another.`,
-              400,
-            ),
-          );
-        }
-      }
-
       if (createStoreDto.categoryId) {
         const category = await this.categoryRepository.findOne({
           where: { id: createStoreDto.categoryId },
@@ -613,8 +589,11 @@ export class StoresService {
       .leftJoinAndSelect('store.category', 'category')
       .leftJoinAndSelect('category.productCategories', 'productCategories') 
       .leftJoinAndSelect('category.attributes', 'categoryAttributes')
-      .leftJoinAndSelect('categoryAttributes.attribute', 'attribute')
-
+      .leftJoinAndSelect('categoryAttributes.attribute', 'catAttribute')
+      .leftJoinAndSelect('catAttribute.variants', 'catVariants')
+      .leftJoinAndSelect('productCategories.attributes', 'productCategoryAttributes') 
+      .leftJoinAndSelect('productCategoryAttributes.attribute', 'productCatAttribute')
+      .leftJoinAndSelect('productCatAttribute.variants', 'productCatVariants')
       .leftJoinAndSelect('store.address', 'address')
       .leftJoinAndSelect('store.bankDetail', 'bankDetail')
       .leftJoinAndSelect('store.availableDays', 'availableDays')
