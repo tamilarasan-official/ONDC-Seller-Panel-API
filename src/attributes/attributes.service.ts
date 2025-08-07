@@ -64,11 +64,6 @@ export class AttributesService {
   async create(createAttributeDto: CreateAttributeDto, user?: any) {
     const { variants, store_id, ...restDto } = createAttributeDto;
 
-    // Role checks
-    const roles = user?.roles || [];
-    const isSuperAdmin = roles.includes(1) || roles.includes(2);
-    const isStoreAdmin = roles.includes(3) || roles.includes(4);
-
     let store: any;
 
     if (store_id) {
@@ -77,27 +72,8 @@ export class AttributesService {
       if (!store) {
         return new ResponseDto(false, 'Store not found', 404);
       }
+    } 
 
-      // Store Admin must be associated with the store
-      if (isStoreAdmin && Array.isArray(user.stores)) {
-        const userStoreIds = user.stores.map((s) => String(s)); // ensure string comparison
-        if (!userStoreIds.includes(String(store_id))) {
-          return new ResponseDto(false, 'Unauthorized: Store access denied', 403);
-        }
-      }
-
-      // Users who are not super/store admin are denied
-      if (!isSuperAdmin && !isStoreAdmin) {
-        return new ResponseDto(false, 'Unauthorized', 403);
-      }
-    } else {
-      // If no store_id is passed
-      if (!isSuperAdmin) {
-        return new ResponseDto(false, 'Store is required for non-super admin users', 400);
-      }
-    }
-
-    // Create attribute with optional store
     const attribute: any = this.attributeRepository.create({
       ...restDto,
       ...(store && { store }),
@@ -105,7 +81,6 @@ export class AttributesService {
 
     await this.attributeRepository.save(attribute);
 
-    // Save variants if any
     if (variants?.length) {
       const variantEntities = variants.map((variant) =>
         this.variantRepository.create({
