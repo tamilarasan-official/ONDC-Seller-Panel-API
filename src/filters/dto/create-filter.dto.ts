@@ -1,4 +1,4 @@
-import { IsArray, IsNumber, IsOptional, IsString } from "class-validator";
+import { IsArray, IsDateString, IsNumber, IsOptional, IsString } from "class-validator";
 
 export class FilterDto {
   @IsString()
@@ -19,4 +19,12 @@ export class FilterDto {
   @IsOptional()
   @IsNumber()
   limit?: number;
+
+  @IsOptional()
+  @IsDateString()
+  from_date?: string;
+
+  @IsOptional()
+  @IsDateString()
+  to_date?: string;
 }

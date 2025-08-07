@@ -7,6 +7,10 @@ import { InvoicesService } from 'src/invoices/invoices.service';
 import { CategoryService } from 'src/category/category.service';
 import { invoiceStatus, orderStatus, productStatus, storeStatus } from 'src/config/constants';
 import { FilterDto } from './dto/create-filter.dto';
+import { ProductCategory } from 'src/product-categories/entities/product-category.entity';
+import { In, QueryBuilder, Repository } from 'typeorm';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Store } from 'src/stores/entities/store.entity';
 
 @Injectable()
 export class FiltersService {
@@ -16,7 +20,13 @@ export class FiltersService {
     private readonly storeService: StoresService,
     private readonly productService: ProductsService,
     private readonly orderService: OrdersService,
-    private readonly invoiceService: InvoicesService
+    private readonly invoiceService: InvoicesService,
+
+    @InjectRepository(ProductCategory)
+    private readonly productCategoryRepository: Repository<ProductCategory>,
+
+    @InjectRepository(Store)
+    private readonly storeRepository: Repository<Store>
 
   ) { }
 
@@ -79,14 +89,42 @@ export class FiltersService {
     }
   }
 
-  async getFilters(entity: string): Promise<ResponseDto<any>> {
-
+  async getFilters(entity: string, user?: any): Promise<ResponseDto<any>> {
+    const roles = user?.roles || [];
+    const isSuperAdmin = roles.includes(1) || roles.includes(2);
+    const isStoreAdmin = roles.includes(3) || roles.includes(4);
 
     const storeCategoryData = await this.categoryService.findAll();
 
-    const allProductCategories = storeCategoryData?.data
-      ?.flatMap((category: any) => category.categories || [])
-      .filter((cat: any) => cat?.id && cat?.name) || [];
+    let allProductCategories: any
+    if (isSuperAdmin) {
+      allProductCategories = storeCategoryData?.data
+        ?.flatMap((category: any) => category.categories || [])
+        .filter((cat: any) => cat?.id && cat?.name) || [];
+    }
+
+    if (isStoreAdmin) {
+      const stores = await this.storeRepository
+        .createQueryBuilder('store')
+        .leftJoinAndSelect('store.category', 'category')
+        .leftJoinAndSelect('store.address', 'address')
+        .where('store.id IN (:...ids)', { ids: user?.stores || [] })
+        .getMany();
+
+      const categoryIds = stores
+        .map((store: any) => store?.category?.id)
+        .filter((id: any) => !!id);
+
+      const productCategories = await this.productCategoryRepository
+        .createQueryBuilder('productCategory')
+        .leftJoinAndSelect('productCategory.category', 'category')
+        .where('category.id IN (:...categoryIds)', { categoryIds })
+        .getMany();
+
+      allProductCategories = productCategories.filter(
+        (cat: any) => cat?.id && cat?.name
+      );
+    }
 
     const categoryOptions = storeCategoryData?.data?.map((cat: any) => ({
       id: cat.id,

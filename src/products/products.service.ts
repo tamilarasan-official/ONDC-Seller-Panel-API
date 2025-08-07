@@ -307,6 +307,13 @@ export class ProductsService {
       });
     }
 
+    if (filters?.from_date && filters?.to_date) {
+      queryBuilder.andWhere('product.created_at BETWEEN :from_date AND :to_date', {
+        from_date: filters.from_date,
+        to_date: filters.to_date,
+      });
+    }
+
     queryBuilder.orderBy('product.id', 'DESC');
 
     if (!group || (group !== 'all' && !type) || type !== 'addon') {

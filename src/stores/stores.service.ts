@@ -556,6 +556,7 @@ export class StoresService {
     group?: string,
     user?: any
   ): Promise<ResponseDto<any>> {
+    console.log('user: ', user);
     const where: any = {};
 
     if (
@@ -590,6 +591,13 @@ export class StoresService {
     if (filters?.category_id?.length) {
       queryBuilder.andWhere('category.id IN (:...category_id)', {
         category_id: filters.category_id,
+      });
+    }
+
+    if (filters?.from_date && filters?.to_date) {
+      queryBuilder.andWhere('store.created_at BETWEEN :from_date AND :to_date', {
+        from_date: filters.from_date,
+        to_date: filters.to_date,
       });
     }
 

@@ -7,14 +7,14 @@ import { FilterDto } from './dto/create-filter.dto';
 export class FiltersController {
   constructor(private readonly filtersService: FiltersService) { }
 
-  @UseGuards(JwtAuthGuard)
   @Post()
   applyFilters(@Body() filter: FilterDto) {
     return this.filtersService.applyFilters(filter);
   }
-
+  
+  @UseGuards(JwtAuthGuard)
   @Get()
-  getFilters(@Query('entity') entity: string) {
-    return this.filtersService.getFilters(entity);
+  getFilters(@Query('entity') entity: string, @Req() req) {
+    return this.filtersService.getFilters(entity, req.user);
   }
 }

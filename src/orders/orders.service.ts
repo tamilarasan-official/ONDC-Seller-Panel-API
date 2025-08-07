@@ -388,6 +388,13 @@ export class OrdersService {
       });
     }
 
+    if (filters?.from_date && filters?.to_date) {
+      query.andWhere('order.created_at BETWEEN :from_date AND :to_date', {
+        from_date: filters.from_date,
+        to_date: filters.to_date,
+      });
+    }
+
     query.skip((page - 1) * limit).take(limit);
 
     query.orderBy('order.id', 'DESC');

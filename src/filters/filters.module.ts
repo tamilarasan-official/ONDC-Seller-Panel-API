@@ -11,9 +11,11 @@ import { OrdersModule } from 'src/orders/orders.module';
 import { InvoicesModule } from 'src/invoices/invoices.module';
 import { Invoice } from 'src/invoices/entities/invoice.entity';
 import { CategoryModule } from 'src/category/category.module';
+import { ProductCategoriesModule } from 'src/product-categories/product-categories.module';
+import { ProductCategory } from 'src/product-categories/entities/product-category.entity';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Store, Product, Order, Invoice]),
+  imports: [TypeOrmModule.forFeature([Store, Product, Order, Invoice, ProductCategory]),
     CategoryModule,
     StoresModule,
     ProductsModule,
