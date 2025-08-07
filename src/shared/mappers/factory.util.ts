@@ -25,6 +25,7 @@ import { ProductCategory } from 'src/product-categories/entities/product-categor
 import { SubCategoryResponseDto } from 'src/product-categories/dto/response/subcategory-response.dto';
 import {
   ProductAddonResponseDto,
+  ProductBasicResponseDto,
   ProductIdResponseDto,
   ProductListResponseDto,
   productPriceResponseDto,
@@ -55,7 +56,6 @@ import { ProductVariant } from 'src/products/entities/product-variants.entity';
 import { ProductAddon } from 'src/products/entities/product-addon.entity';
 
 export class DtoFactory {
-
   static storeListDto(store: Store): StoreListResponseDto {
     const dto = new StoreListResponseDto();
     dto.id = store.id;
@@ -99,11 +99,30 @@ export class DtoFactory {
       stock: product.stock_quantity,
       status: product.status,
       have_variant: product.have_variant,
-      variants: product.variants.map((variant) => this.productVariantListDto(variant)),
+      variants: product.variants.map((variant) =>
+        this.productVariantListDto(variant),
+      ),
     };
   }
 
-  static productVariantListDto(productVariant: ProductVariant): ProductVariantResponseDto {
+  static productBasicDto(product: Product): ProductBasicResponseDto {
+    return {
+      id: product.id,
+      name: product.name,
+      thumbnail_image: product.thumbnail_image,
+      original_price: product.original_price,
+      discount_type: product.discount_type,
+      discount_value: product.discount_value,
+      price: product.price,
+      stock: product.stock_quantity,
+      status: product.status,
+      
+    };
+  }
+
+  static productVariantListDto(
+    productVariant: ProductVariant,
+  ): ProductVariantResponseDto {
     return {
       id: productVariant.id,
       fid: productVariant.fid,
@@ -202,10 +221,13 @@ export class DtoFactory {
   }
 
   static orderItemDto(orderItem: OrderItem): OrderItemResponseDto {
-    
+
+    const productData = this.productBasicDto(orderItem.product);
+
     return {
       id: orderItem.id,
       product_id: orderItem.fid,
+      product_image: productData.thumbnail_image,
       product_name: orderItem.product_name,
       quantity: orderItem.quantity,
       original_price: orderItem.original_price,
@@ -230,7 +252,7 @@ export class DtoFactory {
     return {
       id: order.id,
       order_code: order.order_code,
-      order_date: order.created_at,
+      order_date: order.created_at.toLocaleDateString('en-GB'),
       status: order.status,
       customer: this.customerListDto(order.customer),
       store_data: order.store_data,
@@ -476,7 +498,9 @@ export class DtoFactory {
         acc.discount_total += item.discount_amount;
         acc.cgst += item.gst_amount / 2;
         acc.sgst += item.gst_amount / 2;
-        acc.total = acc.sub_total + (itemsArray[0]?.order_item.is_gst_inclusive ? 0 : acc.total_tax);
+        acc.total =
+          acc.sub_total +
+          (itemsArray[0]?.order_item.is_gst_inclusive ? 0 : acc.total_tax);
         return acc;
       },
       {
@@ -525,6 +549,7 @@ export class DtoFactory {
           .map((userStore) => userStore.store)
           .filter((store) => store !== undefined),
       ),
+      status: user.status,
     };
   }
 
@@ -532,8 +557,7 @@ export class DtoFactory {
     return users.map((user) => this.userDto(user));
   }
 
-  static productAddonDto(productAddon: ProductAddon): ProductAddonResponseDto
-  {
+  static productAddonDto(productAddon: ProductAddon): ProductAddonResponseDto {
     return {
       id: productAddon.id,
       fid: productAddon.fid,
@@ -542,5 +566,4 @@ export class DtoFactory {
       addon: this.productPriceDto(productAddon.addon),
     };
   }
-
 }

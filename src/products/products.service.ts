@@ -10,7 +10,7 @@ import {
 import { UpdateProductDto } from './dto/update-product.dto';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Product } from './entities/product.entity';
-import { DeepPartial, Repository } from 'typeorm';
+import { Repository } from 'typeorm';
 import { ProductImage } from './entities/product-image.entity';
 import { ProductTag } from './entities/product-tag.entity';
 import { ProductVariant } from './entities/product-variants.entity';
@@ -36,9 +36,12 @@ import {
 import { FieldAttributeService } from '../field-attribute/field-attribute.service';
 import { Category } from 'src/category/entities/category.entity';
 import { ProductAddon } from './entities/product-addon.entity';
-import { query } from 'express';
 import { PredefineProductDto } from './dto/predefine-product.dto';
 import { FilterDto } from 'src/filters/dto/create-filter.dto';
+import { Attribute } from 'src/attributes/entities/attribute.entity';
+import { ProductAttribute } from './entities/product-attribute.entity';
+import { CategoryAttribute } from 'src/category/entities/category-attribute.entity';
+import { ProductCategoryAttribute } from 'src/product-categories/entities/product-category-attribute.entity';
 
 interface ProductRow {
   [key: string]: string | number;
@@ -98,7 +101,10 @@ export class ProductsService {
 
     private readonly uploadService: UploadService,
     private readonly fieldAttributeService: FieldAttributeService,
-  ) { }
+
+    @InjectRepository(ProductAttribute)
+    private readonly productAttributeRepository: Repository<ProductAttribute>,
+  ) {}
 
   async create(
     createProductDto: CreateProductDto,
@@ -345,7 +351,14 @@ export class ProductsService {
       .leftJoinAndSelect('store.category', 'category')
       .leftJoinAndSelect('category.productCategories', 'productCategories')
       .leftJoinAndSelect('category.attributes', 'categoryAttributes')
-      .leftJoinAndSelect('categoryAttributes.attribute', 'attributeDetails')
+      .leftJoinAndSelect('categoryAttributes.attribute', 'categoryAttribute')
+      .leftJoinAndSelect('categoryAttribute.variants', 'categoryVariants')
+      .leftJoinAndSelect('productCategories.attributes', 'productCategoryAttributes')
+      .leftJoinAndSelect(
+        'productCategoryAttributes.attribute',
+        'productCategoryAttribute',
+      )
+      .leftJoinAndSelect('productCategoryAttribute.variants', 'productCategoryVariants')
       .leftJoinAndSelect('product.category', 'product_category')
       .leftJoinAndSelect('product.images', 'images')
       .leftJoinAndSelect('product.tags', 'tags')
@@ -395,7 +408,7 @@ export class ProductsService {
         'images',
         'tags',
         'manufacturer',
-        'variants'
+        'variants',
       ],
     });
 
@@ -608,7 +621,9 @@ export class ProductsService {
     }
 
     if (updateProductDto.have_variant === false) {
-      await this.productVariantRepository.delete({ product: { id: product.id } });
+      await this.productVariantRepository.delete({
+        product: { id: product.id },
+      });
     }
 
     const savedProduct = await this.productRepository
@@ -797,44 +812,45 @@ export class ProductsService {
     return this.uploadService.uploadFile(file.buffer, file.mimetype, s3Key);
   }
 
-  async bulkUpload(
-    dto: BulkProductUploadDto,
-    file: Express.Multer.File,
-  ): Promise<ResponseDto<any>> {
+  async bulkUpload(dto: BulkProductUploadDto, file: Express.Multer.File) {
     if (!file) {
-      throw new BadRequestException('Excel file is required');
+      throw new BadRequestException(
+        new ResponseDto(false, 'Excel file is required', 400),
+      );
     }
 
     const store = await this.storeRepository.findOne({
       where: { id: dto.store_id },
     });
     if (!store) {
-      throw new BadRequestException('Store not found');
+      throw new NotFoundException(
+        new ResponseDto(false, 'Store not found', 400),
+      );
     }
 
     const storeCategory = await this.categoryRepository.findOne({
       where: { id: dto.category_id },
+      relations: ['attributes', 'attributes.attribute'],
     });
 
     if (!storeCategory) {
-      throw new BadRequestException('Store category not found');
+      throw new NotFoundException(
+        new ResponseDto(false, 'Store category not found', 400),
+      );
     }
 
     const workbook = XLSX.read(file.buffer, { type: 'buffer' });
     const worksheet = workbook.Sheets[workbook.SheetNames[0]];
-    const rawData = XLSX.utils.sheet_to_json<Record<string, any>>(worksheet, { range: 2 });
+    const rawData = XLSX.utils.sheet_to_json<Record<string, any>>(worksheet, {
+      range: 2,
+    });
 
-    const fieldAttributesResponse = await this.fieldAttributeService.findOne(
+    const categoryCustomFields = await this.fieldAttributeService.findOne(
       dto.category_id,
       'category',
     );
 
-    if (!fieldAttributesResponse.data?.fields) {
-      throw new BadRequestException('Custom fields not found for the category');
-    }
-
-    const fieldAttributes = fieldAttributesResponse.data
-      .fields as FieldAttributeType[];
+    const categoryFields = categoryCustomFields?.data?.fields || [];
 
     const excelDateToString = (excelDate: number): string => {
       const date = new Date(Math.round((excelDate - 25569) * 86400 * 1000));
@@ -842,9 +858,14 @@ export class ProductsService {
       const mm = String(date.getMonth() + 1).padStart(2, '0');
       const yyyy = date.getFullYear();
       return `${dd}/${mm}/${yyyy}`;
-    }
+    };
 
-    const products = rawData.map((row) => {
+    const products: {
+      rawRow: Record<string, any>;
+      transformedRow: { [key: string]: any };
+    }[] = [];
+
+    for (const row of rawData) {
       const transformedRow: { [key: string]: any } = {};
 
       Object.entries(EXCEL_COLUMN_MAPPINGS).forEach(
@@ -855,22 +876,15 @@ export class ProductsService {
         },
       );
 
-      fieldAttributes.forEach((field) => {
-        if (row[field.field_name] !== undefined) {
-          transformedRow[field.field_name] = row[field.field_name];
-        }
-      });
-
-      return transformedRow;
-    });
+      products.push({ rawRow: row, transformedRow });
+    }
 
     const errors: BulkProductError[] = [];
     const validProducts: Array<Partial<Product>> = [];
 
     for (let i = 0; i < products.length; i++) {
-      const product = products[i];
+      const { rawRow, transformedRow: product } = products[i];
       const rowErrors: { [key: string]: string } = {};
-      const customFields: { [key: string]: any } = {};
 
       const requiredFields = [
         'name',
@@ -878,7 +892,17 @@ export class ProductsService {
         'price',
         'stock_quantity',
         'category',
+        'barcode',
+        'long_description',
+        'gst_percentage',
+        'uom',
+        'uom_value',
+        'max_sale_quantity',
+        'is_cancellable',
+        'is_returnable',
+        'shipment_buffer_window',
       ];
+
       for (const field of requiredFields) {
         if (!product[field] && product[field] !== 0) {
           rowErrors[field] = `${field} is required`;
@@ -892,6 +916,7 @@ export class ProductsService {
             name: String(product.category),
             category: { id: dto.category_id },
           },
+          relations: ['attributes', 'attributes.attribute'],
         });
 
         if (!foundCategory) {
@@ -902,6 +927,15 @@ export class ProductsService {
         }
       } else {
         rowErrors['category'] = 'Product category is required';
+      }
+
+      let subCategoryFields: FieldAttributeType[] = [];
+      if (productCategory) {
+        const subCatCustomFields = await this.fieldAttributeService.findOne(
+          productCategory.id,
+          'sub_category',
+        );
+        subCategoryFields = subCatCustomFields?.data?.fields || [];
       }
 
       const numericFields = [
@@ -943,167 +977,171 @@ export class ProductsService {
         }
       });
 
-      ['status', 'have_variant', 'is_addon_item'].forEach((field) => {
-        const value = product[field];
-        if (value !== undefined && value !== '') {
-          const normalized = String(value).trim().toLowerCase();
-          if (!['true', 'false', '1', '0', 'yes', 'no'].includes(normalized)) {
-            rowErrors[field] = `${field} must be a boolean value`;
+      const fieldAttributes: FieldAttributeType[] = [
+        ...categoryFields,
+        ...subCategoryFields,
+      ];
+
+      let customFields: { [key: string]: any } = {};
+      if (fieldAttributes.length > 0) {
+        for (const field of fieldAttributes) {
+          const value = rawRow[field.field_name];
+
+          const isPrePackedRaw = rawRow['Is Pre Packed'];
+          const isPrePacked =
+            typeof isPrePackedRaw === 'string'
+              ? ['yes', 'true', '1'].includes(
+                  isPrePackedRaw.trim().toLowerCase(),
+                )
+              : Boolean(isPrePackedRaw);
+
+          const conditionallyOptionalFields = [
+            'Nutritional Information',
+            'Additive Information',
+            'Manufacturer FSSAI',
+            'Importer FSSAI',
+            'Instructions',
+          ];
+
+          const categoryName = storeCategory.name?.toLowerCase();
+
+          switch (categoryName) {
+            case 'grocery':
+              conditionallyOptionalFields.push('Product Type');
+              break;
+            case 'f&b':
+              conditionallyOptionalFields.push('Food Type');
+              break;
           }
-        }
-      });
 
-      for (const field of fieldAttributes) {
-        const value = product[field.field_name];
+          const isConditionallyOptional =
+            !isPrePacked &&
+            conditionallyOptionalFields.includes(field.field_name);
 
-        const isPrePackedRaw = product['Is Pre Packed'];
-        const isPrePacked = typeof isPrePackedRaw === 'string'
-          ? ['yes', 'true', '1'].includes(isPrePackedRaw.trim().toLowerCase())
-          : Boolean(isPrePackedRaw);
+          if (
+            field.is_mandatory &&
+            !isConditionallyOptional &&
+            (value === undefined || value === null || value === '')
+          ) {
+            rowErrors[field.field_name] = `${field.field_name} is required`;
+            continue;
+          }
 
-        const conditionallyOptionalFields = [
-          'Nutritional Information',
-          'Additive Information',
-          'Manufacturer FSSAI',
-          'Importer FSSAI',
-          'Instructions',
-        ];
+          if (value !== undefined && value !== null && value !== '') {
+            switch (field.type) {
+              case 1: // Text
+              case 2: // Textarea
+                break;
 
-        const categoryName = storeCategory.name?.toLowerCase();
-
-        switch (categoryName) {
-          case 'grocery':
-            conditionallyOptionalFields.push('Product Type');
-            break;
-          case 'f&b':
-            conditionallyOptionalFields.push('Food Type');
-            break;
-        }
-
-
-        const isConditionallyOptional =
-          !isPrePacked && conditionallyOptionalFields.includes(field.field_name);
-
-        if (
-          field.is_mandatory &&
-          !isConditionallyOptional &&
-          (value === undefined || value === null || value === '')
-        ) {
-          rowErrors[field.field_name] = `${field.field_name} is required`;
-          continue;
-        }
-
-        if (value !== undefined && value !== null && value !== '') {
-          switch (field.type) {
-            case 1: // Text
-            case 2: // Textarea
-              break;
-
-            case 3: // Select
-            case 4: // Radio
-              const strValue = String(value).trim();
-              if (field.options && Object.keys(field.options).length > 0) {
-                const validOptions = Object.values(
-                  field.options as Record<string, any>,
-                );
-
-                const normalizedValue = strValue.toLowerCase();
-
-                let normalizedOptions: string[] = [];
-                let originalOptionsMap: Record<string, string> = {};
-
-                validOptions.forEach((opt) => {
-                  const splitOpts = String(opt)
-                    .split(',')
-                    .map((item) => item.trim());
-                  splitOpts.forEach((item) => {
-                    const lowerItem = item.toLowerCase();
-                    normalizedOptions.push(lowerItem);
-                    originalOptionsMap[lowerItem] = item;
-                  });
-                });
-
-                if (!normalizedOptions.includes(normalizedValue)) {
-                  rowErrors[field.field_name] =
-                    `${field.field_name} must be one of: ${validOptions.join(', ')}`;
-                } else {
-                  const correctCaseValue = originalOptionsMap[normalizedValue];
-                  customFields[field.field_key] = correctCaseValue;
-                }
-              }
-              break;
-
-            case 5: // Checkbox
-              if (Array.isArray(value)) {
+              case 3: // Select
+              case 4: // Radio
+                const strValue = String(value).trim();
                 if (field.options && Object.keys(field.options).length > 0) {
                   const validOptions = Object.values(
                     field.options as Record<string, any>,
                   );
-                  const invalidValues = value.filter(
-                    (v) => !validOptions.includes(v),
-                  );
-                  if (invalidValues.length > 0) {
+
+                  const normalizedValue = strValue.toLowerCase();
+
+                  let normalizedOptions: string[] = [];
+                  let originalOptionsMap: Record<string, string> = {};
+
+                  validOptions.forEach((opt) => {
+                    const splitOpts = String(opt)
+                      .split(',')
+                      .map((item) => item.trim());
+                    splitOpts.forEach((item) => {
+                      const lowerItem = item.toLowerCase();
+                      normalizedOptions.push(lowerItem);
+                      originalOptionsMap[lowerItem] = item;
+                    });
+                  });
+
+                  if (!normalizedOptions.includes(normalizedValue)) {
                     rowErrors[field.field_name] =
-                      `Invalid values for ${field.field_name}: ${invalidValues.join(', ')}. Must be from: ${validOptions.join(', ')}`;
+                      `${field.field_name} must be one of: ${validOptions.join(', ')}`;
+                  } else {
+                    const correctCaseValue =
+                      originalOptionsMap[normalizedValue];
+                    customFields[field.field_key] = correctCaseValue;
                   }
                 }
-              } else {
-                const boolValue = String(value).toLowerCase();
-                if (
-                  !['true', 'false', '0', '1', 'yes', 'no'].includes(boolValue)
-                ) {
-                  rowErrors[field.field_name] =
-                    `${field.field_name} must be a boolean value`;
+                break;
+
+              case 5: // Checkbox
+                if (Array.isArray(value)) {
+                  if (field.options && Object.keys(field.options).length > 0) {
+                    const validOptions = Object.values(
+                      field.options as Record<string, any>,
+                    );
+                    const invalidValues = value.filter(
+                      (v) => !validOptions.includes(v),
+                    );
+                    if (invalidValues.length > 0) {
+                      rowErrors[field.field_name] =
+                        `Invalid values for ${field.field_name}: ${invalidValues.join(', ')}. Must be from: ${validOptions.join(', ')}`;
+                    }
+                  }
+                } else {
+                  const boolValue = String(value).toLowerCase();
+                  if (
+                    !['true', 'false', '0', '1', 'yes', 'no'].includes(
+                      boolValue,
+                    )
+                  ) {
+                    rowErrors[field.field_name] =
+                      `${field.field_name} must be a boolean value`;
+                  }
                 }
-              }
-              break;
+                break;
 
-            case 6: // File
-              const fileValue = String(value);
-              if (!fileValue.match(/^(http|https|\/|\.\/|\.\.\/)/)) {
-                rowErrors[field.field_name] =
-                  `${field.field_name} must be a valid file path or URL`;
-              }
-              break;
-
-            case 7: // Date
-              const numValue = Number(value);
-              if (!isNaN(numValue)) {
-                try {
-                  const formattedDate = excelDateToString(numValue)
-
-                  customFields[field.field_key] = formattedDate;
-                } catch (error) {
+              case 6: // File
+                const fileValue = String(value);
+                if (!fileValue.match(/^(http|https|\/|\.\/|\.\.\/)/)) {
                   rowErrors[field.field_name] =
-                    `${field.field_name} must be a valid date`;
+                    `${field.field_name} must be a valid file path or URL`;
                 }
-              } else if (typeof value === 'string') {
-                try {
-                  const date = new Date(value);
-                  if (!isNaN(date.getTime())) {
-                    customFields[field.field_key] = date
-                      .toISOString()
-                      .slice(0, 10);
-                  } else {
+                break;
+
+              case 7: // Date
+                const numValue = Number(value);
+                if (!isNaN(numValue)) {
+                  try {
+                    const formattedDate = excelDateToString(numValue);
+
+                    customFields[field.field_key] = formattedDate;
+                  } catch (error) {
                     rowErrors[field.field_name] =
                       `${field.field_name} must be a valid date`;
                   }
-                } catch {
+                } else if (typeof value === 'string') {
+                  try {
+                    const date = new Date(value);
+                    if (!isNaN(date.getTime())) {
+                      customFields[field.field_key] = date
+                        .toISOString()
+                        .slice(0, 10);
+                    } else {
+                      rowErrors[field.field_name] =
+                        `${field.field_name} must be a valid date`;
+                    }
+                  } catch {
+                    rowErrors[field.field_name] =
+                      `${field.field_name} must be a valid date`;
+                  }
+                } else {
                   rowErrors[field.field_name] =
                     `${field.field_name} must be a valid date`;
                 }
-              } else {
-                rowErrors[field.field_name] =
-                  `${field.field_name} must be a valid date`;
-              }
 
-              continue;
+                continue;
 
-            default:
-              break;
+              default:
+                break;
+            }
+
+            customFields[field.field_key] = value;
           }
-
-          customFields[field.field_key] = value;
         }
       }
 
@@ -1128,11 +1166,6 @@ export class ProductsService {
           gst_price = (product.price * product.gst_percentage) / 100;
         }
 
-        let productManufacturer;
-        if (customFields.manufacturer_name) {
-          productManufacturer = await this.productManufacturerRepository.save({ name: customFields.manufacturer_name });
-        }
-
         const newProduct: Partial<Product> = {
           store,
           category: productCategory,
@@ -1140,16 +1173,17 @@ export class ProductsService {
           short_description: product?.short_description ?? null,
           long_description: product?.long_description ?? null,
           barcode: product?.barcode ?? null,
-          brand: String(customFields.manufacturer_name) ?? '',
+          brand: product?.brand ?? null,
           sequence: typeof product.sequence === 'number' ? product.sequence : 0,
           status: convertYesNoToBoolean(product?.status) ?? true,
+          reference_code: product?.reference_code ?? null,
 
           original_price:
             typeof product.original_price === 'number'
               ? product.original_price
               : 0,
           price: typeof product.price === 'number' ? product.price : 0,
-          discount_type: String(product.discount_type || 'flat'),
+          discount_type: product?.discount_type ?? 'flat',
           discount_value:
             typeof product.discount_value === 'number'
               ? product.discount_value
@@ -1173,7 +1207,7 @@ export class ProductsService {
           length: typeof product.length === 'number' ? product.length : 0,
           breadth: typeof product.breadth === 'number' ? product.breadth : 0,
           height: typeof product.height === 'number' ? product.height : 0,
-          dimension_uom: String(product?.dimension_uom) ?? 'cm',
+          dimension_uom: product?.dimension_uom ?? 'cm',
           weight: product?.weight ?? null,
           weight_uom: product?.weight_uom ?? null,
 
@@ -1188,12 +1222,11 @@ export class ProductsService {
               ? product.shipment_buffer_window
               : 0,
 
-          uom: String(product?.uom) ?? 'unit',
+          uom: product?.uom ?? 'unit',
           uom_value: Number(product?.uom_value) ?? 0,
 
-          manufacturer: productManufacturer,
-          have_variant: convertYesNoToBoolean(product.have_variant),
-          is_addon_item: convertYesNoToBoolean(product.is_addon_item),
+          have_variant: false,
+          is_addon_item: false,
 
           custom_fields: customFields,
         };
@@ -1202,10 +1235,50 @@ export class ProductsService {
     }
 
     const savedProducts = await this.productRepository.save(validProducts);
-    for (const product of savedProducts) {
+
+    for (let i = 0; i < savedProducts.length; i++) {
+      const product = savedProducts[i];
+      const rawRow = products[i].rawRow;
+
       product.fid = `${product.id}`;
+
+      if (rawRow['Images'] !== '') {
+        const imageString = rawRow['Images'];
+        const imageUrls =
+          typeof imageString === 'string'
+            ? imageString
+                .split(',')
+                .map((url: string) => url.trim())
+                .filter(Boolean)
+            : [];
+
+        if (imageUrls.length > 0) {
+          product.thumbnail_image = imageUrls[0];
+
+          const productImages = await this.createProductImages(
+            product,
+            imageUrls,
+          );
+
+          if (productImages.length > 0) {
+            await this.productImageRepository.save(productImages);
+          }
+        }
+      }
+
       await this.productRepository.save(product);
+
+      const productAttributes = await this.generateProductAttributes(
+        product,
+        rawRow,
+        storeCategory,
+      );
+
+      if (productAttributes.length > 0) {
+        await this.productAttributeRepository.save(productAttributes);
+      }
     }
+
     if (errors.length > 0) {
       const errorRows = errors.map((error) => {
         const errorDetails = {
@@ -1246,7 +1319,6 @@ export class ProductsService {
         'Some products could not be uploaded due to validation errors. Please review and correct the issues to re-upload them.',
         400,
         {
-          errorReport: errorBuffer,
           totalProducts: products.length,
           validProducts: savedProducts.length,
           errorCount: errors.length,
@@ -1255,6 +1327,7 @@ export class ProductsService {
             errors: e.errors,
             product_category: e.rowData.category || 'Not specified',
           })),
+          errorReport: errorBuffer,
         },
       );
     }
@@ -1263,6 +1336,79 @@ export class ProductsService {
       totalProducts: products.length,
       uploadedProducts: savedProducts.length,
     });
+  }
+
+  private async generateProductAttributes(
+    product: Product,
+    rawRow: any,
+    storeCategory: Category,
+  ): Promise<ProductAttribute[]> {
+    const productCategory = await this.productCategoryRepository.findOne({
+      where: { id: product.category?.id },
+      relations: ['attributes', 'attributes.attribute'],
+    });
+
+    const storeAttrs = storeCategory.attributes || [];
+    const subcategoryAttrs = productCategory?.attributes || [];
+
+    const mergedAttrMap = new Map<string, { id: number; entity: Attribute }>();
+    [...storeAttrs, ...subcategoryAttrs].forEach((attrRel) => {
+      const name = attrRel.attribute?.name?.trim();
+      if (name && !mergedAttrMap.has(name)) {
+        mergedAttrMap.set(name, {
+          id: attrRel.attribute.id,
+          entity: attrRel.attribute,
+        });
+      }
+    });
+
+    const productAttributes: ProductAttribute[] = [];
+
+    for (const [attrName, attrData] of mergedAttrMap.entries()) {
+      const variantName = String(rawRow[attrName])?.trim();
+      if (!variantName) continue;
+
+      const variant = await this.variantRepository.findOne({
+        where: {
+          name: variantName,
+          attribute: { id: attrData.id },
+        },
+      });
+
+      if (!variant) {
+        continue;
+      }
+
+      productAttributes.push(
+        this.productAttributeRepository.create({
+          product,
+          attribute: attrData.entity,
+          variant,
+        }),
+      );
+    }
+
+    return productAttributes;
+  }
+
+  private async createProductImages(product: Product, imageUrls: string[]) {
+    const productImages: ProductImage[] = [];
+
+    const otherImages = imageUrls.slice(1);
+
+    for (const url of otherImages) {
+      if (typeof url === 'string' && url.trim()) {
+        productImages.push(
+          this.productImageRepository.create({
+            image: url.trim(),
+            status: true,
+            product,
+          }),
+        );
+      }
+    }
+
+    return productImages;
   }
 
   async addons(
@@ -1405,7 +1551,10 @@ export class ProductsService {
     return new ResponseDto(true, 'Product image deleted successfully', 200);
   }
 
-  async productUpload(storeId: number, data: PredefineProductDto[]): Promise<any> {
+  async productUpload(
+    storeId: number,
+    data: PredefineProductDto[],
+  ): Promise<any> {
     const store = await this.productRepository.manager
       .getRepository(Store)
       .findOneBy({ id: storeId });
@@ -1463,7 +1612,8 @@ export class ProductsService {
         nutritional_info: item.manufacturer?.nutritional_info ?? '',
         additive_info: item.manufacturer?.additive_info ?? '',
         instructions: item.manufacturer?.instructions ?? '',
-        imported_product_country_of_origin: item.manufacturer?.imported_product_country_of_origin ?? '',
+        imported_product_country_of_origin:
+          item.manufacturer?.imported_product_country_of_origin ?? '',
         manufacturer_fssai: item.manufacturer?.manufacturer_fssai ?? '',
         importer_fssai: item.manufacturer?.importer_fssai ?? '',
         common_name_commodity: item.manufacturer?.common_name_commodity ?? '',
@@ -1481,7 +1631,7 @@ export class ProductsService {
     const productIds = insertResult.generatedMaps.map((p) => p.id);
 
     const updatePromises = productIds.map((id) =>
-      this.productRepository.update(id, { fid: String(id) })
+      this.productRepository.update(id, { fid: String(id) }),
     );
 
     await Promise.all(updatePromises);
@@ -1493,7 +1643,7 @@ export class ProductsService {
           image: url,
           product: { id: productIds[i] },
           status: true,
-        }))
+        })),
     );
 
     await this.productRepository.manager
@@ -1508,5 +1658,4 @@ export class ProductsService {
       images: productImages.length,
     };
   }
-
 }

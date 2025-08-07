@@ -1,9 +1,9 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { InjectRepository } from '@nestjs/typeorm';
 import { User } from './entities/user.entity';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, In, Repository } from 'typeorm';
 import * as bcrypt from 'bcrypt';
 import { ResponseDto } from 'src/shared/response.dto';
 import { UserStore } from './entities/user-store.entity';
@@ -28,8 +28,7 @@ export class UsersService {
     private dataSource: DataSource,
     private readonly mailService: MailService,
     private readonly configService: ConfigService,
-
-  ) { }
+  ) {}
 
   async create(createUserDto: CreateUserDto) {
     // const plainPassword = 'Store@Valar2025'
@@ -37,11 +36,18 @@ export class UsersService {
     const hashedPassword = await bcrypt.hash(plainPassword, 10);
 
     const existingUser = await this.userRepository.findOne({
-      where: [{ email: createUserDto.email }, { phone_number: createUserDto.phone_number }],
+      where: [
+        { email: createUserDto.email },
+        { phone_number: createUserDto.phone_number },
+      ],
     });
 
     if (existingUser) {
-      throw new ResponseDto(false, 'User already exists with this email or phone number', 400);
+      throw new ResponseDto(
+        false,
+        'User already exists with this email or phone number',
+        400,
+      );
     }
 
     const user = this.userRepository.create({
@@ -49,6 +55,7 @@ export class UsersService {
       email: createUserDto.email,
       phone_number: createUserDto.phone_number,
       password: hashedPassword,
+      status: 'active',
     });
 
     const role = await this.roleRepository.findOne({
@@ -84,16 +91,16 @@ export class UsersService {
     const frontendUrl = this.configService.get('FRONTEND_URL');
 
     setImmediate(() => {
-        this.mailService
-          .userCreation(createUserDto.email, {
-            email: createUserDto.email,
-            password: plainPassword,
-            loginUrl: frontendUrl,
-          })
-          .catch((err) => {
-            console.error('Error sending store creation email:', err.message);
-          });
-      });
+      this.mailService
+        .userCreation(createUserDto.email, {
+          email: createUserDto.email,
+          password: plainPassword,
+          loginUrl: frontendUrl,
+        })
+        .catch((err) => {
+          console.error('Error sending store creation email:', err.message);
+        });
+    });
 
     return new ResponseDto(true, 'User created successfully', 201);
   }
@@ -108,37 +115,59 @@ export class UsersService {
       const plainPassword = Math.random().toString(36).slice(-8);
       const hashedPassword = await bcrypt.hash(plainPassword, 10);
 
-      const existingUser: any = await queryRunner.manager.findOne(this.userRepository.target, {
-        where: [
-          { email: createUserDto.email },
-          { phone_number: createUserDto.phone_number },
-        ],
-      });
+      const existingUser: any = await queryRunner.manager.findOne(
+        this.userRepository.target,
+        {
+          where: [
+            { email: createUserDto.email },
+            { phone_number: createUserDto.phone_number },
+          ],
+        },
+      );
 
       if (existingUser) {
-        const storeCount = await queryRunner.manager.count(this.userStoreRepository.target, {
-          where: { user: { id: existingUser.id } },
-        });
+        const storeCount = await queryRunner.manager.count(
+          this.userStoreRepository.target,
+          {
+            where: { user: { id: existingUser.id } },
+          },
+        );
 
         if (storeCount > 0) {
-          throw new ResponseDto(false, 'User already linked with a store. Please login instead.', 400);
+          throw new ResponseDto(
+            false,
+            'User already linked with a store. Please login instead.',
+            400,
+          );
         }
 
-        await queryRunner.manager.update(this.userRepository.target, existingUser.id, {
-          password: hashedPassword,
-        });
+        await queryRunner.manager.update(
+          this.userRepository.target,
+          existingUser.id,
+          {
+            password: hashedPassword,
+          },
+        );
 
         await queryRunner.commitTransaction();
 
-        return new ResponseDto(true, 'User already registered. Please proceed to register a store.', 200, {
-          user_id: existingUser.id,
-          password: plainPassword,
-        });
+        return new ResponseDto(
+          true,
+          'User already registered. Please proceed to register a store.',
+          200,
+          {
+            user_id: existingUser.id,
+            password: plainPassword,
+          },
+        );
       }
 
-      const role = await queryRunner.manager.findOne(this.roleRepository.target, {
-        where: { id: 3 },
-      });
+      const role = await queryRunner.manager.findOne(
+        this.roleRepository.target,
+        {
+          where: { id: 3 },
+        },
+      );
 
       if (!role) {
         throw new ResponseDto(false, 'Role not found', 404);
@@ -150,24 +179,35 @@ export class UsersService {
         phone_number: createUserDto.phone_number,
         password: hashedPassword,
         roles: [role],
+        status: 'active',
       });
 
       const savedUser = await queryRunner.manager.save(user);
 
       if (createUserDto.stores && Array.isArray(createUserDto.stores)) {
         for (const storeId of createUserDto.stores) {
-          const store = await queryRunner.manager.findOne(this.storeRepository.target, {
-            where: { id: storeId },
-          });
+          const store = await queryRunner.manager.findOne(
+            this.storeRepository.target,
+            {
+              where: { id: storeId },
+            },
+          );
 
           if (!store) {
-            throw new ResponseDto(false, `Store with ID ${storeId} not found`, 404);
+            throw new ResponseDto(
+              false,
+              `Store with ID ${storeId} not found`,
+              404,
+            );
           }
 
-          const userStore = queryRunner.manager.create(this.userStoreRepository.target, {
-            user: savedUser,
-            store,
-          });
+          const userStore = queryRunner.manager.create(
+            this.userStoreRepository.target,
+            {
+              user: savedUser,
+              store,
+            },
+          );
 
           await queryRunner.manager.save(userStore);
         }
@@ -184,27 +224,49 @@ export class UsersService {
         await queryRunner.rollbackTransaction();
       }
 
-      throw new ResponseDto(false, error.message || 'User creation failed', 400);
+      throw new ResponseDto(
+        false,
+        error.message || 'User creation failed',
+        400,
+      );
     } finally {
       await queryRunner.release();
     }
   }
 
-  async findAll(page: number = 1, limit: number = 10) {
-    const [results, total] = await this.userRepository.findAndCount({
-      skip: (page - 1) * limit,
-      take: limit,
-      order: {
-        id: 'DESC',
-      },
-      relations: ['roles', 'stores', 'stores.store']
-    });
+  async findAll(page: number = 1, limit: number = 10, user: any) {
+    const query = this.userRepository
+      .createQueryBuilder('user')
+      .leftJoinAndSelect('user.roles', 'roles')
+      .leftJoinAndSelect('user.stores', 'stores')
+      .leftJoinAndSelect('stores.store', 'store')
+
+      .orderBy('user.id', 'DESC')
+      .skip((page - 1) * limit)
+      .take(limit);
+
+    if ([3, 4].some((roleId) => user.roles.includes(roleId))) {
+      if (user.stores && user.stores.length > 0) {
+        query.andWhere('store.id IN (:...storeIds)', { storeIds: user.stores });
+      } else {
+        throw new BadRequestException(
+          new ResponseDto(
+            false,
+            'No stores mapped for the logged in user',
+            400,
+          ),
+        );
+      }
+    }
+
+    const [results, total] = await query.getManyAndCount();
 
     if (!results.length) {
       return new ResponseDto(true, 'No users found', 200, []);
     }
 
     const usersList = DtoFactory.userDtoArray(results);
+
     return new ResponseDto(true, 'Users retrieved successfully', 200, {
       users: usersList,
       total,
@@ -217,7 +279,7 @@ export class UsersService {
   async findOne(id: number) {
     const user = await this.userRepository.findOne({
       where: { id },
-      relations: ['roles', 'stores', 'stores.store']
+      relations: ['roles', 'stores', 'stores.store'],
     });
     if (!user) {
       return new ResponseDto(false, 'User not found', 404);
@@ -229,11 +291,10 @@ export class UsersService {
   }
 
   async update(id: number, updateUserDto: UpdateUserDto) {
-
     const { stores, role, ...restDto } = updateUserDto;
 
     const user = await this.userRepository.findOne({
-      where: { id }
+      where: { id },
     });
     if (!user) {
       return new ResponseDto(false, 'User not found', 404);
@@ -244,7 +305,7 @@ export class UsersService {
 
     if (role) {
       const userRole = await this.roleRepository.findOne({
-        where: { id: role }
+        where: { id: role },
       });
       if (!userRole) {
         return new ResponseDto(false, 'Role not found', 404);
@@ -259,7 +320,7 @@ export class UsersService {
 
       for (const storeId of stores) {
         const store = await this.storeRepository.findOne({
-          where: { id: storeId }
+          where: { id: storeId },
         });
         if (!store) {
           return new ResponseDto(false, 'Store not found', 404);
@@ -267,7 +328,7 @@ export class UsersService {
 
         const userStore = this.userStoreRepository.create({
           user,
-          store
+          store,
         });
         await this.userStoreRepository.save(userStore);
       }
@@ -284,16 +345,17 @@ export class UsersService {
     const user = await this.userRepository.findOne({
       where: { email },
       loadRelationIds: { relations: ['roles'] },
-      relations: ['stores', 'stores.store']
+      relations: ['stores', 'stores.store'],
     });
 
     if (!user) return null;
 
-    const store_ids = user.stores?.map((userStore) => userStore.store?.id) || [];
+    const store_ids =
+      user.stores?.map((userStore) => userStore.store?.id) || [];
 
     return {
       ...user,
-      store_ids
+      store_ids,
     };
   }
 
@@ -301,24 +363,24 @@ export class UsersService {
     const user = await this.userRepository.findOne({
       where: [{ email: email }, { phone_number: phone_number }],
       loadRelationIds: { relations: ['roles'] },
-      relations: ['stores', 'stores.store']
+      relations: ['stores', 'stores.store'],
     });
 
     if (!user) return null;
 
-    const store_ids = user.stores?.map((userStore) => userStore.store?.id) || [];
+    const store_ids =
+      user.stores?.map((userStore) => userStore.store?.id) || [];
 
     return {
       ...user,
-      store_ids
+      store_ids,
     };
   }
 
   async profile(user: any) {
-
     const profile = await this.userRepository.findOne({
       where: { id: user.id },
-      relations: ['roles', 'stores', 'stores.store']
+      relations: ['roles', 'stores', 'stores.store'],
     });
 
     if (!profile) {
@@ -334,10 +396,16 @@ export class UsersService {
     const { old_password, new_password, confirm_password } = changePasswordDto;
 
     if (new_password !== confirm_password) {
-      throw new ResponseDto(false, 'New password and confirm password do not match', 400);
+      throw new ResponseDto(
+        false,
+        'New password and confirm password do not match',
+        400,
+      );
     }
 
-    const profile = await this.userRepository.findOne({ where: { id: user.id } });
+    const profile = await this.userRepository.findOne({
+      where: { id: user.id },
+    });
 
     if (!profile) {
       throw new ResponseDto(false, 'User not found', 404);
@@ -362,7 +430,7 @@ export class UsersService {
 
     const profile = await this.userRepository.findOne({
       where: { id: user.id },
-      relations: ['roles', 'stores', 'stores.store']
+      relations: ['roles', 'stores', 'stores.store'],
     });
 
     if (!profile) {

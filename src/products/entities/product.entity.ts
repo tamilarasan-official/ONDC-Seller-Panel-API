@@ -22,6 +22,7 @@ import { ProductVariant } from './product-variants.entity';
 import { ProductInventory } from './product-inventory.entity';
 import { CustomizationCategory } from 'src/customization-categories/entities/customization-category.entity';
 import { ProductAddon } from './product-addon.entity';
+import { ProductAttribute } from './product-attribute.entity';
 
 @Entity()
 export class Product {
@@ -72,7 +73,7 @@ export class Product {
   @Column({ type: 'varchar', length: 20, default: 'flat'})
   discount_type: string;
 
-  @Column({ type: 'int', default: 0 })
+  @Column({ type: 'decimal', precision: 10, scale: 2, default: 0 })
   discount_value: number;
 
   @Column({ type: 'int', default: 0 })
@@ -120,7 +121,7 @@ export class Product {
   @Column({ type: 'varchar', length: 20, default: 'unit' })
   uom: string;
 
-  @Column({ type: 'int', default: 0 })
+  @Column({ type: 'decimal', precision: 10, scale: 2, default: 0 })
   uom_value: number;
 
   @Column({ type: 'text', nullable: true })
@@ -140,6 +141,10 @@ export class Product {
 
   @Column({ type: 'boolean', default: false})
   is_addon_item: boolean;
+
+  @Column({ type: 'varchar', length: 50, nullable: true })
+  @Index()
+  reference_code: string;
 
   @OneToMany(() => ProductImage, (image) => image.product, { cascade: true, eager: true })
   images: ProductImage[];
@@ -177,6 +182,12 @@ export class Product {
     eager: true,
   })
   addons: ProductAddon[];
+
+  @OneToMany(() => ProductAttribute, (ProductAttribute) => ProductAttribute.product, {
+    cascade: true,
+    eager: true,
+  })
+  productAttributes: ProductAttribute[];
 
   @CreateDateColumn({ type: 'timestamp', default: () => 'CURRENT_TIMESTAMP' })
   created_at: Date;

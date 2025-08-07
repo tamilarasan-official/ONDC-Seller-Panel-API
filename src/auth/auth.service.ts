@@ -1,4 +1,9 @@
-import { Injectable, Logger, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { UsersService } from '../users/users.service';
 import * as bcrypt from 'bcryptjs';
 import {
@@ -53,8 +58,11 @@ export class AuthService {
   }
 
   async userLogin(userLoginDto: UserLoginDto) {
-    const user = await this.usersService.findByEmailOrMobile(userLoginDto.email, userLoginDto.phone_number);
-    
+    const user = await this.usersService.findByEmailOrMobile(
+      userLoginDto.email,
+      userLoginDto.phone_number,
+    );
+
     if (!user) {
       throw new ResponseDto(false, 'Invalid email', 400);
     }
@@ -107,15 +115,15 @@ export class AuthService {
     const resetPasswordLink = `${process.env.FRONTEND_URL}/reset-password?token=${resetToken}`;
 
     setImmediate(() => {
-        this.mailService
-          .forgotPassword(forgotPasswordDto.email, {
-            resetLink: resetPasswordLink,
-            userName: user.name,
-          })
-          .catch((err) => {
-            console.error('Error sending email:', err.message);
-          });
-      });
+      this.mailService
+        .forgotPassword(forgotPasswordDto.email, {
+          resetLink: resetPasswordLink,
+          userName: user.name,
+        })
+        .catch((err) => {
+          console.error('Error sending email:', err.message);
+        });
+    });
 
     await this.usersService.update(user.id, { reset_token: resetToken });
 
@@ -125,6 +133,26 @@ export class AuthService {
     );
 
     return new ResponseDto(true, 'Password reset link sent', 200);
+  }
+
+  async validateToken(token: string) {
+    const user = await this.userRepository.findOne({
+      where: { reset_token: token },
+    });
+
+    if (!user) {
+      throw new BadRequestException(
+        new ResponseDto(
+          false,
+          'Oops! Your reset link is either invalid or expired. Try requesting a new one.',
+          400,
+        ),
+      );
+    }
+
+    Logger.log(`Reset token validated for user: ${user.email}`, 'AuthService');
+
+    return new ResponseDto(true, 'Token is valid', 200);
   }
 
   async resetPassword(resetPasswordDto: ResetPasswordDto) {
@@ -160,10 +188,13 @@ export class AuthService {
     const hashedPassword = await bcrypt.hash(resetPasswordDto.new_password, 10);
     await this.usersService.update(user.id, {
       password: hashedPassword,
-      reset_token: "",
+      reset_token: '',
     });
 
-    Logger.log(`Password reset successfully for user: ${user.email}`, 'AuthService');
+    Logger.log(
+      `Password reset successfully for user: ${user.email}`,
+      'AuthService',
+    );
 
     return new ResponseDto(true, 'Password reset successfully', 200);
   }
