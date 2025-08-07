@@ -1,0 +1,152 @@
+import { ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform, Type } from 'class-transformer';
+import {
+  IsArray,
+  IsBoolean,
+  IsNumber,
+  IsObject,
+  IsOptional,
+  IsString,
+  ValidateNested,
+} from 'class-validator';
+
+class MenuVariantCombinationDto {
+  @IsNumber()
+  @Type(() => Number)
+  variant_id: number;
+
+  @IsNumber()
+  @Type(() => Number)
+  attribute_id: number;
+}
+
+class MenuVariantDto {
+  @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  id?: number;
+
+  @IsNumber()
+  @Type(() => Number)
+  price: number;
+
+  @IsOptional()
+  @IsString()
+  name?: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  gst_percentage: number;
+
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => MenuVariantCombinationDto)
+  combinations: MenuVariantCombinationDto[];
+}
+
+class MenuAddonDto {
+  @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  id?: number;
+
+  @IsNumber()
+  @Type(() => Number)
+  product_id: number;
+
+  @Transform(({ value }) => value === 'true' || value === true)
+  @IsBoolean()
+  is_default: boolean;
+}
+
+class MenuAdditionalInformationDto {
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  tags?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  spice_levels?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  frosting?: string[];
+
+  @IsOptional()
+  @IsObject()
+  @Type(() => Object)
+  nutritional_info?: object;
+}
+
+export class MenuDto {
+  @IsNumber()
+  @Type(() => Number)
+  store_id: number;
+
+  @IsString()
+  name: string;
+
+  @IsOptional()
+  @IsString()
+  long_description?: string;
+
+  @IsNumber()
+  @Type(() => Number)
+  category_id: number;
+
+  @IsString()
+  food_type: string;
+
+  @IsOptional()
+  @IsString()
+  serving_info: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  price?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  gst_percentage?: number;
+
+  @Transform(({ value }) => value === 'true' || value === true)
+  @IsOptional()
+  @IsBoolean()
+  status?: boolean;
+
+  @Transform(({ value }) => value === 'true' || value === true)
+  @IsOptional()
+  @IsBoolean()
+  have_variant?: boolean;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => MenuVariantDto)
+  variants: MenuVariantDto[] = [];
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => MenuAddonDto)
+  addons: MenuAddonDto[] = [];
+
+  @ValidateNested()
+  @Type(() => MenuAdditionalInformationDto)
+  additional_information: MenuAdditionalInformationDto;
+
+  @IsOptional()
+  @ApiPropertyOptional({ type: 'string', format: 'binary', isArray: true })
+  images?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  tags?: string[];
+}
