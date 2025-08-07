@@ -5,6 +5,7 @@ import { Product } from 'src/products/entities/product.entity';
 import { Column, Entity, OneToMany, PrimaryGeneratedColumn } from 'typeorm';
 import { ManyToOne } from 'typeorm';
 import { ProductCategoryAttribute } from './product-category-attribute.entity';
+import { Store } from 'src/stores/entities/store.entity';
 
 @Entity()
 export class ProductCategory {
@@ -65,5 +66,11 @@ export class ProductCategory {
     eager: true,
   })
   attributes: ProductCategoryAttribute[];
+
+  @ManyToOne(() => Store, (store) => store.productCategories, {
+    onDelete: 'CASCADE',
+    nullable: true,
+  })
+  store?: Store;
 }
 

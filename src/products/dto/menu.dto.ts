@@ -103,7 +103,7 @@ export class MenuDto {
 
   @IsOptional()
   @IsString()
-  serving_info: string;
+  serving_info?: string;
 
   @IsOptional()
   @IsNumber()
@@ -129,17 +129,17 @@ export class MenuDto {
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => MenuVariantDto)
-  variants: MenuVariantDto[] = [];
+  variants?: MenuVariantDto[] = [];
 
   @IsOptional()
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => MenuAddonDto)
-  addons: MenuAddonDto[] = [];
+  addons?: MenuAddonDto[] = [];
 
   @ValidateNested()
   @Type(() => MenuAdditionalInformationDto)
-  additional_information: MenuAdditionalInformationDto;
+  additional_information?: MenuAdditionalInformationDto;
 
   @IsOptional()
   @ApiPropertyOptional({ type: 'string', format: 'binary', isArray: true })
