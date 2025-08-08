@@ -5,6 +5,7 @@ import {
   IsBoolean,
   IsDate,
   IsEmail,
+  IsEnum,
   IsLatitude,
   IsLongitude,
   IsNotEmpty,
@@ -20,6 +21,7 @@ import {
 } from 'class-validator';
 import { Unique } from 'typeorm';
 import { ApiProperty } from '@nestjs/swagger';
+import { MealType } from '../entities/store-config-meal.entity';
 
 export class StoreAddressDto {
   @IsString()
@@ -206,6 +208,11 @@ export class StoreConfigDto {
   @ValidateNested({ each: true })
   @Type(() => StoreZoneDto)
   zones?: StoreZoneDto[];
+
+  @IsOptional()
+  @ValidateNested({ each: true })
+  @Type(() => MealDto)
+  meals?: MealDto[];
 }
 
 export class StoreZoneCityDto {
@@ -376,6 +383,23 @@ export class StoreDeliveryChargeTypeDto {
   @ValidateNested({ each: true })
   @Type(() => StoreDeliveryChargeDto)
   deliveryCharges?: StoreDeliveryChargeDto[];
+}
+
+export class MealDto {
+  @IsEnum(MealType)
+  meal_type: MealType;
+
+  @Transform(({ value }) => value === 'true' || value === true)
+  @IsBoolean()
+  is_available: boolean;
+
+  @IsOptional()
+  @IsString()
+  start_time?: string;
+
+  @IsOptional()
+  @IsString()
+  end_time?: string;
 }
 
 export class CreateStoreDto {

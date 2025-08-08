@@ -31,6 +31,7 @@ import { StorePaymentMethod } from './entities/store-payment-method.entity';
 import { StoreConfigZone } from './entities/store-config-zone.entity';
 import { StoreConfigZoneCity } from './entities/store-config-zone-city.entity';
 import { Location } from '../locations/entities/location.entity';
+import { StoreConfigMeal } from './entities/store-config-meal.entity';
 
 @Injectable()
 export class StoresService {
@@ -69,6 +70,9 @@ export class StoresService {
     private storeConfigZoneCityRepository: Repository<StoreConfigZoneCity>,
     @InjectRepository(Location)
     private locationRepository: Repository<Location>,
+    @InjectRepository(StoreConfigMeal)
+    private readonly storeConfigMealRepository: Repository<StoreConfigMeal>,
+
   ) { }
 
   async create(createStoreDto: CreateStoreDto, files: Express.Multer.File[]) {
@@ -214,7 +218,7 @@ export class StoresService {
 
         await queryRunner.manager.save(storeConfig);
       }
-      
+
       if (files?.length) {
         const fileFields = ['logo'];
         for (const file of files) {
@@ -587,11 +591,11 @@ export class StoresService {
     const store = await this.storeRepository
       .createQueryBuilder('store')
       .leftJoinAndSelect('store.category', 'category')
-      .leftJoinAndSelect('category.productCategories', 'productCategories') 
+      .leftJoinAndSelect('category.productCategories', 'productCategories')
       .leftJoinAndSelect('category.attributes', 'categoryAttributes')
       .leftJoinAndSelect('categoryAttributes.attribute', 'catAttribute')
       .leftJoinAndSelect('catAttribute.variants', 'catVariants')
-      .leftJoinAndSelect('productCategories.attributes', 'productCategoryAttributes') 
+      .leftJoinAndSelect('productCategories.attributes', 'productCategoryAttributes')
       .leftJoinAndSelect('productCategoryAttributes.attribute', 'productCatAttribute')
       .leftJoinAndSelect('productCatAttribute.variants', 'productCatVariants')
       .leftJoinAndSelect('store.address', 'address')
@@ -785,6 +789,24 @@ export class StoresService {
             return zoneEntity;
           }));
           await this.storeConfigZoneRepository.save(zones);
+        }
+
+        //Handle meal timings
+        if (updateStoreDto.config.meals) {
+          const existingMeal = await this.storeConfigMealRepository.find({
+            where: { config: { id: storeConfig.id } },
+          });
+          
+          await this.storeConfigMealRepository.delete({ config: { id: storeConfig.id } });
+
+          const meals = updateStoreDto.config.meals.map((meal) =>
+            this.storeConfigMealRepository.create({
+              ...meal,
+              config: storeConfig,
+            }),
+          );
+
+          await this.storeConfigMealRepository.save(meals);
         }
 
       }
