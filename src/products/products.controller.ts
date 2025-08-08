@@ -21,10 +21,11 @@ import { AnyFilesInterceptor, FileInterceptor } from '@nestjs/platform-express';
 import { CreateVariantDto, ProductVariantDto } from './dto/product-variant.dto';
 import { BulkProductUploadDto } from './dto/bulk-product.dto';
 import { PredefineProductDto } from './dto/predefine-product.dto';
+import { CreateMenuDto } from './dto/menu.dto';
 
 @Controller('products')
 export class ProductsController {
-  constructor(private readonly productsService: ProductsService) { }
+  constructor(private readonly productsService: ProductsService) {}
 
   @Post()
   @UseInterceptors(AnyFilesInterceptor())
@@ -119,7 +120,17 @@ export class ProductsController {
   @Post(':storeid/predefine-product-upload')
   async productUpload(
     @Param('storeid') storeId: number,
-    @Body() data: PredefineProductDto[]) {
+    @Body() data: PredefineProductDto[],
+  ) {
     return this.productsService.productUpload(storeId, data);
+  }
+
+  @Post('menu/create')
+  @UseInterceptors(AnyFilesInterceptor())
+  async createMenu(
+    @Body() createMenuDto: CreateMenuDto,
+    @UploadedFiles() files: Express.Multer.File[],
+  ) {
+    return this.productsService.createMenu(createMenuDto, files);
   }
 }

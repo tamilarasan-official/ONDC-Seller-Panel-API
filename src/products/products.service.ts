@@ -41,6 +41,7 @@ import { Attribute } from 'src/attributes/entities/attribute.entity';
 import { ProductAttribute } from './entities/product-attribute.entity';
 import { CategoryAttribute } from 'src/category/entities/category-attribute.entity';
 import { ProductCategoryAttribute } from 'src/product-categories/entities/product-category-attribute.entity';
+import { CreateMenuDto } from './dto/menu.dto';
 
 interface ProductRow {
   [key: string]: string | number;
@@ -334,12 +335,18 @@ export class ProductsService {
       .leftJoinAndSelect('category.attributes', 'categoryAttributes')
       .leftJoinAndSelect('categoryAttributes.attribute', 'categoryAttribute')
       .leftJoinAndSelect('categoryAttribute.variants', 'categoryVariants')
-      .leftJoinAndSelect('productCategories.attributes', 'productCategoryAttributes')
+      .leftJoinAndSelect(
+        'productCategories.attributes',
+        'productCategoryAttributes',
+      )
       .leftJoinAndSelect(
         'productCategoryAttributes.attribute',
         'productCategoryAttribute',
       )
-      .leftJoinAndSelect('productCategoryAttribute.variants', 'productCategoryVariants')
+      .leftJoinAndSelect(
+        'productCategoryAttribute.variants',
+        'productCategoryVariants',
+      )
       .leftJoinAndSelect('product.category', 'product_category')
       .leftJoinAndSelect('product.images', 'images')
       .leftJoinAndSelect('product.tags', 'tags')
@@ -1637,5 +1644,86 @@ export class ProductsService {
       products: productIds.length,
       images: productImages.length,
     };
+  }
+
+  /**
+   * F&B - Menu creation
+   * @param createMenuDto - DTO containing menu details
+   * @param files - Uploaded files (images)
+   * @return ResponseDto with the created menu details
+   */
+  async createMenu(createMenuDto: CreateMenuDto, files: Express.Multer.File[]) {
+    const {
+      store_id,
+      sub_category_id,
+      variants,
+      addons,
+      additional_information,
+      images,
+      tags,
+      food_type,
+      serving_info,
+      ...restMenuDto
+    } = createMenuDto;
+
+    const store = await this.storeRepository.findOne({
+      where: { id: store_id },
+    });
+
+    if (!store) {
+      throw new NotFoundException(
+        new ResponseDto(false, 'Store not found', 404),
+      );
+    }
+
+    const subCategory = await this.productCategoryRepository.findOne({
+      where: { id: sub_category_id },
+    });
+
+    if (!subCategory) {
+      throw new NotFoundException(
+        new ResponseDto(false, 'Sub category not found', 404),
+      );
+    }
+
+    const menuStaticData = {
+      ...restMenuDto,
+      discount_type: 'flat',
+      discount_value: 0,
+      max_sale_quantity: 5,
+      is_addon_item: true,
+      is_cancellable: true,
+      is_returnable: false,
+      return_window: 0,
+      shipment_buffer_window: 2,
+      stock_quantity: 0,
+    };
+
+    const menu = this.productRepository.create({
+      ...menuStaticData,
+      store,
+      category: subCategory,
+    });
+
+    await this.productRepository.save(menu);
+
+    menu.fid = `m-${store_id}-${menu.id}`;
+
+    const productDir = `stores/${store_id}/products/${menu.id}`;
+
+    const imageFiles = files.filter((f) => f.fieldname.startsWith('images'));
+    if (imageFiles.length) {
+      const productImages = await Promise.all(
+        imageFiles.map(async (file) => {
+          return this.productImageRepository.create({
+            image: await this.uploadFile(file, productDir, 'images'),
+            product: menu,
+          });
+        }),
+      );
+      await this.productImageRepository.save(productImages);
+    }
+
+    await this.productRepository.save(menu);
   }
 }

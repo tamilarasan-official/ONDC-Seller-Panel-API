@@ -82,7 +82,7 @@ class MenuAdditionalInformationDto {
   nutritional_info?: object;
 }
 
-export class MenuDto {
+export class CreateMenuDto {
   @IsNumber()
   @Type(() => Number)
   store_id: number;
@@ -96,10 +96,11 @@ export class MenuDto {
 
   @IsNumber()
   @Type(() => Number)
-  category_id: number;
+  sub_category_id: number;
 
+  @IsOptional()
   @IsString()
-  food_type: string;
+  food_type?: string;
 
   @IsOptional()
   @IsString()
