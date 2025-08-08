@@ -31,7 +31,7 @@ import { StorePaymentMethod } from './entities/store-payment-method.entity';
 import { StoreConfigZone } from './entities/store-config-zone.entity';
 import { StoreConfigZoneCity } from './entities/store-config-zone-city.entity';
 import { Location } from '../locations/entities/location.entity';
-import { StoreConfigMeal } from './entities/store-config-meal.entity';
+import { StoreConfigProductTimings } from './entities/store-config-product-timing.entity';
 
 @Injectable()
 export class StoresService {
@@ -70,8 +70,8 @@ export class StoresService {
     private storeConfigZoneCityRepository: Repository<StoreConfigZoneCity>,
     @InjectRepository(Location)
     private locationRepository: Repository<Location>,
-    @InjectRepository(StoreConfigMeal)
-    private readonly storeConfigMealRepository: Repository<StoreConfigMeal>,
+    @InjectRepository(StoreConfigProductTimings)
+    private readonly storeConfigProductTimingsRepository: Repository<StoreConfigProductTimings>,
 
   ) { }
 
@@ -608,6 +608,7 @@ export class StoresService {
       .leftJoinAndSelect('store.config', 'config')
       .leftJoinAndSelect('config.pincodes', 'pincodes')
       .leftJoinAndSelect('config.zones', 'zones')
+      .leftJoinAndSelect('config.productTimings', 'productTimings')
       .leftJoinAndSelect('zones.cities', 'cities')
 
       .leftJoinAndSelect('store.deliveryType', 'deliveryType')
@@ -791,22 +792,19 @@ export class StoresService {
           await this.storeConfigZoneRepository.save(zones);
         }
 
-        //Handle meal timings
-        if (updateStoreDto.config.meals) {
-          const existingMeal = await this.storeConfigMealRepository.find({
-            where: { config: { id: storeConfig.id } },
-          });
-          
-          await this.storeConfigMealRepository.delete({ config: { id: storeConfig.id } });
+        //Handle product timings
+        if (updateStoreDto.config.product_timings) {
 
-          const meals = updateStoreDto.config.meals.map((meal) =>
-            this.storeConfigMealRepository.create({
-              ...meal,
+          await this.storeConfigProductTimingsRepository.delete({ config: { id: storeConfig.id } });
+
+          const productTime = updateStoreDto.config.product_timings.map((productTimings) =>
+            this.storeConfigProductTimingsRepository.create({
+              ...productTimings,
               config: storeConfig,
             }),
           );
 
-          await this.storeConfigMealRepository.save(meals);
+          await this.storeConfigProductTimingsRepository.save(productTime);
         }
 
       }

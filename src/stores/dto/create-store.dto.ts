@@ -21,7 +21,6 @@ import {
 } from 'class-validator';
 import { Unique } from 'typeorm';
 import { ApiProperty } from '@nestjs/swagger';
-import { MealType } from '../entities/store-config-meal.entity';
 
 export class StoreAddressDto {
   @IsString()
@@ -211,8 +210,8 @@ export class StoreConfigDto {
 
   @IsOptional()
   @ValidateNested({ each: true })
-  @Type(() => MealDto)
-  meals?: MealDto[];
+  @Type(() => ProductTimingDto)
+  product_timings?: ProductTimingDto[];
 }
 
 export class StoreZoneCityDto {
@@ -385,9 +384,10 @@ export class StoreDeliveryChargeTypeDto {
   deliveryCharges?: StoreDeliveryChargeDto[];
 }
 
-export class MealDto {
-  @IsEnum(MealType)
-  meal_type: MealType;
+export class ProductTimingDto {
+  @IsOptional()
+  @IsString()
+  product_type: string;
 
   @Transform(({ value }) => value === 'true' || value === true)
   @IsBoolean()
