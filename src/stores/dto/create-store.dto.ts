@@ -386,12 +386,17 @@ export class StoreDeliveryChargeTypeDto {
 
 export class ProductTimingDto {
   @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  id: number;
+
+  @IsOptional()
   @IsString()
-  product_type: string;
+  name: string;
 
   @Transform(({ value }) => value === 'true' || value === true)
   @IsBoolean()
-  is_available: boolean;
+  status: boolean;
 
   @IsOptional()
   @IsString()

@@ -7,10 +7,10 @@ export class StoreConfigProductTimings {
     id: number;
 
     @Column({ type: 'varchar' })
-    product_type: string;
+    name: string;
 
     @Column({ type: 'boolean', default: false })
-    is_available: boolean;
+    status: boolean;
 
     @Column({ type: 'time', nullable: true })
     start_time: string;

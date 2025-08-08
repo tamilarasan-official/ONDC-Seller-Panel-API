@@ -794,19 +794,13 @@ export class StoresService {
 
         //Handle product timings
         if (updateStoreDto.config.product_timings) {
+          const timings = updateStoreDto.config.product_timings.map((timing) => ({
+            ...timing,
+            config: storeConfig,
+          }));
 
-          await this.storeConfigProductTimingsRepository.delete({ config: { id: storeConfig.id } });
-
-          const productTime = updateStoreDto.config.product_timings.map((productTimings) =>
-            this.storeConfigProductTimingsRepository.create({
-              ...productTimings,
-              config: storeConfig,
-            }),
-          );
-
-          await this.storeConfigProductTimingsRepository.save(productTime);
+          await this.storeConfigProductTimingsRepository.save(timings);
         }
-
       }
 
       // Update Store Timing
