@@ -63,6 +63,8 @@ export class AuthService {
       userLoginDto.phone_number,
     );
 
+    if(user?.status !== 'active') return new ResponseDto(false, 'Access denied. User account is inactive.', 400)
+
     if (!user) {
       throw new ResponseDto(false, 'Invalid email', 400);
     }
