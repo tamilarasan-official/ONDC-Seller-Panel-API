@@ -5,6 +5,7 @@ import {
   IsBoolean,
   IsDate,
   IsEmail,
+  IsEnum,
   IsLatitude,
   IsLongitude,
   IsNotEmpty,
@@ -206,6 +207,11 @@ export class StoreConfigDto {
   @ValidateNested({ each: true })
   @Type(() => StoreZoneDto)
   zones?: StoreZoneDto[];
+
+  @IsOptional()
+  @ValidateNested({ each: true })
+  @Type(() => ProductTimingDto)
+  product_timings?: ProductTimingDto[];
 }
 
 export class StoreZoneCityDto {
@@ -376,6 +382,29 @@ export class StoreDeliveryChargeTypeDto {
   @ValidateNested({ each: true })
   @Type(() => StoreDeliveryChargeDto)
   deliveryCharges?: StoreDeliveryChargeDto[];
+}
+
+export class ProductTimingDto {
+  @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  id?: number;
+
+  @IsOptional()
+  @IsString()
+  name: string;
+
+  @Transform(({ value }) => value === 'true' || value === true)
+  @IsBoolean()
+  status: boolean;
+
+  @IsNotEmpty()
+  @IsString()
+  start_time?: string;
+
+  @IsNotEmpty()
+  @IsString()
+  end_time?: string;
 }
 
 export class CreateStoreDto {

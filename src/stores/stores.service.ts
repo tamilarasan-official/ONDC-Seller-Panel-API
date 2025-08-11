@@ -31,6 +31,7 @@ import { StorePaymentMethod } from './entities/store-payment-method.entity';
 import { StoreConfigZone } from './entities/store-config-zone.entity';
 import { StoreConfigZoneCity } from './entities/store-config-zone-city.entity';
 import { Location } from '../locations/entities/location.entity';
+import { StoreConfigProductTimings } from './entities/store-config-product-timing.entity';
 
 @Injectable()
 export class StoresService {
@@ -69,6 +70,9 @@ export class StoresService {
     private storeConfigZoneCityRepository: Repository<StoreConfigZoneCity>,
     @InjectRepository(Location)
     private locationRepository: Repository<Location>,
+    @InjectRepository(StoreConfigProductTimings)
+    private readonly storeConfigProductTimingsRepository: Repository<StoreConfigProductTimings>,
+
   ) { }
 
   async create(createStoreDto: CreateStoreDto, files: Express.Multer.File[]) {
@@ -214,7 +218,7 @@ export class StoresService {
 
         await queryRunner.manager.save(storeConfig);
       }
-      
+
       if (files?.length) {
         const fileFields = ['logo'];
         for (const file of files) {
@@ -590,11 +594,11 @@ export class StoresService {
     const store = await this.storeRepository
       .createQueryBuilder('store')
       .leftJoinAndSelect('store.category', 'category')
-      .leftJoinAndSelect('category.productCategories', 'productCategories') 
+      .leftJoinAndSelect('category.productCategories', 'productCategories')
       .leftJoinAndSelect('category.attributes', 'categoryAttributes')
       .leftJoinAndSelect('categoryAttributes.attribute', 'catAttribute')
       .leftJoinAndSelect('catAttribute.variants', 'catVariants')
-      .leftJoinAndSelect('productCategories.attributes', 'productCategoryAttributes') 
+      .leftJoinAndSelect('productCategories.attributes', 'productCategoryAttributes')
       .leftJoinAndSelect('productCategoryAttributes.attribute', 'productCatAttribute')
       .leftJoinAndSelect('productCatAttribute.variants', 'productCatVariants')
       .leftJoinAndSelect('store.address', 'address')
@@ -607,6 +611,7 @@ export class StoresService {
       .leftJoinAndSelect('store.config', 'config')
       .leftJoinAndSelect('config.pincodes', 'pincodes')
       .leftJoinAndSelect('config.zones', 'zones')
+      .leftJoinAndSelect('config.productTimings', 'productTimings')
       .leftJoinAndSelect('zones.cities', 'cities')
 
       .leftJoinAndSelect('store.deliveryType', 'deliveryType')
@@ -790,6 +795,15 @@ export class StoresService {
           await this.storeConfigZoneRepository.save(zones);
         }
 
+        //Handle product timings
+        if (updateStoreDto.config.product_timings) {
+          const timings = updateStoreDto.config.product_timings.map((timing) => ({
+            ...timing,
+            config: storeConfig,
+          }));
+
+          await this.storeConfigProductTimingsRepository.save(timings);
+        }
       }
 
       // Update Store Timing
