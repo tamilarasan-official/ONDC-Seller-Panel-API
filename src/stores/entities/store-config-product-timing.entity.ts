@@ -9,13 +9,13 @@ export class StoreConfigProductTimings {
     @Column({ type: 'varchar' })
     name: string;
 
-    @Column({ type: 'boolean', default: false })
+    @Column({ type: 'boolean', default: true })
     status: boolean;
 
-    @Column({ type: 'time', nullable: true })
+    @Column({ type: 'time' })
     start_time: string;
 
-    @Column({ type: 'time', nullable: true })
+    @Column({ type: 'time' })
     end_time: string;
 
     @ManyToOne(() => StoreConfig, (config) => config.productTimings, {

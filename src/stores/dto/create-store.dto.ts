@@ -388,7 +388,7 @@ export class ProductTimingDto {
   @IsOptional()
   @IsNumber()
   @Type(() => Number)
-  id: number;
+  id?: number;
 
   @IsOptional()
   @IsString()
@@ -398,11 +398,11 @@ export class ProductTimingDto {
   @IsBoolean()
   status: boolean;
 
-  @IsOptional()
+  @IsNotEmpty()
   @IsString()
   start_time?: string;
 
-  @IsOptional()
+  @IsNotEmpty()
   @IsString()
   end_time?: string;
 }
