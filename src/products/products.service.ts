@@ -1724,6 +1724,63 @@ export class ProductsService {
       await this.productImageRepository.save(productImages);
     }
 
+    if (tags?.length) {
+      const menuTags = tags.map((tag) =>
+        this.productTagRepository.create({ name: tag, product: menu }),
+      );
+      await this.productTagRepository.save(menuTags);
+    }
+
+    if (variants && variants.length > 0) {
+      await Promise.all(
+        variants.map(async (variantData) => {
+          let variant: ProductVariant;
+
+          const { combinations, id, ...restVariant } = variantData;
+
+          variant = this.productVariantRepository.create({
+            ...restVariant,
+            uom: menu.uom,
+            uom_value: menu.uom_value,
+            stock_quantity: menu.stock_quantity,
+            original_price: restVariant.price,
+            discount_type: 'flat',
+            discount_value: 0,
+            price: restVariant.price,
+            image:
+              menu.images && menu.images[0]?.image ? menu.images[0].image : '',
+            product: menu,
+            gst_percentage: restVariant.gst_percentage ?? 0,
+          });
+
+          variant = await this.productVariantRepository.save(variant);
+
+          variant.fid = `v-${menu.id}-${variant.id}`;
+
+          if (variantData.combinations && variantData.combinations.length > 0) {
+            const combinations = await Promise.all(
+              variantData.combinations.map(async (combo) => {
+                const combination =
+                  this.productVariantCombinationRepository.create({
+                    productVariant: variant,
+                    attribute: { id: combo.attribute_id },
+                    variant: { id: combo.variant_id },
+                  });
+                return await this.productVariantCombinationRepository.save(
+                  combination,
+                );
+              }),
+            );
+
+            variant.combinations = combinations;
+            await this.productVariantRepository.save(variant);
+          }
+
+          return variant;
+        }),
+      );
+    }
+
     await this.productRepository.save(menu);
   }
 }
