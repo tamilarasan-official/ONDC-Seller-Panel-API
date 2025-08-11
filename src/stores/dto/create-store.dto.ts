@@ -557,4 +557,14 @@ export class RegisterStoreDto {
 
   @IsNotEmpty()
   password: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  created_by: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  updated_by: number;
 }

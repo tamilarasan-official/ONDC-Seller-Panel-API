@@ -269,6 +269,8 @@ export class StoresService {
 
     try {
       const { address, bankDetail, timing, deliveryType, password, config, user_id, ...restDto } = createStoreDto;
+
+      restDto.created_by = user_id
       const store = queryRunner.manager.create(Store, restDto);
 
       if (createStoreDto.categoryId) {
