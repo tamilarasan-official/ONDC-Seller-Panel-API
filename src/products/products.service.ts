@@ -1206,15 +1206,15 @@ export class ProductsService {
 
         validProducts.push(newProduct);
 
-        const existingProducts: any = await this.productRepository.find({
+        const existingProduct = await this.productRepository.findOne({
           where: {
             store: { id: store.id },
-            reference_code: product.reference_code
+            reference_code: product.reference_code,
           },
         });
 
-        if (existingProducts.length > 0) {
-          newProduct.id = existingProducts[0].id;
+        if (existingProduct) {
+          newProduct.id = existingProduct.id;
         }
       }
 
