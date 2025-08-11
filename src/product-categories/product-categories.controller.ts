@@ -8,6 +8,7 @@ import {
   Delete,
   UseInterceptors,
   UploadedFile,
+  Query,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ProductCategoriesService } from './product-categories.service';
@@ -31,8 +32,8 @@ export class ProductCategoriesController {
   }
 
   @Get()
-  async findAll() {
-    return this.productCategoriesService.findAll();
+  async findAll(@Query('store_id') storeId?: number) {
+    return this.productCategoriesService.findAll(storeId);
   }
 
   @Get(':id')
