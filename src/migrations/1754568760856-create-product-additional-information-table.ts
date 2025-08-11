@@ -11,9 +11,11 @@ export class CreateProductAdditionalInformationTable1754568760856 implements Mig
         await queryRunner.query(`ALTER TABLE "product_category" ADD "storeId" integer`);
         await queryRunner.query(`ALTER TABLE "product" ADD CONSTRAINT "FK_0d5e7f4ce3159279e64d93add25" FOREIGN KEY ("product_additional_information_id") REFERENCES "product_additional_information"("id") ON DELETE NO ACTION ON UPDATE NO ACTION`);
         await queryRunner.query(`ALTER TABLE "product_category" ADD CONSTRAINT "FK_c9106ec76bedc2e5384fbb606ff" FOREIGN KEY ("storeId") REFERENCES "store"("id") ON DELETE CASCADE ON UPDATE NO ACTION`);
+        await queryRunner.query(`ALTER TABLE "product_variant" ALTER COLUMN "barcode" DROP NOT NULL`);
     }
 
     public async down(queryRunner: QueryRunner): Promise<void> {
+        await queryRunner.query(`ALTER TABLE "product_variant" ALTER COLUMN "barcode" SET NOT NULL`);
         await queryRunner.query(`ALTER TABLE "product_category" DROP CONSTRAINT "FK_c9106ec76bedc2e5384fbb606ff"`);
         await queryRunner.query(`ALTER TABLE "product" DROP CONSTRAINT "FK_0d5e7f4ce3159279e64d93add25"`);
         await queryRunner.query(`ALTER TABLE "product_category" DROP COLUMN "storeId"`);

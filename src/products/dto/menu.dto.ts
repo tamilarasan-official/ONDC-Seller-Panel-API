@@ -3,10 +3,12 @@ import { Transform, Type } from 'class-transformer';
 import {
   IsArray,
   IsBoolean,
+  IsNotEmpty,
   IsNumber,
   IsObject,
   IsOptional,
   IsString,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 
@@ -58,6 +60,43 @@ class MenuAddonDto {
   @Transform(({ value }) => value === 'true' || value === true)
   @IsBoolean()
   is_default: boolean;
+}
+
+export class CreateMenuAddonDto {
+  @ValidateIf((o) => !o.customization_category_id) 
+  @IsString()
+  @IsNotEmpty()
+  name: string;
+
+  @ValidateIf((o) => !o.customization_category_id)
+  @Transform(({ value }) => value === 'true' || value === true)
+  @IsBoolean()
+  default: boolean;
+
+  @ValidateIf((o) => !o.customization_category_id)
+  @IsNumber()
+  @Type(() => Number)
+  field_type: number;
+
+  @ValidateIf((o) => !o.customization_category_id)
+  @IsNumber()
+  @Type(() => Number)
+  minimum: number;
+
+  @ValidateIf((o) => !o.customization_category_id)
+  @IsNumber()
+  @Type(() => Number)
+  maximum: number;
+
+  @ValidateIf((o) => !!o.customization_category_id) 
+  @IsNumber()
+  @Type(() => Number)
+  customization_category_id: number;
+
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => MenuAddonDto)
+  addons: MenuAddonDto[];
 }
 
 class MenuAdditionalInformationDto {
@@ -135,8 +174,8 @@ export class CreateMenuDto {
   @IsOptional()
   @IsArray()
   @ValidateNested({ each: true })
-  @Type(() => MenuAddonDto)
-  addons?: MenuAddonDto[] = [];
+  @Type(() => CreateMenuAddonDto)
+  addon_groups?: CreateMenuAddonDto[] = [];
 
   @ValidateNested()
   @Type(() => MenuAdditionalInformationDto)
@@ -150,4 +189,21 @@ export class CreateMenuDto {
   @IsArray()
   @IsString({ each: true })
   tags?: string[];
+}
+
+export class MenuListDto {
+  @IsNumber()
+  @Type(() => Number)
+  store_id: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  category_id?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  sub_category_id?: number;
+
 }
