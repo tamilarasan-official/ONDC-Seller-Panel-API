@@ -36,8 +36,8 @@ export class ProductVariant {
   @Generated('uuid')
   sku: string;
 
-  @Column({ type: 'varchar', length: 255 })
-  barcode: string;
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  barcode?: string;
 
   @Column({ type: 'decimal', precision: 10, scale: 2 })
   original_price: number;

@@ -39,4 +39,40 @@ export class MailService {
       console.error('Error sending email:', error);
     }
   }
+
+  async userCreation(to: string, userDetails: any) {
+    try {
+      await this.mailerService.sendMail({
+        to,
+        subject: 'Your User Account Is Ready',
+        template: 'user-creation',
+        context: {
+          email: userDetails.email,
+          password: userDetails.password,
+          loginUrl: userDetails.loginUrl,
+        },
+      });
+
+      console.log('Email sent successfully');
+    } catch (error) {
+      console.error('Error sending email:', error);
+    }
+  }
+
+  async orderNotification(to: string, order: any) {
+    try {
+      await this.mailerService.sendMail({
+        to,
+        subject: 'New Order Notification',
+        template: 'order-notification',
+        context: {
+          order: order
+        },
+      });
+
+      console.log('Order notification email sent successfully');
+    } catch (error) {
+      console.error('Error sending order notification email:', error);
+    }
+  }
 }

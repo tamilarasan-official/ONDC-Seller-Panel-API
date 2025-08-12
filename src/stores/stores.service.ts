@@ -31,6 +31,7 @@ import { StorePaymentMethod } from './entities/store-payment-method.entity';
 import { StoreConfigZone } from './entities/store-config-zone.entity';
 import { StoreConfigZoneCity } from './entities/store-config-zone-city.entity';
 import { Location } from '../locations/entities/location.entity';
+import { StoreConfigProductTimings } from './entities/store-config-product-timing.entity';
 
 @Injectable()
 export class StoresService {
@@ -69,6 +70,9 @@ export class StoresService {
     private storeConfigZoneCityRepository: Repository<StoreConfigZoneCity>,
     @InjectRepository(Location)
     private locationRepository: Repository<Location>,
+    @InjectRepository(StoreConfigProductTimings)
+    private readonly storeConfigProductTimingsRepository: Repository<StoreConfigProductTimings>,
+
   ) { }
 
   async create(createStoreDto: CreateStoreDto, files: Express.Multer.File[]) {
@@ -80,30 +84,6 @@ export class StoresService {
       const { address, bankDetail, timing, deliveryType, config, ...restDto } = createStoreDto;
 
       const store = queryRunner.manager.create(Store, restDto);
-
-      if (createStoreDto.address) {
-        const existingAddress = await queryRunner.manager
-          .createQueryBuilder(StoreAddress, 'storeAddress')
-          .where(
-            'storeAddress.phone_number = :phone_number OR storeAddress.email = :email',
-            {
-              phone_number: createStoreDto.address.phone_number,
-              email: createStoreDto.address.email,
-            },
-          )
-          .setLock('pessimistic_read')
-          .getOne();
-
-        if (existingAddress) {
-          throw new BadRequestException(
-            new ResponseDto(
-              false,
-              `Email or phone number already in use. Try logging in or using another.`,
-              400,
-            ),
-          );
-        }
-      }
 
       if (createStoreDto.categoryId) {
         const category = await this.categoryRepository.findOne({
@@ -253,38 +233,6 @@ export class StoresService {
       await queryRunner.commitTransaction();
 
       const createdStore = await this.findOne(store.id);
-
-      const createUser = await this.userService.create({
-        name: createStoreDto.bankDetail.account_holder_name,
-        email: createStoreDto.address.email,
-        phone_number: createStoreDto.address.phone_number,
-        stores: [store.id],
-        role: 3,
-      });
-
-      if (!createUser) {
-        throw new ResponseDto(false, 'Error creating user', 400);
-      }
-
-      const createdUserPassword = createUser.data?.plain;
-
-      setImmediate(() => {
-        this.mailService
-          .storeCreation(createStoreDto.address.email, {
-            id: store.id,
-            name: createStoreDto.name,
-            city: createStoreDto.address.city,
-            state: createStoreDto.address.state,
-            logo: store.logo,
-            email: createStoreDto.address.email,
-            category: store.category.name,
-            created_at: store.created_at.toLocaleDateString('en-GB'),
-            password: createdUserPassword,
-          })
-          .catch((err) => {
-            console.error('Error sending store creation email:', err.message);
-          });
-      });
 
       return createdStore;
     } catch (error) {
@@ -530,6 +478,8 @@ export class StoresService {
 
       const user: any = await this.userService.findOne(createStoreDto.user_id);
 
+      const baseUrl = `${process.env.FRONTEND_URL}`;
+
       setImmediate(() => {
         this.mailService
           .storeCreation(user.data.email, {
@@ -542,6 +492,7 @@ export class StoresService {
             category: store.category.name,
             created_at: store.created_at.toLocaleDateString('en-GB'),
             password: createStoreDto.password,
+            baseUrl: baseUrl,
           })
           .catch((err) => {
             console.error('Error sending store creation email:', err.message);
@@ -583,6 +534,7 @@ export class StoresService {
   async findAll(
     page: number = 1,
     limit: number = 10,
+    group: string,
     user?: any,
   ): Promise<ResponseDto<any>> {
     const where: any = {};
@@ -596,19 +548,38 @@ export class StoresService {
       where.id = In(user.stores);
     }
 
-    const [stores, total] = await this.storeRepository.findAndCount({
-      where,
-      relations: ['category', 'address'],
-      skip: (page - 1) * limit,
-      take: limit,
-      order: { id: 'DESC' },
-    });
+    const queryBuilder = this.storeRepository
+      .createQueryBuilder('store')
+      .leftJoinAndSelect('store.category', 'category')
+      .leftJoinAndSelect('store.address', 'address');
 
-    if (!stores || stores.length === 0) {
-      return new ResponseDto(false, 'No stores found', 404, null);
+    if (
+      user &&
+      user.roles &&
+      user.stores &&
+      user.roles.some((r) => r === 3 || r === 4)
+    ) {
+      queryBuilder.where('store.id IN (:...storeIds)', { storeIds: user.stores });
     }
 
-    const storeList = DtoFactory.storeListDtoArray(stores);
+    queryBuilder.orderBy('store.id', 'DESC');
+
+    let results: Store[] = [];
+    let total = 0;
+
+    total = await queryBuilder.getCount();
+
+    if (!group || group !== 'all') {
+      queryBuilder.skip((page - 1) * limit).take(limit);
+    }
+
+    results = await queryBuilder.getMany();
+
+    if (!results.length) {
+      return new ResponseDto(true, 'No stores found', 200, []);
+    }
+
+    const storeList = DtoFactory.storeListDtoArray(results);
 
     return new ResponseDto(true, 'Stores retrieved successfully', 200, {
       stores: storeList,
@@ -623,9 +594,13 @@ export class StoresService {
     const store = await this.storeRepository
       .createQueryBuilder('store')
       .leftJoinAndSelect('store.category', 'category')
+      .leftJoinAndSelect('category.productCategories', 'productCategories')
       .leftJoinAndSelect('category.attributes', 'categoryAttributes')
-      .leftJoinAndSelect('categoryAttributes.attribute', 'attribute')
-
+      .leftJoinAndSelect('categoryAttributes.attribute', 'catAttribute')
+      .leftJoinAndSelect('catAttribute.variants', 'catVariants')
+      .leftJoinAndSelect('productCategories.attributes', 'productCategoryAttributes')
+      .leftJoinAndSelect('productCategoryAttributes.attribute', 'productCatAttribute')
+      .leftJoinAndSelect('productCatAttribute.variants', 'productCatVariants')
       .leftJoinAndSelect('store.address', 'address')
       .leftJoinAndSelect('store.bankDetail', 'bankDetail')
       .leftJoinAndSelect('store.availableDays', 'availableDays')
@@ -636,6 +611,7 @@ export class StoresService {
       .leftJoinAndSelect('store.config', 'config')
       .leftJoinAndSelect('config.pincodes', 'pincodes')
       .leftJoinAndSelect('config.zones', 'zones')
+      .leftJoinAndSelect('config.productTimings', 'productTimings')
       .leftJoinAndSelect('zones.cities', 'cities')
 
       .leftJoinAndSelect('store.deliveryType', 'deliveryType')
@@ -819,6 +795,15 @@ export class StoresService {
           await this.storeConfigZoneRepository.save(zones);
         }
 
+        //Handle product timings
+        if (updateStoreDto.config.product_timings) {
+          const timings = updateStoreDto.config.product_timings.map((timing) => ({
+            ...timing,
+            config: storeConfig,
+          }));
+
+          await this.storeConfigProductTimingsRepository.save(timings);
+        }
       }
 
       // Update Store Timing

@@ -43,5 +43,10 @@ export class CreateProductCategoryDto {
   @IsArray()
   @Type(() => Number)
   @IsNumber({}, { each: true })
-  attributes?: number[];
+  attributes: number[] = [];
+
+  @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  storeId?: number;
 }

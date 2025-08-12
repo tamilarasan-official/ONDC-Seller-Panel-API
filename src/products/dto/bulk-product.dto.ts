@@ -24,9 +24,9 @@ export const EXCEL_COLUMN_MAPPINGS = {
   'Length': 'length',
   'Breadth': 'breadth',
   'Height': 'height',
-  'Dimension UOM': 'dimension_uom',
+  'Unit': 'dimension_uom',
   'Weight': 'weight',
-  'Weight UOM': 'weight_uom',
+  'Weight Unit': 'weight_uom',
   
   'Is Cancellable': 'is_cancellable',
   'Is Returnable': 'is_returnable',
@@ -34,7 +34,8 @@ export const EXCEL_COLUMN_MAPPINGS = {
   'Shipment Buffer Window': 'shipment_buffer_window',
   
   'UOM': 'uom',
-  'UOM Value': 'uom_value'
+  'UOM Value': 'uom_value',
+  'ProductCode': 'reference_code',
 } as const;
 
 export type ExcelColumnKeys = keyof typeof EXCEL_COLUMN_MAPPINGS;

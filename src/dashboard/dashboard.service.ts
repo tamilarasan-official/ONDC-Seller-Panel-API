@@ -203,12 +203,251 @@ export class DashboardService {
     };
   }
 
+  // async getSellerOverview(
+  //   user: any,
+  //   dateRange?: { start?: Date; end?: Date },
+  //   groupBy: 'day' | 'week' | 'month' | 'year' = 'day',
+  // ): Promise<any> {
+  //   const storeId = user.stores[0];
+
+  //   // let start: Date | undefined = dateRange?.start ? new Date(dateRange.start) : undefined;
+  //   // let end: Date | undefined = dateRange?.end ? new Date(dateRange.end) : undefined;
+  //   const nowDate = new Date();
+
+  //   const start = dateRange?.start
+  //     ? new Date(`${dateRange?.start.toISOString().split('T')[0]}T00:00:00Z`)
+  //     : new Date(`${nowDate.toISOString().split('T')[0]}T00:00:00Z`);
+  //   const end = dateRange?.end
+  //     ? new Date(`${dateRange?.end.toISOString().split('T')[0]}T23:59:59Z`)
+  //     : new Date(`${nowDate.toISOString().split('T')[0]}T23:59:59Z`);
+
+  //   const generateDateList = (start: Date, end: Date, groupBy: string): string[] => {
+  //     const dates: string[] = [];
+  //     let current = new Date(start);
+  //     while (current <= end) {
+  //       if (groupBy === 'day') {
+  //         dates.push(formatDateKey(current));
+  //         current.setDate(current.getDate() + 1);
+  //       } else if (groupBy === 'week') {
+  //         dates.push(formatDateKey(current));
+  //         current.setDate(current.getDate() + 7);
+  //       } else if (groupBy === 'month') {
+  //         dates.push(formatDateKey(current));
+  //         current.setMonth(current.getMonth() + 1);
+  //       } else if (groupBy === 'year') {
+  //         dates.push(formatDateKey(current));
+  //         current.setFullYear(current.getFullYear() + 1);
+  //       }
+  //     }
+  //     return dates;
+  //   };
+
+  //   const formatDateKey = (d: Date) => {
+  //     const ist = new Date(d.toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }));
+  //     if (groupBy === 'day') {
+  //       return `${ist.getFullYear()}-${String(ist.getMonth() + 1).padStart(2, '0')}-${String(ist.getDate()).padStart(2, '0')}`;
+  //     } else if (groupBy === 'week') {
+  //       const day = ist.getDay();
+  //       const diff = day === 0 ? -6 : 1 - day;
+  //       ist.setDate(ist.getDate() + diff);
+  //       return `${ist.getFullYear()}-${String(ist.getMonth() + 1).padStart(2, '0')}-${String(ist.getDate()).padStart(2, '0')}`;
+  //     } else if (groupBy === 'month') {
+  //       return `${ist.getFullYear()}-${String(ist.getMonth() + 1).padStart(2, '0')}`;
+  //     } else {
+  //       return `${ist.getFullYear()}`;
+  //     }
+  //   };
+
+  //   const dateList = start && end ? generateDateList(start, end, groupBy) : [];
+
+  //   const applyDateRange = (query: any, alias = 'created_at') => {
+  //     if (start && end) {
+  //       query.andWhere(`${alias} BETWEEN :start AND :end`, { start, end });
+  //     }
+  //     return query;
+  //   };
+
+  //   const sku_count = await this.productRepository.count({
+  //     where: { store: { id: storeId } },
+  //   });
+
+  //   const totalOrdersRaw = await applyDateRange(
+  //     this.storeRepository
+  //       .createQueryBuilder('store')
+  //       .leftJoin('store.orders', 'o')
+  //       .where('store.id = :id', { id: storeId }),
+  //     'o.created_at',
+  //   )
+  //     .select('COUNT(o.id)', 'totalOrders')
+  //     .getRawOne();
+
+  //   const totalCustomersRaw = await applyDateRange(
+  //     this.storeRepository
+  //       .createQueryBuilder('store')
+  //       .leftJoin('store.orders', 'o')
+  //       .leftJoin('o.customer', 'c')
+  //       .where('store.id = :id', { id: storeId }),
+  //     'o.created_at',
+  //   )
+  //     .select('COUNT(DISTINCT c.id)', 'totalCustomers')
+  //     .getRawOne();
+
+  //   const totalSalesRaw = await applyDateRange(
+  //     this.storeRepository
+  //       .createQueryBuilder('store')
+  //       .leftJoin('store.orders', 'o')
+  //       .where('store.id = :id', { id: storeId }),
+  //     'o.created_at',
+  //   )
+  //     .select('SUM(o.total_amount)', 'totalSales')
+  //     .getRawOne();
+
+  //   const total_orders = Number(totalOrdersRaw?.totalOrders || 0);
+  //   const total_customers = Number(totalCustomersRaw?.totalCustomers || 0);
+  //   const total_sales_value = Number(totalSalesRaw?.totalSales || 0);
+
+  //   let sales_over_time: { x: string; y: number }[] = [];
+  //   if (start && end) {
+  //     const salesOverTimeRaw = await applyDateRange(
+  //       this.storeRepository
+  //         .createQueryBuilder('store')
+  //         .leftJoin('store.orders', 'o')
+  //         .where('store.id = :id', { id: storeId }),
+  //       'o.created_at',
+  //     )
+  //       .select(`DATE_TRUNC('${groupBy}', o.created_at AT TIME ZONE 'Asia/Kolkata') AS date`)
+  //       .addSelect('SUM(o.total_amount)', 'total')
+  //       .groupBy('date')
+  //       .orderBy('date', 'ASC')
+  //       .getRawMany();
+
+  //     const salesMap = new Map<string, number>();
+  //     salesOverTimeRaw.forEach((r: any) => {
+  //       const dateKey = formatDateKey(new Date(r.date));
+  //       salesMap.set(dateKey, Number(r.total));
+  //     });
+
+  //     sales_over_time = dateList.map(d => ({
+  //       x: d,
+  //       y: salesMap.get(d) || 0,
+  //     }));
+  //   }
+
+  //   const sales_category_list = { new: 0, completed: 0, in_progress: 0 };
+
+  //   const now = new Date();
+  //   const todayStart = new Date(new Date(now.toLocaleString('en-US', { timeZone: 'Asia/Kolkata' })).setHours(0, 0, 0, 0));
+  //   const todayEnd = new Date(new Date(now.toLocaleString('en-US', { timeZone: 'Asia/Kolkata' })).setHours(23, 59, 59, 999));
+
+  //   const orderStatusTodayRaw = await this.orderRepository
+  //     .createQueryBuilder('o')
+  //     .where('o.storeId = :id', { id: storeId })
+  //     .andWhere('o.created_at BETWEEN :start AND :end', { start: todayStart, end: todayEnd })
+  //     .select('o.status', 'status')
+  //     .addSelect('COUNT(o.id)', 'count')
+  //     .groupBy('o.status')
+  //     .getRawMany();
+
+  //   orderStatusTodayRaw.forEach(({ status, count }) => {
+  //     const lowerStatus = status.toLowerCase();
+  //     if (lowerStatus === 'pending') sales_category_list.new += Number(count);
+  //     else if (lowerStatus !== 'completed' && lowerStatus !== 'pending' && lowerStatus !== 'cancelled') sales_category_list.in_progress += Number(count);
+  //     else if (lowerStatus === 'completed') sales_category_list.completed += Number(count);
+  //   });
+
+  //   let order_status_list: { type: string; data: { x: string; y: number }[] }[] = [];
+
+  //   if (start && end) {
+  //     const invoiceRaw = await applyDateRange(
+  //       this.invoiceRepository
+  //         .createQueryBuilder('inv')
+  //         .leftJoin('inv.order', 'o')
+  //         .where('o.storeId = :id', { id: storeId }),
+  //       'inv.created_at',
+  //     )
+  //       .select(`DATE_TRUNC('${groupBy}', inv.created_at AT TIME ZONE 'Asia/Kolkata') AS date`)
+  //       .addSelect('inv.type', 'type')
+  //       .addSelect('COUNT(inv.id)', 'count')
+  //       .groupBy('date')
+  //       .addGroupBy('inv.type')
+  //       .orderBy('date', 'ASC')
+  //       .getRawMany();
+
+  //     const completedInvoiceRaw = await applyDateRange(
+  //       this.invoiceRepository
+  //         .createQueryBuilder('inv')
+  //         .leftJoin('inv.order', 'o')
+  //         .where('o.storeId = :id', { id: storeId })
+  //         .andWhere('inv.status = :status', { status: 'delivered' }),
+  //       'inv.created_at',
+  //     )
+  //       .select(`DATE_TRUNC('${groupBy}', inv.created_at AT TIME ZONE 'Asia/Kolkata') AS date`)
+  //       .addSelect('COUNT(inv.id)', 'count')
+  //       .groupBy('date')
+  //       .orderBy('date', 'ASC')
+  //       .getRawMany();
+
+  //     const statusMap = new Map<string, Map<string, number>>();
+
+  //     invoiceRaw.forEach((r: any) => {
+  //       const dateStr = formatDateKey(new Date(r.date));
+  //       const type = (r.type ?? 'delivered').toLowerCase();
+  //       if (!statusMap.has(type)) statusMap.set(type, new Map());
+  //       statusMap.get(type)!.set(dateStr, Number(r.count));
+  //     });
+
+  //     completedInvoiceRaw.forEach((r: any) => {
+  //       const dateStr = formatDateKey(new Date(r.date));
+  //       const type = 'delivered';
+  //       if (!statusMap.has(type)) statusMap.set(type, new Map());
+  //       statusMap.get(type)!.set(dateStr, Number(r.count));
+  //     });
+
+  //     order_status_list = Array.from(statusMap.entries()).map(([type, map]) => ({
+  //       type,
+  //       data: dateList.map(d => ({ x: d, y: map.get(d) || 0 })),
+  //     }));
+  //   }
+
+  //   const bestSellingRaw = await this.orderItemRepository
+  //     .createQueryBuilder('oi')
+  //     .leftJoin('oi.product', 'p')
+  //     .leftJoin('oi.order', 'o')
+  //     .where('p.storeId = :id', { id: storeId })
+  //     .andWhere(start && end ? 'o.created_at BETWEEN :start AND :end' : 'TRUE', { start, end })
+  //     .select('p.id', 'productId')
+  //     .addSelect('oi.product_name', 'productName')
+  //     .addSelect('SUM(oi.quantity - oi.cancelled_quantity - oi.returned_quantity)', 'quantitySold')
+  //     .groupBy('p.id')
+  //     .addGroupBy('oi.product_name')
+  //     .orderBy('"quantitySold"', 'DESC')
+  //     .limit(10)
+  //     .getRawMany();
+
+  //   const best_selling_products = bestSellingRaw.map((r, i) => ({
+  //     id: i,
+  //     value: Number(r.quantitySold),
+  //     label: r.productName,
+  //   }));
+
+  //   return {
+  //     sku_count,
+  //     total_orders,
+  //     total_customers,
+  //     total_sales_value,
+  //     sales_over_time,
+  //     sales_category_list,
+  //     order_status_list,
+  //     best_selling_products,
+  //   };
+  // }
+
   async getSellerOverview(
     user: any,
     dateRange?: { start?: Date; end?: Date },
     groupBy: 'day' | 'week' | 'month' | 'year' = 'day',
   ): Promise<any> {
-    const storeId = user.stores[0];
+    const storeId: string[] = user.stores.map((s: any) => s.id ?? s);
 
     // let start: Date | undefined = dateRange?.start ? new Date(dateRange.start) : undefined;
     // let end: Date | undefined = dateRange?.end ? new Date(dateRange.end) : undefined;
@@ -268,14 +507,14 @@ export class DashboardService {
     };
 
     const sku_count = await this.productRepository.count({
-      where: { store: { id: storeId } },
+      where: { store: { id: In(storeId) } },
     });
 
     const totalOrdersRaw = await applyDateRange(
       this.storeRepository
         .createQueryBuilder('store')
         .leftJoin('store.orders', 'o')
-        .where('store.id = :id', { id: storeId }),
+        .where('store.id IN (:...id)', { id: storeId }),
       'o.created_at',
     )
       .select('COUNT(o.id)', 'totalOrders')
@@ -286,7 +525,7 @@ export class DashboardService {
         .createQueryBuilder('store')
         .leftJoin('store.orders', 'o')
         .leftJoin('o.customer', 'c')
-        .where('store.id = :id', { id: storeId }),
+        .where('store.id IN (:...id)', { id: storeId }),
       'o.created_at',
     )
       .select('COUNT(DISTINCT c.id)', 'totalCustomers')
@@ -296,7 +535,7 @@ export class DashboardService {
       this.storeRepository
         .createQueryBuilder('store')
         .leftJoin('store.orders', 'o')
-        .where('store.id = :id', { id: storeId }),
+        .where('store.id IN (:...id)', { id: storeId }),
       'o.created_at',
     )
       .select('SUM(o.total_amount)', 'totalSales')
@@ -312,7 +551,7 @@ export class DashboardService {
         this.storeRepository
           .createQueryBuilder('store')
           .leftJoin('store.orders', 'o')
-          .where('store.id = :id', { id: storeId }),
+          .where('store.id IN (:...id)', { id: storeId }),
         'o.created_at',
       )
         .select(`DATE_TRUNC('${groupBy}', o.created_at AT TIME ZONE 'Asia/Kolkata') AS date`)
@@ -341,7 +580,7 @@ export class DashboardService {
 
     const orderStatusTodayRaw = await this.orderRepository
       .createQueryBuilder('o')
-      .where('o.storeId = :id', { id: storeId })
+      .where('o.storeId IN (:...id)', { id: storeId })
       .andWhere('o.created_at BETWEEN :start AND :end', { start: todayStart, end: todayEnd })
       .select('o.status', 'status')
       .addSelect('COUNT(o.id)', 'count')
@@ -362,7 +601,7 @@ export class DashboardService {
         this.invoiceRepository
           .createQueryBuilder('inv')
           .leftJoin('inv.order', 'o')
-          .where('o.storeId = :id', { id: storeId }),
+          .where('o.storeId IN (:...id)', { id: storeId }),
         'inv.created_at',
       )
         .select(`DATE_TRUNC('${groupBy}', inv.created_at AT TIME ZONE 'Asia/Kolkata') AS date`)
@@ -377,7 +616,7 @@ export class DashboardService {
         this.invoiceRepository
           .createQueryBuilder('inv')
           .leftJoin('inv.order', 'o')
-          .where('o.storeId = :id', { id: storeId })
+          .where('o.storeId IN (:...id)', { id: storeId })
           .andWhere('inv.status = :status', { status: 'delivered' }),
         'inv.created_at',
       )
@@ -413,7 +652,7 @@ export class DashboardService {
       .createQueryBuilder('oi')
       .leftJoin('oi.product', 'p')
       .leftJoin('oi.order', 'o')
-      .where('p.storeId = :id', { id: storeId })
+      .where('p.storeId IN (:...id)', { id: storeId })
       .andWhere(start && end ? 'o.created_at BETWEEN :start AND :end' : 'TRUE', { start, end })
       .select('p.id', 'productId')
       .addSelect('oi.product_name', 'productName')
