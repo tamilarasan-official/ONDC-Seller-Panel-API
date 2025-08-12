@@ -265,6 +265,22 @@ export class CreateProductDto {
   @ValidateNested({ each: true })
   @Type(() => ProductInventoryDto)
   inventory?: ProductInventoryDto[];
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ProductAttributeDto)
+  attributes?: ProductAttributeDto[];
+}
+
+class ProductAttributeDto {
+  @IsNumber()
+  @Type(() => Number)
+  attribute_id: number;
+
+  @IsNumber()
+  @Type(() => Number)
+  variant_id: number;
 }
 
 class ProductAddonDto {

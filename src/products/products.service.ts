@@ -110,6 +110,9 @@ export class ProductsService {
     @InjectRepository(ProductAdditionalInformation)
     private readonly productAdditionalInformationRepository: Repository<ProductAdditionalInformation>,
 
+    @InjectRepository(Attribute)
+    private readonly attributeRepository: Repository<Attribute>,
+
     private dataSource: DataSource,
   ) {}
 
@@ -272,6 +275,47 @@ export class ProductsService {
           }),
         );
       }
+    }
+
+    if (createProductDto.attributes && createProductDto.attributes.length > 0) {
+      const productAttributes = await Promise.all(
+        createProductDto.attributes.map(async (attr) => {
+          const attribute = await this.attributeRepository.findOne({
+            where: { id: attr.attribute_id },
+          });
+
+          if (!attribute) {
+            throw new NotFoundException(
+              new ResponseDto(
+                false,
+                `Attribute ID ${attr.attribute_id} does not exist`,
+                400,
+              ),
+            );
+          }
+
+          const variant = await this.variantRepository.findOne({
+            where: { id: attr.variant_id },
+          });
+          if (!variant) {
+            throw new NotFoundException(
+              new ResponseDto(
+                false,
+                `Variant ID ${attr.variant_id} does not exist`,
+                400,
+              ),
+            );
+          }
+
+          return this.productAttributeRepository.create({
+            attribute: attribute,
+            variant: variant,
+            product,
+          });
+        }),
+      );
+
+      await this.productAttributeRepository.save(productAttributes);
     }
 
     const savedProduct = await this.findOne(product.id);
@@ -1889,10 +1933,7 @@ export class ProductsService {
       .leftJoinAndSelect('variantCombinations.variant', 'variant')
       .leftJoinAndSelect('variantCombinations.attribute', 'attribute')
       .leftJoinAndSelect('product.addons', 'addons')
-      .leftJoinAndSelect(
-        'addons.customization_category',
-        'addonCategory',
-      )
+      .leftJoinAndSelect('addons.customization_category', 'addonCategory')
       .leftJoinAndSelect('addons.addon', 'addonProduct')
       .leftJoinAndSelect('product.additional_information', 'additionalInfo')
       .andWhere('store.id = :storeId', { storeId: store_id });
