@@ -15,6 +15,7 @@ import path from 'path';
 import { UploadService } from 'src/shared/upload.service';
 import { ProductCategoryAttribute } from './entities/product-category-attribute.entity';
 import { Attribute } from 'src/attributes/entities/attribute.entity';
+import { Store } from 'src/stores/entities/store.entity';
 @Injectable()
 export class ProductCategoriesService {
   constructor(
@@ -30,6 +31,9 @@ export class ProductCategoriesService {
     @InjectRepository(Attribute)
     private readonly attributeRepository: Repository<Attribute>,
 
+    @InjectRepository(Store)
+    private readonly storeRepository: Repository<Store>,
+
     private readonly uploadService: UploadService,
   ) {}
 
@@ -37,7 +41,7 @@ export class ProductCategoriesService {
     createProductCategoryDto: CreateProductCategoryDto,
     file?: Express.Multer.File,
   ) {
-    const { categoryId, parentCategoryId, attributes, ...restDto } =
+    const { categoryId, parentCategoryId, attributes, storeId, ...restDto } =
       createProductCategoryDto;
 
     const category = await this.categoryRepository.findOne({
@@ -65,10 +69,25 @@ export class ProductCategoriesService {
       }
     }
 
+    let store: Store | any;
+
+    if (storeId) {
+      store = await this.storeRepository.findOne({
+        where: { id: storeId },
+      });
+
+      if (!store) {
+        throw new BadRequestException(
+          new ResponseDto(false, `Store ID ${storeId} does not exist`, 400),
+        );
+      }
+    }
+
     const productCategory = this.productCategoryRepository.create({
       ...restDto,
       category: category,
       parentCategory: parentCategoryId ? parentCategoryEntity : null,
+      store: store ? store : null,
     });
 
     if (file) {
@@ -122,11 +141,19 @@ export class ProductCategoriesService {
     );
   }
 
-  async findAll(): Promise<ResponseDto<ProductCategory[]>> {
-    const productCategories = await this.productCategoryRepository.find({
-      where: { parentCategory: IsNull() },
-      relations: ['parentCategory', 'children'],
-    });
+  async findAll(storeId?: number): Promise<ResponseDto<ProductCategory[]>> {
+    const query = this.productCategoryRepository
+      .createQueryBuilder('productCategory')
+      .leftJoinAndSelect('productCategory.parentCategory', 'parentCategory')
+      .leftJoinAndSelect('productCategory.children', 'children')
+      .leftJoinAndSelect('productCategory.store', 'store')
+      .where('productCategory.parentCategoryId IS NULL');
+
+    if (storeId) {
+      query.andWhere('store.id = :storeId', { storeId });
+    }
+
+    const productCategories = await query.getMany();
     return new ResponseDto(
       true,
       'Product categories retrieved successfully',
@@ -163,7 +190,7 @@ export class ProductCategoriesService {
     updateProductCategoryDto: UpdateProductCategoryDto,
     file?: Express.Multer.File,
   ) {
-    const { categoryId, parentCategoryId, attributes, ...restDto } =
+    const { categoryId, parentCategoryId, attributes, storeId, ...restDto } =
       updateProductCategoryDto;
 
     const productCategory = await this.productCategoryRepository.findOne({
@@ -213,6 +240,18 @@ export class ProductCategoriesService {
       productCategory.category = category;
     }
 
+    if (storeId) {
+      const store = await this.storeRepository.findOne({
+        where: { id: storeId },
+      });
+      if (!store) {
+        throw new BadRequestException(
+          new ResponseDto(false, `Store ID ${storeId} does not exist`, 400),
+        );
+      }
+      productCategory.store = store;
+    }
+
     await this.productCategoryRepository.save(productCategory);
 
     const updatedCategory = await this.productCategoryRepository.findOne({
@@ -249,7 +288,9 @@ export class ProductCategoriesService {
         productCategory: { id: id },
       });
 
-      const cleanedAttributes = attributes.filter(id => typeof id === 'number' && !isNaN(id) && id > 0);
+      const cleanedAttributes = attributes.filter(
+        (id) => typeof id === 'number' && !isNaN(id) && id > 0,
+      );
       if (cleanedAttributes.length > 0) {
         const productCategoryAttributes: ProductCategoryAttribute[] = [];
 
