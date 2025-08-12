@@ -32,6 +32,11 @@ import { StoreConfigZone } from './entities/store-config-zone.entity';
 import { StoreConfigZoneCity } from './entities/store-config-zone-city.entity';
 import { Location } from '../locations/entities/location.entity';
 import { StoreConfigProductTimings } from './entities/store-config-product-timing.entity';
+import { User } from 'src/users/entities/user.entity';
+import * as bcrypt from 'bcrypt';
+import { Role } from 'src/roles/entities/role.entity';
+import { UserStore } from 'src/users/entities/user-store.entity';
+
 
 @Injectable()
 export class StoresService {
@@ -72,6 +77,12 @@ export class StoresService {
     private locationRepository: Repository<Location>,
     @InjectRepository(StoreConfigProductTimings)
     private readonly storeConfigProductTimingsRepository: Repository<StoreConfigProductTimings>,
+    @InjectRepository(User)
+    private readonly userRepository: Repository<User>,
+    @InjectRepository(Role)
+    private readonly roleRepository: Repository<Role>,
+    @InjectRepository(UserStore)
+    private readonly userStoreRepository: Repository<UserStore>,
 
   ) { }
 
@@ -81,6 +92,31 @@ export class StoresService {
     await queryRunner.startTransaction();
 
     try {
+
+      if (createStoreDto.address) {
+        const existingAddress = await queryRunner.manager
+          .createQueryBuilder(StoreAddress, 'storeAddress')
+          .where(
+            'storeAddress.phone_number = :phone_number OR storeAddress.email = :email',
+            {
+              phone_number: createStoreDto.address.owner_phone_number,
+              email: createStoreDto.address.owner_email,
+            },
+          )
+          .setLock('pessimistic_read')
+          .getOne();
+
+        if (existingAddress) {
+          throw new BadRequestException(
+            new ResponseDto(
+              false,
+              `Email or phone number already in use. Try logging in or using another.`,
+              400,
+            ),
+          );
+        }
+      }
+
       const { address, bankDetail, timing, deliveryType, config, ...restDto } = createStoreDto;
 
       const store = queryRunner.manager.create(Store, restDto);
@@ -104,6 +140,9 @@ export class StoresService {
       store.organization_code = 'valar';
 
       await queryRunner.manager.save(store);
+
+      // user creation and store mapping
+      const { user, plain } = await this.createStoreUser(createStoreDto.address, store);
 
       if (createStoreDto.address) {
         const storeAddress = queryRunner.manager.create(StoreAddress, {
@@ -234,6 +273,24 @@ export class StoresService {
 
       const createdStore = await this.findOne(store.id);
 
+      setImmediate(() => {
+        this.mailService
+          .storeCreation(address.owner_email, {
+            id: store.id,
+            name: createStoreDto.name,
+            city: createStoreDto.address.city,
+            state: createStoreDto.address.state,
+            logo: store.logo,
+            email: createStoreDto.address.owner_email,
+            category: store.category.name,
+            created_at: store.created_at.toLocaleDateString('en-GB'),
+            password: plain,
+          })
+          .catch((err) => {
+            console.error('Error sending store creation email:', err.message);
+          });
+      });
+
       return createdStore;
     } catch (error) {
       if (queryRunner.isTransactionActive) {
@@ -264,6 +321,43 @@ export class StoresService {
     } finally {
       await queryRunner.release();
     }
+  }
+
+  async createStoreUser(address: any, store: Store) {
+    const plainPassword = Math.random().toString(36).slice(-8);
+    const hashedPassword = await bcrypt.hash(plainPassword, 10);
+
+    const createUser = this.userRepository.create({
+      name: address.owner_name,
+      email: address.owner_email,
+      phone_number: address.owner_phone_number,
+      password: hashedPassword,
+      status: 'active',
+    });
+
+    await this.userRepository.save(createUser);
+
+    const role = await this.roleRepository.findOne({
+      where: { id: 3 },
+    });
+
+    if (!role) {
+      throw new ResponseDto(false, 'Role not found', 404);
+    }
+
+    createUser.roles = [role];
+    await this.userRepository.save(createUser);
+
+    const userStore = this.userStoreRepository.create({
+      user: createUser,
+      store: store,
+    });
+    await this.userStoreRepository.save(userStore);
+
+    return {
+      user: createUser,
+      plain: plainPassword
+    };
   }
 
   async registration(createStoreDto: RegisterStoreDto, files: Express.Multer.File[]) {
