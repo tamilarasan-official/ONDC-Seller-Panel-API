@@ -110,6 +110,9 @@ export class ProductsService {
     @InjectRepository(ProductAdditionalInformation)
     private readonly productAdditionalInformationRepository: Repository<ProductAdditionalInformation>,
 
+    @InjectRepository(Attribute)
+    private readonly attributeRepository: Repository<Attribute>,
+
     private dataSource: DataSource,
   ) {}
 
@@ -274,6 +277,47 @@ export class ProductsService {
       }
     }
 
+    if (createProductDto.attributes && createProductDto.attributes.length > 0) {
+      const productAttributes = await Promise.all(
+        createProductDto.attributes.map(async (attr) => {
+          const attribute = await this.attributeRepository.findOne({
+            where: { id: attr.attribute_id },
+          });
+
+          if (!attribute) {
+            throw new NotFoundException(
+              new ResponseDto(
+                false,
+                `Attribute ID ${attr.attribute_id} does not exist`,
+                400,
+              ),
+            );
+          }
+
+          const variant = await this.variantRepository.findOne({
+            where: { id: attr.variant_id },
+          });
+          if (!variant) {
+            throw new NotFoundException(
+              new ResponseDto(
+                false,
+                `Variant ID ${attr.variant_id} does not exist`,
+                400,
+              ),
+            );
+          }
+
+          return this.productAttributeRepository.create({
+            attribute: attribute,
+            variant: variant,
+            product,
+          });
+        }),
+      );
+
+      await this.productAttributeRepository.save(productAttributes);
+    }
+
     const savedProduct = await this.findOne(product.id);
     return new ResponseDto(
       true,
@@ -375,6 +419,9 @@ export class ProductsService {
       .leftJoinAndSelect('variants.combinations', 'combinations')
       .leftJoinAndSelect('combinations.attribute', 'attribute')
       .leftJoinAndSelect('combinations.variant', 'variant')
+      .leftJoinAndSelect('product.productAttributes', 'productAttributes')
+      .leftJoinAndSelect('productAttributes.attribute', 'attributeDetails')
+      .leftJoinAndSelect('productAttributes.variant', 'variantDetails')
       .where('product.id = :id', { id })
       .getOne();
 
@@ -621,6 +668,51 @@ export class ProductsService {
       });
     }
 
+    if (updateProductDto.attributes && updateProductDto.attributes.length > 0) {
+      await this.productAttributeRepository.delete({
+        product: { id: product.id },
+      });
+
+      const productAttributes = await Promise.all(
+        updateProductDto.attributes.map(async (attr) => {
+          const attribute = await this.attributeRepository.findOne({
+            where: { id: attr.attribute_id },
+          });
+
+          if (!attribute) {
+            throw new NotFoundException(
+              new ResponseDto(
+                false,
+                `Attribute ID ${attr.attribute_id} does not exist`,
+                400,
+              ),
+            );
+          }
+
+          const variant = await this.variantRepository.findOne({
+            where: { id: attr.variant_id },
+          });
+          if (!variant) {
+            throw new NotFoundException(
+              new ResponseDto(
+                false,
+                `Variant ID ${attr.variant_id} does not exist`,
+                400,
+              ),
+            );
+          }
+
+          return this.productAttributeRepository.create({
+            attribute: attribute,
+            variant: variant,
+            product,
+          });
+        }),
+      );
+
+      await this.productAttributeRepository.save(productAttributes);
+    }
+
     const savedProduct = await this.productRepository
       .createQueryBuilder('product')
       .leftJoinAndSelect('product.store', 'store')
@@ -636,6 +728,9 @@ export class ProductsService {
       .leftJoinAndSelect('variants.combinations', 'combinations')
       .leftJoinAndSelect('combinations.attribute', 'attribute')
       .leftJoinAndSelect('combinations.variant', 'variant')
+      .leftJoinAndSelect('product.productAttributes', 'productAttributes')
+      .leftJoinAndSelect('productAttributes.attribute', 'attributeDetails')
+      .leftJoinAndSelect('productAttributes.variant', 'variantDetails')
       .where('product.id = :id', { id })
       .getOne();
 
@@ -1889,10 +1984,7 @@ export class ProductsService {
       .leftJoinAndSelect('variantCombinations.variant', 'variant')
       .leftJoinAndSelect('variantCombinations.attribute', 'attribute')
       .leftJoinAndSelect('product.addons', 'addons')
-      .leftJoinAndSelect(
-        'addons.customization_category',
-        'addonCategory',
-      )
+      .leftJoinAndSelect('addons.customization_category', 'addonCategory')
       .leftJoinAndSelect('addons.addon', 'addonProduct')
       .leftJoinAndSelect('product.additional_information', 'additionalInfo')
       .andWhere('store.id = :storeId', { storeId: store_id });
