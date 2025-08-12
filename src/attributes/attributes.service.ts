@@ -22,44 +22,6 @@ export class AttributesService {
     private readonly storeRepository: Repository<Store>,
 
   ) { }
-  // async create(createAttributeDto: CreateAttributeDto, user?: any) {
-  //   const { variants, store_id, ...restDto } = createAttributeDto;
-
-  //   let store: any
-  //   if (store_id) {
-  //     store = await this.storeRepository.findOne({ where: { id: store_id } });
-
-  //     if (!store) {
-  //       return new ResponseDto(false, 'Store not found', 404);
-  //     }
-  //   }
-
-  //   const attribute: any = this.attributeRepository.create({
-  //     ...restDto, ...(store && { store }),
-  //   });
-  //   await this.attributeRepository.save(attribute);
-
-  //   if (variants && variants.length > 0) {
-  //     const variantEntities = variants.map((variant) => {
-  //       return this.variantRepository.create({
-  //         ...variant,
-  //         attribute: attribute,
-  //       });
-  //     });
-  //     await this.variantRepository.save(variantEntities);
-  //   }
-
-  //   const result = this.attributeRepository.findOne({
-  //     where: { id: attribute.id },
-  //     relations: ['variants'],
-  //   });
-
-  //   if (!result) {
-  //     return new ResponseDto(false, 'Attribute creation failed', 500);
-  //   }
-
-  //   return new ResponseDto(true, 'Attribute created successfully', 201, result);
-  // }
 
   async create(createAttributeDto: CreateAttributeDto, user?: any) {
     const { variants, store_id, ...restDto } = createAttributeDto;
