@@ -16,7 +16,7 @@ export class AttributesService {
 
     @InjectRepository(Variant)
     private readonly variantRepository: Repository<Variant>,
-  ) {}
+  ) { }
   async create(createAttributeDto: CreateAttributeDto) {
     const { variants, ...restDto } = createAttributeDto;
 
@@ -82,26 +82,47 @@ export class AttributesService {
       return new ResponseDto(false, 'Attribute not found', 404, null);
     }
 
-    Object.assign(attribute, updateAttributeDto);
+    Object.assign(attribute, {
+      ...updateAttributeDto,
+      variants: undefined, // prevent overwriting variants
+    });
+
+    // Object.assign(attribute, updateAttributeDto);
     await this.attributeRepository.save(attribute);
 
     if (updateAttributeDto.variants) {
-      await this.variantRepository.delete({ attribute: { id } });
+      const existingVariants = await this.variantRepository.find({
+        where: { attribute: { id } },
+      });
 
-      const variants = updateAttributeDto.variants.map((value) => {
+      const normalize = (val: string) => val.trim().toLowerCase();
+
+      const newVariants = updateAttributeDto.variants.filter(
+        (v) => !existingVariants.some(
+          (ev) => normalize(ev.value) === normalize(v.value)
+        )
+      );
+
+      const variantsToSave = newVariants.map((value) => {
         return this.variantRepository.create({
           ...value,
           attribute: attribute,
         });
       });
-      await this.variantRepository.save(variants);
+
+      await this.variantRepository.save(variantsToSave);
     }
+
+    const updatedAttribute = await this.attributeRepository.findOne({
+      where: { id },
+      relations: ['variants'],
+    });
 
     return new ResponseDto(
       true,
       'Attribute updated successfully',
       200,
-      attribute,
+      updatedAttribute,
     );
   }
 
