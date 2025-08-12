@@ -653,6 +653,7 @@ export class StoresService {
     storeId: number,
     updateStoreDto: UpdateStoreDto,
     files: Express.Multer.File[],
+    user?: any
   ) {
     try {
       const store = await this.storeRepository.findOne({
@@ -672,6 +673,10 @@ export class StoresService {
           'config.zones.cities'
         ],
       });
+
+      if (store) {
+        store.updated_by = user.id;
+      }
 
       if (!store) {
         throw new BadRequestException(

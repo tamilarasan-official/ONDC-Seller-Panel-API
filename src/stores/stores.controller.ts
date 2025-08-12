@@ -38,7 +38,7 @@ export class StoresController {
 
   @UseGuards(JwtAuthGuard)
   @Get()
-  findAll(@Query('page') page: number = 1, @Query('limit') limit: number = 10, @Query('group') group: string,  @Req() req) {
+  findAll(@Query('page') page: number = 1, @Query('limit') limit: number = 10, @Query('group') group: string, @Req() req) {
     return this.storesService.findAll(page, limit, group, req.user);
   }
 
@@ -47,14 +47,16 @@ export class StoresController {
     return this.storesService.findOne(id);
   }
 
+  @UseGuards(JwtAuthGuard)
   @Patch(':id')
   @UseInterceptors(AnyFilesInterceptor())
   update(
     @Param('id', ParseIntPipe) id: number,
     @Body() updateStoreDto: UpdateStoreDto,
-    @UploadedFiles() files: Express.Multer.File[]
+    @UploadedFiles() files: Express.Multer.File[],
+    @Req() req,
   ) {
-    return this.storesService.updateStore(id, updateStoreDto, files);
+    return this.storesService.updateStore(id, updateStoreDto, files, req.user);
   }
 
   @Delete(':id/delete-image')
