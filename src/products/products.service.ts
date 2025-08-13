@@ -729,8 +729,8 @@ export class ProductsService {
       .leftJoinAndSelect('combinations.attribute', 'attribute')
       .leftJoinAndSelect('combinations.variant', 'variant')
       .leftJoinAndSelect('product.productAttributes', 'productAttributes')
-      .leftJoinAndSelect('productAttributes.attribute', 'attributeDetails')
-      .leftJoinAndSelect('productAttributes.variant', 'variantDetails')
+      .leftJoinAndSelect('productAttributes.attribute', 'attributeData')
+      .leftJoinAndSelect('productAttributes.variant', 'variantData')
       .where('product.id = :id', { id })
       .getOne();
 
