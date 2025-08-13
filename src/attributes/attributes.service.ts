@@ -84,26 +84,17 @@ export class AttributesService {
 
     Object.assign(attribute, {
       ...updateAttributeDto,
-      variants: undefined, // prevent overwriting variants
+      variants: undefined,
     });
 
-    // Object.assign(attribute, updateAttributeDto);
     await this.attributeRepository.save(attribute);
 
     if (updateAttributeDto.variants) {
       const existingVariants = await this.variantRepository.find({
         where: { attribute: { id } },
       });
-
-      const normalize = (val: string) => val.trim().toLowerCase();
-
-      const newVariants = updateAttributeDto.variants.filter(
-        (v) => !existingVariants.some(
-          (ev) => normalize(ev.value) === normalize(v.value)
-        )
-      );
-
-      const variantsToSave = newVariants.map((value) => {
+      
+      const variantsToSave = updateAttributeDto.variants.map((value) => {
         return this.variantRepository.create({
           ...value,
           attribute: attribute,
