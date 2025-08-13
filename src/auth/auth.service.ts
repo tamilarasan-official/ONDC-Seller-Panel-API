@@ -67,12 +67,12 @@ export class AuthService {
       throw new ResponseDto(false, 'Invalid email', 400);
     }
 
-    if (user?.status !== 'active') return new ResponseDto(false, 'Access denied. User account is inactive.', 400)
-    
-      const valid = await bcrypt.compare(userLoginDto.password, user.password);
+    const valid = await bcrypt.compare(userLoginDto.password, user.password);
     if (!valid) {
       throw new ResponseDto(false, 'Invalid password', 400);
     }
+
+    if (user?.status !== 'active') return new ResponseDto(false, 'Access denied. User account is inactive.', 400)
 
     const payload = {
       id: user.id,
