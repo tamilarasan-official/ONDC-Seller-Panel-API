@@ -1937,204 +1937,231 @@ export class ProductsService {
     updateMenuDto: UpdateMenuDto,
     files: Express.Multer.File[],
   ) {
-    const {
-      sub_category_id,
-      variants,
-      addon_groups,
-      additional_information,
-      tags,
-      food_type,
-      serving_info,
-      images,
-      ...restMenuDto
-    } = updateMenuDto;
+    const queryRunner = this.dataSource.createQueryRunner();
+    await queryRunner.connect();
 
-    const menu = await this.productRepository.findOne({
-      where: { id },
-      relations: ['store', 'category', 'variants', 'additional_information'],
-    });
-    if (!menu) {
-      throw new NotFoundException(
-        new ResponseDto(false, 'Menu not found', 404),
-      );
-    }
+    try {
+      await queryRunner.startTransaction();
+      const {
+        sub_category_id,
+        variants,
+        addon_groups,
+        additional_information,
+        tags,
+        food_type,
+        serving_info,
+        images,
+        ...restMenuDto
+      } = updateMenuDto;
 
-    if (sub_category_id) {
-      const subCategory = await this.productCategoryRepository.findOne({
-        where: { id: sub_category_id },
+      const menu = await queryRunner.manager.findOne(Product, {
+        where: { id },
+        relations: ['store', 'category', 'variants', 'additional_information'],
       });
-      if (!subCategory) {
+
+      if (!menu) {
         throw new NotFoundException(
-          new ResponseDto(false, 'Sub category not found', 404),
+          new ResponseDto(false, 'Menu not found', 404),
         );
       }
-      menu.category = subCategory;
-    }
 
-    Object.assign(menu, restMenuDto);
-    menu.original_price = restMenuDto?.price ?? menu.original_price;
-    await this.productRepository.save(menu);
+      if (sub_category_id) {
+        const subCategory = await queryRunner.manager.findOne(ProductCategory, {
+          where: { id: sub_category_id },
+        });
+        if (!subCategory) {
+          throw new NotFoundException(
+            new ResponseDto(false, 'Sub category not found', 404),
+          );
+        }
+        menu.category = subCategory;
+      }
 
-    const productDir = `stores/${menu.store.id}/products/${menu.id}`;
-    const imageFiles = files.filter((f) => f.fieldname.startsWith('images'));
-    if (imageFiles.length) {
-      const productImages = await Promise.all(
-        imageFiles.map(async (file) =>
-          this.productImageRepository.create({
-            image: await this.uploadFile(file, productDir, 'images'),
-            product: menu,
-          }),
-        ),
-      );
-      await this.productImageRepository.save(productImages);
-    }
+      Object.assign(menu, restMenuDto);
 
-    if (tags) {
-      await this.productTagRepository.delete({ product: { id: menu.id } });
-      const menuTags = tags.map((tag) =>
-        this.productTagRepository.create({
-          name: tag,
-          product: menu,
-        }),
-      );
-      await this.productTagRepository.save(menuTags);
-    }
+      menu.original_price = restMenuDto?.price ?? menu.original_price;
 
-    if (variants) {
-      if (variants.length === 0) {
-        await this.productVariantRepository.delete({
+      if (additional_information) {
+        if (menu.additional_information) {
+          Object.assign(menu.additional_information, additional_information);
+        } else {
+          const additionalInfo = queryRunner.manager.create(
+            ProductAdditionalInformation,
+            {
+              ...additional_information,
+              food_type,
+              serving_info,
+              product: menu,
+            },
+          );
+          await queryRunner.manager.save(additionalInfo);
+          menu.additional_information = additionalInfo;
+        }
+      }
+
+      await queryRunner.manager.save(menu);
+
+      const productDir = `stores/${menu.store.id}/products/${menu.id}`;
+
+      const imageFiles = files.filter((f) => f.fieldname.startsWith('images'));
+      if (imageFiles.length) {
+        const productImages = await Promise.all(
+          imageFiles.map(async (file) =>
+            queryRunner.manager.create(ProductImage, {
+              image: await this.uploadFile(file, productDir, 'images'),
+              product: menu,
+            }),
+          ),
+        );
+        await queryRunner.manager.save(productImages);
+      }
+
+      if (tags) {
+        await queryRunner.manager.delete(ProductTag, {
           product: { id: menu.id },
         });
-      } else {
-        const existingVariantIds = menu.variants.map((v) => v.id);
-        const incomingVariantIds = variants
-          .filter((v) => v.id !== undefined)
-          .map((v) => v.id);
-        const variantsToDelete = existingVariantIds.filter(
-          (id) => !incomingVariantIds.includes(id),
+        const menuTags = tags.map((tag) =>
+          queryRunner.manager.create(ProductTag, { name: tag, product: menu }),
         );
-        if (variantsToDelete.length) {
-          await this.productVariantRepository.delete(variantsToDelete);
+        await queryRunner.manager.save(menuTags);
+      }
+
+      if (variants) {
+        if (variants !== undefined && variants.length === 0) {
+          await queryRunner.manager.delete(ProductVariant, {
+            product: { id: menu.id },
+          });
+        } else {
+          const existingVariantIds = menu.variants.map((v) => v.id);
+          const incomingVariantIds = variants
+            .filter((v) => v.id !== undefined)
+            .map((v) => v.id);
+
+          const variantsToDelete = existingVariantIds.filter(
+            (id) => !incomingVariantIds.includes(id),
+          );
+          if (variantsToDelete.length) {
+            await queryRunner.manager.delete(ProductVariant, variantsToDelete);
+          }
+
+          for (let i = 0; i < variants.length; i++) {
+            const variantDto = variants[i];
+            const { combinations, id: variantId, ...restVariant } = variantDto;
+
+            let variant: ProductVariant;
+            if (variantId) {
+              const variantData = await queryRunner.manager.findOne(
+                ProductVariant,
+                {
+                  where: { id: variantId },
+                  relations: ['combinations'],
+                },
+              );
+              if (!variantData) {
+                throw new NotFoundException(
+                  new ResponseDto(false, `Variant ${variantId} not found`, 404),
+                );
+              }
+
+              variant = variantData;
+
+              Object.assign(variant, restVariant);
+
+              variant.original_price = restVariant.price;
+
+              variant = await queryRunner.manager.save(variant);
+
+              await this.productVariantCombinationRepository.delete({
+                productVariant: { id: variant.id },
+              });
+            } else {
+              variant = queryRunner.manager.create(ProductVariant, {
+                ...restVariant,
+                uom: 'unit',
+                uom_value: 1,
+                stock_quantity: menu.stock_quantity,
+                original_price: restVariant.price,
+                discount_type: 'flat',
+                discount_value: 0,
+                price: restVariant.price,
+                image: '',
+                product: menu,
+                gst_percentage: restVariant.gst_percentage ?? 0,
+              });
+
+              variant = await queryRunner.manager.save(variant);
+
+              variant.fid = `v-${menu.id}-${variant.id}`;
+              await queryRunner.manager.save(variant);
+            }
+
+            if (combinations && combinations.length) {
+              const comboEntities = combinations.map((combo) =>
+                queryRunner.manager.create(ProductVariantCombination, {
+                  productVariant: variant,
+                  attribute: { id: combo.attribute_id },
+                  variant: { id: combo.variant_id },
+                }),
+              );
+              await queryRunner.manager.save(comboEntities);
+            }
+          }
         }
+      }
 
-        for (const variantDto of variants) {
-          const { combinations, id: variantId, ...restVariant } = variantDto;
-          let variant: ProductVariant;
+      if (addon_groups) {
+        for (const addonGroup of addon_groups) {
+          const { customization_category_id, addons, ...restAddonGroup } =
+            addonGroup;
 
-          if (variantId) {
-            const variantData = await this.productVariantRepository.findOne({
-              where: { id: variantId },
-              relations: ['combinations'],
+          const group = queryRunner.manager.create(CustomizationCategory, {
+            ...restAddonGroup,
+            product: menu,
+          });
+          await queryRunner.manager.save(group);
+
+          const addonEntities: ProductAddon[] = [];
+          for (const addon of addons) {
+            const addonProduct = await queryRunner.manager.findOne(Product, {
+              where: { id: addon.product_id },
             });
-            if (!variantData) {
+            if (!addonProduct) {
               throw new NotFoundException(
-                new ResponseDto(false, `Variant ${variantId} not found`, 404),
+                new ResponseDto(
+                  false,
+                  `Addon product with ID ${addon.product_id} not found`,
+                  404,
+                ),
               );
             }
-            Object.assign(variantData, restVariant);
-            variantData.original_price = restVariant.price;
-            variant = await this.productVariantRepository.save(variantData);
-            await this.productVariantCombinationRepository.delete({
-              productVariant: { id: variant.id },
-            });
-          } else {
-            variant = this.productVariantRepository.create({
-              ...restVariant,
-              uom: 'unit',
-              uom_value: 1,
-              stock_quantity: menu.stock_quantity,
-              original_price: restVariant.price,
-              discount_type: 'flat',
-              discount_value: 0,
-              price: restVariant.price,
-              image: '',
+
+            const newAddon = queryRunner.manager.create(ProductAddon, {
               product: menu,
-              gst_percentage: restVariant.gst_percentage ?? 0,
+              customization_category: group,
+              addon: addonProduct,
+              is_default: addon.is_default || false,
             });
-            variant = await this.productVariantRepository.save(variant);
-            variant.fid = `v-${menu.id}-${variant.id}`;
-            await this.productVariantRepository.save(variant);
-          }
 
-          if (combinations && combinations.length) {
-            const comboEntities = combinations.map((combo) =>
-              this.productVariantCombinationRepository.create({
-                productVariant: variant,
-                attribute: { id: combo.attribute_id },
-                variant: { id: combo.variant_id },
-              }),
-            );
-            await this.productVariantCombinationRepository.save(comboEntities);
+            const savedAddon = await queryRunner.manager.save(newAddon);
+            savedAddon.fid = `a-${menu.id}-${savedAddon.id}`;
+            addonEntities.push(savedAddon);
           }
+          await queryRunner.manager.save(addonEntities);
         }
       }
-    }
 
-    if (addon_groups) {
-      for (const addonGroup of addon_groups) {
-        const { customization_category_id, addons, ...restAddonGroup } =
-          addonGroup;
-        const group = this.customizationCategoryRepository.create({
-          ...restAddonGroup,
-          product: menu,
-        });
-        await this.customizationCategoryRepository.save(group);
+      await queryRunner.commitTransaction();
 
-        const addonEntities: ProductAddon[] = [];
-        for (const addon of addons) {
-          const addonProduct = await this.productRepository.findOne({
-            where: { id: addon.product_id },
-          });
-          if (!addonProduct) {
-            throw new NotFoundException(
-              new ResponseDto(
-                false,
-                `Addon product with ID ${addon.product_id} not found`,
-                404,
-              ),
-            );
-          }
-          const newAddon = this.productAddonRepository.create({
-            product: menu,
-            customization_category: group,
-            addon: addonProduct,
-            is_default: addon.is_default || false,
-          });
-          const savedAddon = await this.productAddonRepository.save(newAddon);
-          savedAddon.fid = `a-${menu.id}-${savedAddon.id}`;
-          addonEntities.push(savedAddon);
-        }
-        await this.productAddonRepository.save(addonEntities);
+      const plainMenu = instanceToPlain(menu, { enableCircularCheck: true });
+
+      return new ResponseDto(true, 'Menu updated successfully', 200, plainMenu);
+    } catch (err) {
+      if (queryRunner.isTransactionActive) {
+        await queryRunner.rollbackTransaction();
       }
+      throw err;
+    } finally {
+      await queryRunner.release();
     }
-
-    if (additional_information) {
-      let additionalInfo =
-        await this.productAdditionalInformationRepository.findOne({
-          where: { product: { id: menu.id } },
-        });
-
-      if (additionalInfo) {
-        Object.assign(additionalInfo, additional_information, {
-          food_type,
-          serving_info,
-          product: menu,
-        });
-        await this.productAdditionalInformationRepository.save(additionalInfo);
-      } else {
-        additionalInfo = this.productAdditionalInformationRepository.create({
-          ...additional_information,
-          food_type,
-          serving_info,
-          product: menu,
-        });
-        await this.productAdditionalInformationRepository.save(additionalInfo);
-      }
-      menu.additional_information = additionalInfo;
-      await this.productRepository.save(menu);
-    }
-
-    const plainMenu = instanceToPlain(menu, { enableCircularCheck: true });
-    return new ResponseDto(true, 'Menu updated successfully', 200, plainMenu);
   }
 }
