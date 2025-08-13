@@ -1081,8 +1081,8 @@ export class ProductsService {
           const isPrePacked =
             typeof isPrePackedRaw === 'string'
               ? ['yes', 'true', '1'].includes(
-                  isPrePackedRaw.trim().toLowerCase(),
-                )
+                isPrePackedRaw.trim().toLowerCase(),
+              )
               : Boolean(isPrePackedRaw);
 
           const conditionallyOptionalFields = [
@@ -1319,8 +1319,21 @@ export class ProductsService {
 
           custom_fields: customFields,
         };
+
         validProducts.push(newProduct);
+
+        const existingProduct = await this.productRepository.findOne({
+          where: {
+            store: { id: store.id },
+            reference_code: product.reference_code,
+          },
+        });
+
+        if (existingProduct) {
+          newProduct.id = existingProduct.id;
+        }
       }
+
     }
 
     const savedProducts = await this.productRepository.save(validProducts);
@@ -1336,9 +1349,9 @@ export class ProductsService {
         const imageUrls =
           typeof imageString === 'string'
             ? imageString
-                .split(',')
-                .map((url: string) => url.trim())
-                .filter(Boolean)
+              .split(',')
+              .map((url: string) => url.trim())
+              .filter(Boolean)
             : [];
 
         if (imageUrls.length > 0) {
