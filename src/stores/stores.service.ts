@@ -274,7 +274,6 @@ export class StoresService {
     try {
       const { address, bankDetail, timing, deliveryType, password, config, user_id, ...restDto } = createStoreDto;
 
-      restDto.created_by = user_id
       const store = queryRunner.manager.create(Store, restDto);
 
       if (createStoreDto.categoryId) {
@@ -296,6 +295,7 @@ export class StoresService {
       store.display_name = createStoreDto.name;
       store.organization_code = 'valar';
 
+      store.created_by = user_id;
       await queryRunner.manager.save(store);
 
       if (createStoreDto.address) {
