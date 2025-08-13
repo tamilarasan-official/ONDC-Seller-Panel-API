@@ -42,11 +42,6 @@ export class StoresController {
     return this.storesService.findAll(page, limit, group, req.user);
   }
 
-  @Get('list')
-  getStoreList() {
-    return this.storesService.getStoreList();
-  }
-
   @Get(':id')
   findOne(@Param('id', ParseIntPipe) id: number) {
     return this.storesService.findOne(id);
