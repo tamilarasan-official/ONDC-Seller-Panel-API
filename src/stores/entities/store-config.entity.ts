@@ -3,6 +3,7 @@ import { Column } from 'typeorm';
 import { Store } from './store.entity';
 import { StoreConfigPincode } from './store-config-pincode.entity';
 import { StoreConfigZone } from './store-config-zone.entity';
+import { StoreConfigProductTimings } from './store-config-product-timing.entity';
 
 @Entity()
 export class StoreConfig {
@@ -60,4 +61,10 @@ export class StoreConfig {
     },
   )
   zones: StoreConfigZone[];
+
+  @OneToMany(() => StoreConfigProductTimings, (productTimings) => productTimings.config, {
+    cascade: true,
+    eager: true,
+  })
+  productTimings: StoreConfigProductTimings[];
 }

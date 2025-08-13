@@ -31,6 +31,7 @@ import { StorePaymentMethod } from './entities/store-payment-method.entity';
 import { StoreConfigZone } from './entities/store-config-zone.entity';
 import { StoreConfigZoneCity } from './entities/store-config-zone-city.entity';
 import { Location } from '../locations/entities/location.entity';
+import { StoreConfigProductTimings } from './entities/store-config-product-timing.entity';
 
 @Injectable()
 export class StoresService {
@@ -69,6 +70,9 @@ export class StoresService {
     private storeConfigZoneCityRepository: Repository<StoreConfigZoneCity>,
     @InjectRepository(Location)
     private locationRepository: Repository<Location>,
+    @InjectRepository(StoreConfigProductTimings)
+    private readonly storeConfigProductTimingsRepository: Repository<StoreConfigProductTimings>,
+
   ) { }
 
   async create(createStoreDto: CreateStoreDto, files: Express.Multer.File[]) {
@@ -80,30 +84,6 @@ export class StoresService {
       const { address, bankDetail, timing, deliveryType, config, ...restDto } = createStoreDto;
 
       const store = queryRunner.manager.create(Store, restDto);
-
-      if (createStoreDto.address) {
-        const existingAddress = await queryRunner.manager
-          .createQueryBuilder(StoreAddress, 'storeAddress')
-          .where(
-            'storeAddress.phone_number = :phone_number OR storeAddress.email = :email',
-            {
-              phone_number: createStoreDto.address.phone_number,
-              email: createStoreDto.address.email,
-            },
-          )
-          .setLock('pessimistic_read')
-          .getOne();
-
-        if (existingAddress) {
-          throw new BadRequestException(
-            new ResponseDto(
-              false,
-              `Email or phone number already in use. Try logging in or using another.`,
-              400,
-            ),
-          );
-        }
-      }
 
       if (createStoreDto.categoryId) {
         const category = await this.categoryRepository.findOne({
@@ -238,7 +218,7 @@ export class StoresService {
 
         await queryRunner.manager.save(storeConfig);
       }
-      
+
       if (files?.length) {
         const fileFields = ['logo'];
         for (const file of files) {
@@ -498,6 +478,8 @@ export class StoresService {
 
       const user: any = await this.userService.findOne(createStoreDto.user_id);
 
+      const baseUrl = `${process.env.FRONTEND_URL}`;
+
       setImmediate(() => {
         this.mailService
           .storeCreation(user.data.email, {
@@ -510,6 +492,7 @@ export class StoresService {
             category: store.category.name,
             created_at: store.created_at.toLocaleDateString('en-GB'),
             password: createStoreDto.password,
+            baseUrl: baseUrl,
           })
           .catch((err) => {
             console.error('Error sending store creation email:', err.message);
@@ -611,10 +594,13 @@ export class StoresService {
     const store = await this.storeRepository
       .createQueryBuilder('store')
       .leftJoinAndSelect('store.category', 'category')
-      .leftJoinAndSelect('category.productCategories', 'productCategories') 
+      .leftJoinAndSelect('category.productCategories', 'productCategories')
       .leftJoinAndSelect('category.attributes', 'categoryAttributes')
-      .leftJoinAndSelect('categoryAttributes.attribute', 'attribute')
-
+      .leftJoinAndSelect('categoryAttributes.attribute', 'catAttribute')
+      .leftJoinAndSelect('catAttribute.variants', 'catVariants')
+      .leftJoinAndSelect('productCategories.attributes', 'productCategoryAttributes')
+      .leftJoinAndSelect('productCategoryAttributes.attribute', 'productCatAttribute')
+      .leftJoinAndSelect('productCatAttribute.variants', 'productCatVariants')
       .leftJoinAndSelect('store.address', 'address')
       .leftJoinAndSelect('store.bankDetail', 'bankDetail')
       .leftJoinAndSelect('store.availableDays', 'availableDays')
@@ -625,6 +611,7 @@ export class StoresService {
       .leftJoinAndSelect('store.config', 'config')
       .leftJoinAndSelect('config.pincodes', 'pincodes')
       .leftJoinAndSelect('config.zones', 'zones')
+      .leftJoinAndSelect('config.productTimings', 'productTimings')
       .leftJoinAndSelect('zones.cities', 'cities')
 
       .leftJoinAndSelect('store.deliveryType', 'deliveryType')
@@ -808,6 +795,15 @@ export class StoresService {
           await this.storeConfigZoneRepository.save(zones);
         }
 
+        //Handle product timings
+        if (updateStoreDto.config.product_timings) {
+          const timings = updateStoreDto.config.product_timings.map((timing) => ({
+            ...timing,
+            config: storeConfig,
+          }));
+
+          await this.storeConfigProductTimingsRepository.save(timings);
+        }
       }
 
       // Update Store Timing
