@@ -29,7 +29,7 @@ export class AuthService {
 
     @InjectRepository(User)
     private readonly userRepository: Repository<User>,
-  ) {}
+  ) { }
 
   async login(loginDto: LoginDto) {
     const user = await this.usersService.findByEmail(loginDto.email);
@@ -63,13 +63,13 @@ export class AuthService {
       userLoginDto.phone_number,
     );
 
-    if(user?.status !== 'active') return new ResponseDto(false, 'Access denied. User account is inactive.', 400)
-
     if (!user) {
       throw new ResponseDto(false, 'Invalid email', 400);
     }
 
-    const valid = await bcrypt.compare(userLoginDto.password, user.password);
+    if (user?.status !== 'active') return new ResponseDto(false, 'Access denied. User account is inactive.', 400)
+    
+      const valid = await bcrypt.compare(userLoginDto.password, user.password);
     if (!valid) {
       throw new ResponseDto(false, 'Invalid password', 400);
     }
