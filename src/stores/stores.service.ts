@@ -7,7 +7,13 @@ import { CreateStoreDto, RegisterStoreDto } from './dto/create-store.dto';
 import { UpdateStoreDto } from './dto/update-store.dto';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Category } from 'src/category/entities/category.entity';
-import { DataSource, In, QueryFailedError, Repository } from 'typeorm';
+import {
+  DataSource,
+  EntityManager,
+  In,
+  QueryFailedError,
+  Repository,
+} from 'typeorm';
 import { Store } from './entities/store.entity';
 import { ResponseDto } from 'src/shared/response.dto';
 import { StoreAddress } from './entities/store-address.entity';
@@ -36,7 +42,6 @@ import { User } from 'src/users/entities/user.entity';
 import * as bcrypt from 'bcrypt';
 import { Role } from 'src/roles/entities/role.entity';
 import { UserStore } from 'src/users/entities/user-store.entity';
-
 
 @Injectable()
 export class StoresService {
@@ -83,8 +88,7 @@ export class StoresService {
     private readonly roleRepository: Repository<Role>,
     @InjectRepository(UserStore)
     private readonly userStoreRepository: Repository<UserStore>,
-
-  ) { }
+  ) {}
 
   async create(createStoreDto: CreateStoreDto, files: Express.Multer.File[]) {
     const queryRunner = this.dataSource.createQueryRunner();
@@ -92,7 +96,6 @@ export class StoresService {
     await queryRunner.startTransaction();
 
     try {
-
       if (createStoreDto.address) {
         const existingAddress = await queryRunner.manager
           .createQueryBuilder(StoreAddress, 'storeAddress')
@@ -117,7 +120,8 @@ export class StoresService {
         }
       }
 
-      const { address, bankDetail, timing, deliveryType, config, ...restDto } = createStoreDto;
+      const { address, bankDetail, timing, deliveryType, config, ...restDto } =
+        createStoreDto;
 
       const store = queryRunner.manager.create(Store, restDto);
 
@@ -142,7 +146,11 @@ export class StoresService {
       await queryRunner.manager.save(store);
 
       // user creation and store mapping
-      const { user, plain } = await this.createStoreUser(createStoreDto.address, store);
+      const { user, plain } = await this.createStoreUser(
+        createStoreDto.address,
+        store,
+        queryRunner.manager,
+      );
 
       if (createStoreDto.address) {
         const storeAddress = queryRunner.manager.create(StoreAddress, {
@@ -252,7 +260,7 @@ export class StoresService {
 
         const storeConfig = queryRunner.manager.create(StoreConfig, {
           ...configFields,
-          store
+          store,
         });
 
         await queryRunner.manager.save(storeConfig);
@@ -273,6 +281,7 @@ export class StoresService {
 
       const createdStore = await this.findOne(store.id);
 
+      const baseUrl = `${process.env.FRONTEND_URL}`;
       setImmediate(() => {
         this.mailService
           .storeCreation(address.owner_email, {
@@ -285,6 +294,7 @@ export class StoresService {
             category: store.category.name,
             created_at: store.created_at.toLocaleDateString('en-GB'),
             password: plain,
+            baseUrl: baseUrl,
           })
           .catch((err) => {
             console.error('Error sending store creation email:', err.message);
@@ -323,50 +333,58 @@ export class StoresService {
     }
   }
 
-  async createStoreUser(address: any, store: Store) {
+  async createStoreUser(address: any, store: Store, manager: EntityManager) {
     const plainPassword = Math.random().toString(36).slice(-8);
     const hashedPassword = await bcrypt.hash(plainPassword, 10);
 
-    const createUser = this.userRepository.create({
+    const createUser = manager.create(User, {
       name: address.owner_name,
       email: address.owner_email,
       phone_number: address.owner_phone_number,
       password: hashedPassword,
       status: 'active',
     });
+    await manager.save(createUser);
 
-    await this.userRepository.save(createUser);
-
-    const role = await this.roleRepository.findOne({
-      where: { id: 3 },
-    });
-
+    const role = await manager.findOne(Role, { where: { id: 3 } });
     if (!role) {
       throw new ResponseDto(false, 'Role not found', 404);
     }
 
     createUser.roles = [role];
-    await this.userRepository.save(createUser);
+    await manager.save(createUser);
 
-    const userStore = this.userStoreRepository.create({
+    const userStore = manager.create(UserStore, {
       user: createUser,
       store: store,
     });
-    await this.userStoreRepository.save(userStore);
+    await manager.save(userStore);
 
     return {
       user: createUser,
-      plain: plainPassword
+      plain: plainPassword,
     };
   }
 
-  async registration(createStoreDto: RegisterStoreDto, files: Express.Multer.File[]) {
+  async registration(
+    createStoreDto: RegisterStoreDto,
+    files: Express.Multer.File[],
+  ) {
     const queryRunner = this.dataSource.createQueryRunner();
     await queryRunner.connect();
     await queryRunner.startTransaction();
 
     try {
-      const { address, bankDetail, timing, deliveryType, password, config, user_id, ...restDto } = createStoreDto;
+      const {
+        address,
+        bankDetail,
+        timing,
+        deliveryType,
+        password,
+        config,
+        user_id,
+        ...restDto
+      } = createStoreDto;
       const store = queryRunner.manager.create(Store, restDto);
 
       if (createStoreDto.categoryId) {
@@ -498,7 +516,7 @@ export class StoresService {
 
         const storeConfig = queryRunner.manager.create(StoreConfig, {
           ...configFields,
-          store
+          store,
         });
 
         await queryRunner.manager.save(storeConfig);
@@ -563,12 +581,9 @@ export class StoresService {
 
       const userData = {
         stores: [store.id],
-      }
+      };
 
-      await this.userService.update(
-        createStoreDto.user_id,
-        userData
-      );
+      await this.userService.update(createStoreDto.user_id, userData);
 
       const user: any = await this.userService.findOne(createStoreDto.user_id);
 
@@ -653,7 +668,9 @@ export class StoresService {
       user.stores &&
       user.roles.some((r) => r === 3 || r === 4)
     ) {
-      queryBuilder.where('store.id IN (:...storeIds)', { storeIds: user.stores });
+      queryBuilder.where('store.id IN (:...storeIds)', {
+        storeIds: user.stores,
+      });
     }
 
     queryBuilder.orderBy('store.id', 'DESC');
@@ -692,8 +709,14 @@ export class StoresService {
       .leftJoinAndSelect('category.attributes', 'categoryAttributes')
       .leftJoinAndSelect('categoryAttributes.attribute', 'catAttribute')
       .leftJoinAndSelect('catAttribute.variants', 'catVariants')
-      .leftJoinAndSelect('productCategories.attributes', 'productCategoryAttributes')
-      .leftJoinAndSelect('productCategoryAttributes.attribute', 'productCatAttribute')
+      .leftJoinAndSelect(
+        'productCategories.attributes',
+        'productCategoryAttributes',
+      )
+      .leftJoinAndSelect(
+        'productCategoryAttributes.attribute',
+        'productCatAttribute',
+      )
       .leftJoinAndSelect('productCatAttribute.variants', 'productCatVariants')
       .leftJoinAndSelect('store.address', 'address')
       .leftJoinAndSelect('store.bankDetail', 'bankDetail')
@@ -761,7 +784,7 @@ export class StoresService {
           'config.pincodes',
           'deliveryType',
           'config.zones',
-          'config.zones.cities'
+          'config.zones.cities',
         ],
       });
 
@@ -819,7 +842,6 @@ export class StoresService {
 
       // Update Config
       if (updateStoreDto.config) {
-
         let storeConfig =
           store.config || this.storeConfigRepository.create({ store });
         Object.assign(storeConfig, updateStoreDto.config);
@@ -859,42 +881,52 @@ export class StoresService {
             config: { id: storeConfig.id },
           });
 
-          const zones = await Promise.all(updateStoreDto.config.zones.map(async (zone) => {
+          const zones = await Promise.all(
+            updateStoreDto.config.zones.map(async (zone) => {
+              const zoneEntity = this.storeConfigZoneRepository.create({
+                config: storeConfig,
+                state: zone.state,
+              });
 
-            const zoneEntity = this.storeConfigZoneRepository.create({
-              config: storeConfig,
-              state: zone.state,
-            });
+              if (zone.cities && zone.cities.length > 0) {
+                zoneEntity.cities = await Promise.all(
+                  zone.cities.map(async (city) => {
+                    let pincodes = city.pincodes || [];
 
-            if (zone.cities && zone.cities.length > 0) {
-              zoneEntity.cities = await Promise.all(zone.cities.map(async (city) => {
-                let pincodes = city.pincodes || [];
+                    if (!pincodes || pincodes.length === 0) {
+                      const locations = await this.locationRepository.find({
+                        where: {
+                          state: zone.state.toUpperCase(),
+                          city: city.name.toUpperCase(),
+                        },
+                        select: ['pincode'],
+                      });
+                      pincodes = [
+                        ...new Set(locations.map((loc) => loc.pincode)),
+                      ];
+                    }
 
-                if (!pincodes || pincodes.length === 0) {
-                  const locations = await this.locationRepository.find({
-                    where: { state: zone.state.toUpperCase(), city: city.name.toUpperCase() },
-                    select: ['pincode']
-                  });
-                  pincodes = [...new Set(locations.map((loc) => loc.pincode))];
-                }
-
-                return this.storeConfigZoneCityRepository.create({
-                  name: city.name,
-                  pincodes,
-                });
-              }));
-            }
-            return zoneEntity;
-          }));
+                    return this.storeConfigZoneCityRepository.create({
+                      name: city.name,
+                      pincodes,
+                    });
+                  }),
+                );
+              }
+              return zoneEntity;
+            }),
+          );
           await this.storeConfigZoneRepository.save(zones);
         }
 
         //Handle product timings
         if (updateStoreDto.config.product_timings) {
-          const timings = updateStoreDto.config.product_timings.map((timing) => ({
-            ...timing,
-            config: storeConfig,
-          }));
+          const timings = updateStoreDto.config.product_timings.map(
+            (timing) => ({
+              ...timing,
+              config: storeConfig,
+            }),
+          );
 
           await this.storeConfigProductTimingsRepository.save(timings);
         }
