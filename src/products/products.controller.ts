@@ -134,7 +134,7 @@ export class ProductsController {
     return this.productsService.createMenu(createMenuDto, files);
   }
 
-  @Get('menu/list')
+  @Post('menu/list')
   async menuList(@Body() menuListDto: MenuListDto) {
     return this.productsService.menuList(menuListDto);
   }
