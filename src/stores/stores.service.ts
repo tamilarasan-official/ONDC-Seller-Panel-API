@@ -98,9 +98,9 @@ export class StoresService {
     try {
       if (createStoreDto.address) {
         const existingAddress = await queryRunner.manager
-          .createQueryBuilder(StoreAddress, 'storeAddress')
+          .createQueryBuilder(User, 'user')
           .where(
-            'storeAddress.phone_number = :phone_number OR storeAddress.email = :email',
+            'user.phone_number = :phone_number OR user.email = :email',
             {
               phone_number: createStoreDto.address.owner_phone_number,
               email: createStoreDto.address.owner_email,
