@@ -537,11 +537,17 @@ export class StoresService {
     group: string,
     user?: any,
   ): Promise<ResponseDto<any>> {
-    const queryBuilder = this.storeRepository
-      .createQueryBuilder('store')
-      .leftJoinAndSelect('store.category', 'category')
-      .leftJoinAndSelect('store.address', 'address');
+    const isGroupMode = !!group;
 
+    const queryBuilder = this.storeRepository.createQueryBuilder('store');
+
+    if (isGroupMode) {
+      queryBuilder.select(['store.id', 'store.name']);
+    } else {
+      queryBuilder
+        .leftJoinAndSelect('store.category', 'category')
+        .leftJoinAndSelect('store.address', 'address');
+    }
     if (
       user &&
       user.roles?.some((r: number) => r === 3 || r === 4) &&
@@ -554,7 +560,7 @@ export class StoresService {
 
     const total = await queryBuilder.getCount();
 
-    if (group !== 'all') {
+    if (!group || group !== 'all') {
       queryBuilder.skip((page - 1) * limit).take(limit);
     }
 
@@ -564,15 +570,9 @@ export class StoresService {
       return new ResponseDto(true, 'No stores found', 200, []);
     }
 
-    let storeList: any;
-    if (!group) {
-      storeList = DtoFactory.storeListDtoArray(results);
-    } else {
-      storeList = results.map((store: any) => ({
-        id: store.id,
-        name: store.name,
-      }));
-    }
+    const storeList = isGroupMode
+      ? results
+      : DtoFactory.storeListDtoArray(results);
 
     return new ResponseDto(true, 'Stores retrieved successfully', 200, {
       stores: storeList,
