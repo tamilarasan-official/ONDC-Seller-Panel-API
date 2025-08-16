@@ -10,6 +10,8 @@ import {
   UploadedFiles,
   UploadedFile,
   Query,
+  UseGuards,
+  Req,
 } from '@nestjs/common';
 import { ProductsService } from './products.service';
 import {
@@ -21,19 +23,22 @@ import { AnyFilesInterceptor, FileInterceptor } from '@nestjs/platform-express';
 import { CreateVariantDto, ProductVariantDto } from './dto/product-variant.dto';
 import { BulkProductUploadDto } from './dto/bulk-product.dto';
 import { PredefineProductDto } from './dto/predefine-product.dto';
-import { CreateMenuDto, MenuListDto } from './dto/menu.dto';
+import { CreateMenuDto, MenuListDto, UpdateMenuDto } from './dto/menu.dto';
+import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 
 @Controller('products')
 export class ProductsController {
-  constructor(private readonly productsService: ProductsService) {}
+  constructor(private readonly productsService: ProductsService) { }
 
+  @UseGuards(JwtAuthGuard)
   @Post()
   @UseInterceptors(AnyFilesInterceptor())
   create(
     @Body() createProductDto: CreateProductDto,
     @UploadedFiles() files: Express.Multer.File[],
+    @Req() req
   ) {
-    return this.productsService.create(createProductDto, files);
+    return this.productsService.create(createProductDto, files, req.user);
   }
 
   @Get()
@@ -52,14 +57,16 @@ export class ProductsController {
     return this.productsService.findOne(+id);
   }
 
+  @UseGuards(JwtAuthGuard)
   @Patch(':id')
   @UseInterceptors(AnyFilesInterceptor())
   update(
     @Param('id') id: string,
     @Body() updateProductDto: UpdateProductDto,
     @UploadedFiles() files: Express.Multer.File[],
+    @Req() req
   ) {
-    return this.productsService.update(+id, updateProductDto, files);
+    return this.productsService.update(+id, updateProductDto, files, req.user);
   }
 
   @Delete(':id')
@@ -134,8 +141,19 @@ export class ProductsController {
     return this.productsService.createMenu(createMenuDto, files);
   }
 
-  @Get('menu/list')
+  @Post('menu/list')
   async menuList(@Body() menuListDto: MenuListDto) {
     return this.productsService.menuList(menuListDto);
   }
+
+  @Patch('menu/:id')
+  @UseInterceptors(AnyFilesInterceptor())
+  async updateMenu(
+    @Param('id') id: string,
+    @Body() updateMenuDto: UpdateMenuDto,
+    @UploadedFiles() files: Express.Multer.File[],
+  ) {
+    return this.productsService.updateMenu(+id, updateMenuDto, files);
+  }
 }
+

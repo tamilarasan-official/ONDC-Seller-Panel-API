@@ -41,9 +41,10 @@ import { Attribute } from 'src/attributes/entities/attribute.entity';
 import { ProductAttribute } from './entities/product-attribute.entity';
 import { CategoryAttribute } from 'src/category/entities/category-attribute.entity';
 import { ProductCategoryAttribute } from 'src/product-categories/entities/product-category-attribute.entity';
-import { CreateMenuDto, MenuListDto } from './dto/menu.dto';
+import { CreateMenuDto, MenuListDto, UpdateMenuDto } from './dto/menu.dto';
 import { ProductAdditionalInformation } from './entities/product-additional-information.entity';
 import { DataSource, In, QueryFailedError } from 'typeorm';
+import { instanceToPlain, plainToInstance } from 'class-transformer';
 
 interface ProductRow {
   [key: string]: string | number;
@@ -110,12 +111,16 @@ export class ProductsService {
     @InjectRepository(ProductAdditionalInformation)
     private readonly productAdditionalInformationRepository: Repository<ProductAdditionalInformation>,
 
+    @InjectRepository(Attribute)
+    private readonly attributeRepository: Repository<Attribute>,
+
     private dataSource: DataSource,
-  ) {}
+  ) { }
 
   async create(
     createProductDto: CreateProductDto,
     files: Express.Multer.File[],
+    user?: any,
   ) {
     const store = await this.storeRepository.findOne({
       where: { id: createProductDto.store_id },
@@ -152,6 +157,7 @@ export class ProductsService {
       ...restDto,
     });
 
+    product.created_by = user.id;
     await this.productRepository.save(product);
 
     const productDir = `stores/${createProductDto.store_id}/products/${product.id}`;
@@ -274,6 +280,47 @@ export class ProductsService {
       }
     }
 
+    if (createProductDto.attributes && createProductDto.attributes.length > 0) {
+      const productAttributes = await Promise.all(
+        createProductDto.attributes.map(async (attr) => {
+          const attribute = await this.attributeRepository.findOne({
+            where: { id: attr.attribute_id },
+          });
+
+          if (!attribute) {
+            throw new NotFoundException(
+              new ResponseDto(
+                false,
+                `Attribute ID ${attr.attribute_id} does not exist`,
+                400,
+              ),
+            );
+          }
+
+          const variant = await this.variantRepository.findOne({
+            where: { id: attr.variant_id },
+          });
+          if (!variant) {
+            throw new NotFoundException(
+              new ResponseDto(
+                false,
+                `Variant ID ${attr.variant_id} does not exist`,
+                400,
+              ),
+            );
+          }
+
+          return this.productAttributeRepository.create({
+            attribute: attribute,
+            variant: variant,
+            product,
+          });
+        }),
+      );
+
+      await this.productAttributeRepository.save(productAttributes);
+    }
+
     const savedProduct = await this.findOne(product.id);
     return new ResponseDto(
       true,
@@ -375,6 +422,9 @@ export class ProductsService {
       .leftJoinAndSelect('variants.combinations', 'combinations')
       .leftJoinAndSelect('combinations.attribute', 'attribute')
       .leftJoinAndSelect('combinations.variant', 'variant')
+      .leftJoinAndSelect('product.productAttributes', 'productAttributes')
+      .leftJoinAndSelect('productAttributes.attribute', 'attributeDetails')
+      .leftJoinAndSelect('productAttributes.variant', 'variantDetails')
       .where('product.id = :id', { id })
       .getOne();
 
@@ -382,11 +432,16 @@ export class ProductsService {
       throw new NotFoundException(`Product with ID ${id} not found`);
     }
 
+    // Convert to plain object to avoid circular references
+    const plainProduct = instanceToPlain(product, {
+      enableCircularCheck: true,
+    });
+
     return new ResponseDto(
       true,
       'Product retrieved successfully',
       200,
-      product,
+      plainProduct,
     );
   }
 
@@ -394,6 +449,7 @@ export class ProductsService {
     id: number,
     updateProductDto: UpdateProductDto,
     files: Express.Multer.File[],
+    user?: any
   ) {
     const product = await this.productRepository.findOne({
       where: { id },
@@ -466,8 +522,8 @@ export class ProductsService {
       ...shallowProductFields
     } = updateProductDto;
 
+    product.updated_by = user.id;
     Object.assign(product, shallowProductFields);
-
     await this.productRepository.save(product);
 
     if (updateProductDto.stock_quantity) {
@@ -621,6 +677,51 @@ export class ProductsService {
       });
     }
 
+    if (updateProductDto.attributes && updateProductDto.attributes.length > 0) {
+      await this.productAttributeRepository.delete({
+        product: { id: product.id },
+      });
+
+      const productAttributes = await Promise.all(
+        updateProductDto.attributes.map(async (attr) => {
+          const attribute = await this.attributeRepository.findOne({
+            where: { id: attr.attribute_id },
+          });
+
+          if (!attribute) {
+            throw new NotFoundException(
+              new ResponseDto(
+                false,
+                `Attribute ID ${attr.attribute_id} does not exist`,
+                400,
+              ),
+            );
+          }
+
+          const variant = await this.variantRepository.findOne({
+            where: { id: attr.variant_id },
+          });
+          if (!variant) {
+            throw new NotFoundException(
+              new ResponseDto(
+                false,
+                `Variant ID ${attr.variant_id} does not exist`,
+                400,
+              ),
+            );
+          }
+
+          return this.productAttributeRepository.create({
+            attribute: attribute,
+            variant: variant,
+            product,
+          });
+        }),
+      );
+
+      await this.productAttributeRepository.save(productAttributes);
+    }
+
     const savedProduct = await this.productRepository
       .createQueryBuilder('product')
       .leftJoinAndSelect('product.store', 'store')
@@ -636,6 +737,9 @@ export class ProductsService {
       .leftJoinAndSelect('variants.combinations', 'combinations')
       .leftJoinAndSelect('combinations.attribute', 'attribute')
       .leftJoinAndSelect('combinations.variant', 'variant')
+      .leftJoinAndSelect('product.productAttributes', 'productAttributes')
+      .leftJoinAndSelect('productAttributes.attribute', 'attributeData')
+      .leftJoinAndSelect('productAttributes.variant', 'variantData')
       .where('product.id = :id', { id })
       .getOne();
 
@@ -986,8 +1090,8 @@ export class ProductsService {
           const isPrePacked =
             typeof isPrePackedRaw === 'string'
               ? ['yes', 'true', '1'].includes(
-                  isPrePackedRaw.trim().toLowerCase(),
-                )
+                isPrePackedRaw.trim().toLowerCase(),
+              )
               : Boolean(isPrePackedRaw);
 
           const conditionallyOptionalFields = [
@@ -1224,8 +1328,21 @@ export class ProductsService {
 
           custom_fields: customFields,
         };
+
         validProducts.push(newProduct);
+
+        const existingProduct = await this.productRepository.findOne({
+          where: {
+            store: { id: store.id },
+            reference_code: product.reference_code,
+          },
+        });
+
+        if (existingProduct) {
+          newProduct.id = existingProduct.id;
+        }
       }
+
     }
 
     const savedProducts = await this.productRepository.save(validProducts);
@@ -1241,9 +1358,9 @@ export class ProductsService {
         const imageUrls =
           typeof imageString === 'string'
             ? imageString
-                .split(',')
-                .map((url: string) => url.trim())
-                .filter(Boolean)
+              .split(',')
+              .map((url: string) => url.trim())
+              .filter(Boolean)
             : [];
 
         if (imageUrls.length > 0) {
@@ -1724,7 +1841,7 @@ export class ProductsService {
       });
 
       await queryRunner.manager.save(menu);
-      menu.fid = `m-${store_id}-${menu.id}`;
+      menu.fid = `${menu.id}`;
       await queryRunner.manager.save(menu);
 
       const productDir = `stores/${store_id}/products/${menu.id}`;
@@ -1866,7 +1983,9 @@ export class ProductsService {
       // commit transaction
       await queryRunner.commitTransaction();
 
-      return new ResponseDto(true, 'Menu created successfully', 201, menu);
+      const plainMenu = instanceToPlain(menu, { enableCircularCheck: true });
+
+      return new ResponseDto(true, 'Menu created successfully', 201, plainMenu);
     } catch (err) {
       await queryRunner.rollbackTransaction();
       throw err;
@@ -1889,10 +2008,7 @@ export class ProductsService {
       .leftJoinAndSelect('variantCombinations.variant', 'variant')
       .leftJoinAndSelect('variantCombinations.attribute', 'attribute')
       .leftJoinAndSelect('product.addons', 'addons')
-      .leftJoinAndSelect(
-        'addons.customization_category',
-        'addonCategory',
-      )
+      .leftJoinAndSelect('addons.customization_category', 'addonCategory')
       .leftJoinAndSelect('addons.addon', 'addonProduct')
       .leftJoinAndSelect('product.additional_information', 'additionalInfo')
       .andWhere('store.id = :storeId', { storeId: store_id });
@@ -1917,6 +2033,246 @@ export class ProductsService {
 
     const items = await query.getMany();
 
-    return new ResponseDto(true, 'Menu list fetched successfully', 200, items);
+    const plainItems = instanceToPlain(items, { enableCircularCheck: true });
+
+    return new ResponseDto(
+      true,
+      'Menu list fetched successfully',
+      200,
+      plainItems,
+    );
+  }
+
+  async updateMenu(
+    id: number,
+    updateMenuDto: UpdateMenuDto,
+    files: Express.Multer.File[],
+  ) {
+    const queryRunner = this.dataSource.createQueryRunner();
+    await queryRunner.connect();
+
+    try {
+      await queryRunner.startTransaction();
+      const {
+        sub_category_id,
+        variants,
+        addon_groups,
+        additional_information,
+        tags,
+        food_type,
+        serving_info,
+        images,
+        ...restMenuDto
+      } = updateMenuDto;
+
+      const menu = await queryRunner.manager.findOne(Product, {
+        where: { id },
+        relations: ['store', 'category', 'variants', 'additional_information'],
+      });
+
+      if (!menu) {
+        throw new NotFoundException(
+          new ResponseDto(false, 'Menu not found', 404),
+        );
+      }
+
+      if (sub_category_id) {
+        const subCategory = await queryRunner.manager.findOne(ProductCategory, {
+          where: { id: sub_category_id },
+        });
+        if (!subCategory) {
+          throw new NotFoundException(
+            new ResponseDto(false, 'Sub category not found', 404),
+          );
+        }
+        menu.category = subCategory;
+      }
+
+      Object.assign(menu, restMenuDto);
+
+      menu.original_price = restMenuDto?.price ?? menu.original_price;
+
+      if (additional_information) {
+        if (menu.additional_information) {
+          Object.assign(menu.additional_information, additional_information);
+        } else {
+          const additionalInfo = queryRunner.manager.create(
+            ProductAdditionalInformation,
+            {
+              ...additional_information,
+              food_type,
+              serving_info,
+              product: menu,
+            },
+          );
+          await queryRunner.manager.save(additionalInfo);
+          menu.additional_information = additionalInfo;
+        }
+      }
+
+      await queryRunner.manager.save(menu);
+
+      const productDir = `stores/${menu.store.id}/products/${menu.id}`;
+
+      const imageFiles = files.filter((f) => f.fieldname.startsWith('images'));
+      if (imageFiles.length) {
+        const productImages = await Promise.all(
+          imageFiles.map(async (file) =>
+            queryRunner.manager.create(ProductImage, {
+              image: await this.uploadFile(file, productDir, 'images'),
+              product: menu,
+            }),
+          ),
+        );
+        await queryRunner.manager.save(productImages);
+      }
+
+      if (tags) {
+        await queryRunner.manager.delete(ProductTag, {
+          product: { id: menu.id },
+        });
+        const menuTags = tags.map((tag) =>
+          queryRunner.manager.create(ProductTag, { name: tag, product: menu }),
+        );
+        await queryRunner.manager.save(menuTags);
+      }
+
+      if (variants) {
+        if (variants !== undefined && variants.length === 0) {
+          await queryRunner.manager.delete(ProductVariant, {
+            product: { id: menu.id },
+          });
+        } else {
+          const existingVariantIds = menu.variants.map((v) => v.id);
+          const incomingVariantIds = variants
+            .filter((v) => v.id !== undefined)
+            .map((v) => v.id);
+
+          const variantsToDelete = existingVariantIds.filter(
+            (id) => !incomingVariantIds.includes(id),
+          );
+          if (variantsToDelete.length) {
+            await queryRunner.manager.delete(ProductVariant, variantsToDelete);
+          }
+
+          for (let i = 0; i < variants.length; i++) {
+            const variantDto = variants[i];
+            const { combinations, id: variantId, ...restVariant } = variantDto;
+
+            let variant: ProductVariant;
+            if (variantId) {
+              const variantData = await queryRunner.manager.findOne(
+                ProductVariant,
+                {
+                  where: { id: variantId },
+                  relations: ['combinations'],
+                },
+              );
+              if (!variantData) {
+                throw new NotFoundException(
+                  new ResponseDto(false, `Variant ${variantId} not found`, 404),
+                );
+              }
+
+              variant = variantData;
+
+              Object.assign(variant, restVariant);
+
+              variant.original_price = restVariant.price;
+
+              variant = await queryRunner.manager.save(variant);
+
+              await this.productVariantCombinationRepository.delete({
+                productVariant: { id: variant.id },
+              });
+            } else {
+              variant = queryRunner.manager.create(ProductVariant, {
+                ...restVariant,
+                uom: 'unit',
+                uom_value: 1,
+                stock_quantity: menu.stock_quantity,
+                original_price: restVariant.price,
+                discount_type: 'flat',
+                discount_value: 0,
+                price: restVariant.price,
+                image: '',
+                product: menu,
+                gst_percentage: restVariant.gst_percentage ?? 0,
+              });
+
+              variant = await queryRunner.manager.save(variant);
+
+              variant.fid = `v-${menu.id}-${variant.id}`;
+              await queryRunner.manager.save(variant);
+            }
+
+            if (combinations && combinations.length) {
+              const comboEntities = combinations.map((combo) =>
+                queryRunner.manager.create(ProductVariantCombination, {
+                  productVariant: variant,
+                  attribute: { id: combo.attribute_id },
+                  variant: { id: combo.variant_id },
+                }),
+              );
+              await queryRunner.manager.save(comboEntities);
+            }
+          }
+        }
+      }
+
+      if (addon_groups) {
+        for (const addonGroup of addon_groups) {
+          const { customization_category_id, addons, ...restAddonGroup } =
+            addonGroup;
+
+          const group = queryRunner.manager.create(CustomizationCategory, {
+            ...restAddonGroup,
+            product: menu,
+          });
+          await queryRunner.manager.save(group);
+
+          const addonEntities: ProductAddon[] = [];
+          for (const addon of addons) {
+            const addonProduct = await queryRunner.manager.findOne(Product, {
+              where: { id: addon.product_id },
+            });
+            if (!addonProduct) {
+              throw new NotFoundException(
+                new ResponseDto(
+                  false,
+                  `Addon product with ID ${addon.product_id} not found`,
+                  404,
+                ),
+              );
+            }
+
+            const newAddon = queryRunner.manager.create(ProductAddon, {
+              product: menu,
+              customization_category: group,
+              addon: addonProduct,
+              is_default: addon.is_default || false,
+            });
+
+            const savedAddon = await queryRunner.manager.save(newAddon);
+            savedAddon.fid = `a-${menu.id}-${savedAddon.id}`;
+            addonEntities.push(savedAddon);
+          }
+          await queryRunner.manager.save(addonEntities);
+        }
+      }
+
+      await queryRunner.commitTransaction();
+
+      const plainMenu = instanceToPlain(menu, { enableCircularCheck: true });
+
+      return new ResponseDto(true, 'Menu updated successfully', 200, plainMenu);
+    } catch (err) {
+      if (queryRunner.isTransactionActive) {
+        await queryRunner.rollbackTransaction();
+      }
+      throw err;
+    } finally {
+      await queryRunner.release();
+    }
   }
 }

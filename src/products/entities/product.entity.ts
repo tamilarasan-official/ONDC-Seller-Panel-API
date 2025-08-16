@@ -23,7 +23,7 @@ import { ProductInventory } from './product-inventory.entity';
 import { CustomizationCategory } from 'src/customization-categories/entities/customization-category.entity';
 import { ProductAddon } from './product-addon.entity';
 import { ProductAttribute } from './product-attribute.entity';
-  import { ProductAdditionalInformation } from './product-additional-information.entity';
+import { ProductAdditionalInformation } from './product-additional-information.entity';
 
 @Entity()
 export class Product {
@@ -220,6 +220,12 @@ export class Product {
 
   @UpdateDateColumn({ type: 'timestamp', default: () => 'CURRENT_TIMESTAMP' })
   updated_at: Date;
+
+  @Column({ type: 'int', nullable: true })
+  created_by: number;
+
+  @Column({ type: 'int', nullable: true })
+  updated_by?: number;
 
   @AfterInsert()
   async setFormatId() {
