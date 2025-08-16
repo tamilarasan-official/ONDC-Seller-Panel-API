@@ -82,38 +82,59 @@ export class AttributesService {
       return new ResponseDto(false, 'Attribute not found', 404, null);
     }
 
-    Object.assign(attribute, {
-      ...updateAttributeDto,
-      variants: undefined,
-    });
-
+    Object.assign(attribute, updateAttributeDto);
     await this.attributeRepository.save(attribute);
 
-    if (updateAttributeDto.variants) {
-      const existingVariants = await this.variantRepository.find({
-        where: { attribute: { id } },
-      });
-      
-      const variantsToSave = updateAttributeDto.variants.map((value) => {
-        return this.variantRepository.create({
-          ...value,
-          attribute: attribute,
-        });
-      });
+    const variantsDto = updateAttributeDto.variants || [];
 
-      await this.variantRepository.save(variantsToSave);
+    const existingVariantIds = attribute.variants?.map((v) => v.id) || [];
+    const incomingVariantIds = variantsDto
+      .filter((v) => v.id !== undefined)
+      .map((v) => v.id);
+
+    const variantsToDelete = existingVariantIds.filter(
+      (id) => !incomingVariantIds.includes(id),
+    );
+
+    if (variantsToDelete.length > 0) {
+      await this.variantRepository.delete(variantsToDelete);
     }
 
-    const updatedAttribute = await this.attributeRepository.findOne({
-      where: { id },
-      relations: ['variants'],
-    });
+    await Promise.all(
+      variantsDto.map(async (variantDto) => {
+        let variant;
+
+        if (variantDto.id) {
+          variant = await this.variantRepository.findOne({
+            where: { id: variantDto.id },
+          });
+
+          if (!variant) {
+            throw new ResponseDto(
+              false,
+              `Variant with ID ${variantDto.id} not found`,
+              404,
+            );
+          }
+
+          Object.assign(variant, variantDto);
+        } else {
+          variant = this.variantRepository.create({
+            ...variantDto,
+            attribute,
+          });
+        }
+
+        variant.attribute = attribute; // ensure relation stays intact
+        return await this.variantRepository.save(variant);
+      }),
+    );
 
     return new ResponseDto(
       true,
       'Attribute updated successfully',
       200,
-      updatedAttribute,
+      attribute,
     );
   }
 

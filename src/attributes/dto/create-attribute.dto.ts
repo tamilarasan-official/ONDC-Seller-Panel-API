@@ -11,6 +11,11 @@ import {
 } from 'class-validator';
 
 class VariantDto {
+  @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  id?: number;
+
   @IsString()
   @IsNotEmpty()
   name: string;
