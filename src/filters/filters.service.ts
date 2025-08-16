@@ -4,19 +4,20 @@ import { ProductsService } from 'src/products/products.service';
 import { OrdersService } from 'src/orders/orders.service';
 import { ResponseDto } from 'src/shared/response.dto';
 import { InvoicesService } from 'src/invoices/invoices.service';
-import { CategoryService } from 'src/category/category.service';
-import { invoiceStatus, orderStatus, productStatus, storeStatus } from 'src/config/constants';
+import { INVOICE_STATUS, ORDER_STATUS, STORE_STATUS } from 'src/config/constants';
 import { FilterDto } from './dto/create-filter.dto';
 import { ProductCategory } from 'src/product-categories/entities/product-category.entity';
-import { In, QueryBuilder, Repository } from 'typeorm';
+import { Repository } from 'typeorm';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Store } from 'src/stores/entities/store.entity';
+import { Category } from 'src/category/entities/category.entity';
 
 @Injectable()
 export class FiltersService {
 
   constructor(
-    private readonly categoryService: CategoryService,
+    @InjectRepository(Category)
+    private readonly categoryRepository: Repository<Category>, 
     private readonly storeService: StoresService,
     private readonly productService: ProductsService,
     private readonly orderService: OrdersService,
@@ -94,13 +95,16 @@ export class FiltersService {
     const isSuperAdmin = roles.includes(1) || roles.includes(2);
     const isStoreAdmin = roles.includes(3) || roles.includes(4);
 
-    const storeCategoryData = await this.categoryService.findAll();
+    const storeCategoryData = await this.categoryRepository
+      .createQueryBuilder('category')
+      .where('category.id IS NOT NULL')
+      .andWhere('category.name IS NOT NULL')
+      .getMany();
+
 
     let allProductCategories: any
     if (isSuperAdmin) {
-      allProductCategories = storeCategoryData?.data
-        ?.flatMap((category: any) => category.categories || [])
-        .filter((cat: any) => cat?.id && cat?.name) || [];
+      allProductCategories = storeCategoryData
     }
 
     if (isStoreAdmin) {
@@ -126,7 +130,7 @@ export class FiltersService {
       );
     }
 
-    const categoryOptions = storeCategoryData?.data?.map((cat: any) => ({
+    const categoryOptions = storeCategoryData?.map((cat: any) => ({
       id: cat.id,
       name: cat.name,
     })) || [];
@@ -144,7 +148,7 @@ export class FiltersService {
           {
             name: 'Store Status',
             key: 'status',
-            options: storeStatus.map(s => ({ id: s.id, name: s.name })),
+            options: STORE_STATUS.map(s => ({ id: s.id, name: s.name })),
           },
           {
             name: 'Category',
@@ -169,7 +173,7 @@ export class FiltersService {
           {
             name: 'Order Status',
             key: 'status',
-            options: orderStatus.map(s => ({ id: s.id, name: s.name })),
+            options: ORDER_STATUS.map(s => ({ id: s.id, name: s.name })),
           },
         ];
         break;
@@ -179,7 +183,7 @@ export class FiltersService {
           {
             name: 'Invoice Status',
             key: 'status',
-            options: invoiceStatus.map(s => ({ id: s.id, name: s.name })),
+            options: INVOICE_STATUS.map(s => ({ id: s.id, name: s.name })),
           },
         ];
         break;

@@ -29,7 +29,7 @@ export class AuthService {
 
     @InjectRepository(User)
     private readonly userRepository: Repository<User>,
-  ) {}
+  ) { }
 
   async login(loginDto: LoginDto) {
     const user = await this.usersService.findByEmail(loginDto.email);
@@ -71,6 +71,8 @@ export class AuthService {
     if (!valid) {
       throw new ResponseDto(false, 'Invalid password', 400);
     }
+
+    if (user?.status !== 'active') return new ResponseDto(false, 'Access denied. User account is inactive.', 400)
 
     const payload = {
       id: user.id,
