@@ -537,11 +537,9 @@ export class StoresService {
     group: string,
     user?: any,
   ): Promise<ResponseDto<any>> {
-    const isGroupMode = !!group;
-
     const queryBuilder = this.storeRepository.createQueryBuilder('store');
 
-    if (isGroupMode) {
+    if (group === 'all') {
       queryBuilder.select(['store.id', 'store.name']);
     } else {
       queryBuilder
@@ -570,7 +568,7 @@ export class StoresService {
       return new ResponseDto(true, 'No stores found', 200, []);
     }
 
-    const storeList = isGroupMode
+    const storeList = group
       ? results
       : DtoFactory.storeListDtoArray(results);
 
