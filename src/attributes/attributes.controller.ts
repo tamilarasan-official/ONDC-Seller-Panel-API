@@ -8,10 +8,9 @@ import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 export class AttributesController {
   constructor(private readonly attributesService: AttributesService) { }
 
-  @UseGuards(JwtAuthGuard)
   @Post()
-  create(@Body() createAttributeDto: CreateAttributeDto, @Req() req) {
-    return this.attributesService.create(createAttributeDto, req.user);
+  create(@Body() createAttributeDto: CreateAttributeDto) {
+    return this.attributesService.create(createAttributeDto);
   }
 
   @UseGuards(JwtAuthGuard)

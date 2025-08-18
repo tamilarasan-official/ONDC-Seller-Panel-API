@@ -1,3 +1,4 @@
+import { OmitType, PartialType } from '@nestjs/mapped-types';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
@@ -63,7 +64,7 @@ class MenuAddonDto {
 }
 
 export class CreateMenuAddonDto {
-  @ValidateIf((o) => !o.customization_category_id) 
+  @ValidateIf((o) => !o.customization_category_id)
   @IsString()
   @IsNotEmpty()
   name: string;
@@ -88,7 +89,7 @@ export class CreateMenuAddonDto {
   @Type(() => Number)
   maximum: number;
 
-  @ValidateIf((o) => !!o.customization_category_id) 
+  @ValidateIf((o) => !!o.customization_category_id)
   @IsNumber()
   @Type(() => Number)
   customization_category_id: number;
@@ -169,14 +170,84 @@ export class CreateMenuDto {
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => MenuVariantDto)
-  variants?: MenuVariantDto[] = [];
+  variants?: MenuVariantDto[];
 
   @IsOptional()
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => CreateMenuAddonDto)
-  addon_groups?: CreateMenuAddonDto[] = [];
+  addon_groups?: CreateMenuAddonDto[];
 
+  @ValidateNested()
+  @Type(() => MenuAdditionalInformationDto)
+  additional_information?: MenuAdditionalInformationDto;
+
+  @IsOptional()
+  @ApiPropertyOptional({ type: 'string', format: 'binary', isArray: true })
+  images?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  tags?: string[];
+}
+
+export class UpdateMenuDto {
+  
+  @IsOptional()
+  @IsString()
+  name: string;
+
+  @IsOptional()
+  @IsString()
+  long_description?: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  sub_category_id: number;
+
+  @IsOptional()
+  @IsString()
+  food_type?: string;
+
+  @IsOptional()
+  @IsString()
+  serving_info?: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  price?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  gst_percentage?: number;
+
+  @Transform(({ value }) => value === 'true' || value === true)
+  @IsOptional()
+  @IsBoolean()
+  status?: boolean;
+
+  @Transform(({ value }) => value === 'true' || value === true)
+  @IsOptional()
+  @IsBoolean()
+  have_variant?: boolean;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => MenuVariantDto)
+  variants?: MenuVariantDto[];
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => CreateMenuAddonDto)
+  addon_groups?: CreateMenuAddonDto[];
+
+  @IsOptional()
   @ValidateNested()
   @Type(() => MenuAdditionalInformationDto)
   additional_information?: MenuAdditionalInformationDto;
@@ -205,5 +276,4 @@ export class MenuListDto {
   @IsNumber()
   @Type(() => Number)
   sub_category_id?: number;
-
 }

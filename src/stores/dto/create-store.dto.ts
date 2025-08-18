@@ -73,17 +73,14 @@ export class StoreAddressDto {
   @IsLongitude()
   longitude: number;
 
-  @IsOptional()
   @IsString()
-  owner_phone_number?: string;
+  owner_phone_number: string;
 
-  @IsOptional()
   @IsString()
-  owner_email?: string;
+  owner_email: string;
 
-  @IsOptional()
   @IsString()
-  owner_name?: string;
+  owner_name: string;
 }
 
 export class RegisterStoreAddressDto {

@@ -22,10 +22,13 @@ import { StoreConfigZone } from './entities/store-config-zone.entity';
 import { StoreConfigZoneCity } from './entities/store-config-zone-city.entity';
 import { Location } from 'src/locations/entities/location.entity';
 import { StoreConfigProductTimings } from './entities/store-config-product-timing.entity';
+import { User } from 'src/users/entities/user.entity';
+import { Role } from 'src/roles/entities/role.entity';
+import { UserStore } from 'src/users/entities/user-store.entity';
 @Module({
   imports: [TypeOrmModule.forFeature([Category, Store, StoreKYCDocument, StoreTiming, StoreHoliday, 
     StoreAvailableDay, StoreConfig, StoreConfigPincode, StoreAddress, StoreBankDetail, 
-    StoreDeliveryCharge, StoreDeliveryChargeType,StoreConfigZone,StoreConfigZoneCity, Location, StoreConfigProductTimings]), UsersModule],
+    StoreDeliveryCharge, StoreDeliveryChargeType,StoreConfigZone,StoreConfigZoneCity, Location, StoreConfigProductTimings, User, Role, UserStore]), UsersModule],
   controllers: [StoresController],
   providers: [StoresService, MailService, UploadService],
   exports: [StoresService]
