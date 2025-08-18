@@ -17,7 +17,7 @@ export class FiltersService {
 
   constructor(
     @InjectRepository(Category)
-    private readonly categoryRepository: Repository<Category>, 
+    private readonly categoryRepository: Repository<Category>,
     private readonly storeService: StoresService,
     private readonly productService: ProductsService,
     private readonly orderService: OrdersService,
@@ -90,55 +90,161 @@ export class FiltersService {
     }
   }
 
+  // async getFilters(entity: string, user?: any): Promise<ResponseDto<any>> {
+  //   const roles = user?.roles || [];
+  //   const isSuperAdmin = roles.includes(1) || roles.includes(2);
+  //   const isStoreAdmin = roles.includes(3) || roles.includes(4);
+
+  //   const storeCategoryData = await this.categoryRepository
+  //     .createQueryBuilder('category')
+  //     .where('category.id IS NOT NULL')
+  //     .andWhere('category.name IS NOT NULL')
+  //     .getMany();
+
+
+  //   let allProductCategories: any
+  //   if (isSuperAdmin) {
+  //     allProductCategories = storeCategoryData
+  //   }
+
+  //   if (isStoreAdmin) {
+  //     const stores = await this.storeRepository
+  //       .createQueryBuilder('store')
+  //       .leftJoinAndSelect('store.category', 'category')
+  //       .leftJoinAndSelect('store.address', 'address')
+  //       .where('store.id IN (:...ids)', { ids: user?.stores || [] })
+  //       .getMany();
+
+  //     const categoryIds = stores
+  //       .map((store: any) => store?.category?.id)
+  //       .filter((id: any) => !!id);
+
+  //     const productCategories = await this.productCategoryRepository
+  //       .createQueryBuilder('productCategory')
+  //       .leftJoinAndSelect('productCategory.category', 'category')
+  //       .where('category.id IN (:...categoryIds)', { categoryIds })
+  //       .getMany();
+
+  //     allProductCategories = productCategories.filter(
+  //       (cat: any) => cat?.id && cat?.name
+  //     );
+  //   }
+
+  //   const categoryOptions = storeCategoryData?.map((cat: any) => ({
+  //     id: cat.id,
+  //     name: cat.name,
+  //   })) || [];
+
+  //   const productCategoryOptions = allProductCategories.map((cat: any) => ({
+  //     id: cat.id,
+  //     name: cat.name,
+  //   }));
+
+  //   let filters: { key: string; name: string; options: any[] }[] = [];
+
+  //   switch (entity) {
+  //     case 'store':
+  //       filters = [
+  //         {
+  //           name: 'Store Status',
+  //           key: 'status',
+  //           options: STORE_STATUS.map(s => ({ id: s.id, name: s.name })),
+  //         },
+  //         {
+  //           name: 'Category',
+  //           key: 'category_id',
+  //           options: categoryOptions,
+  //         },
+  //       ];
+  //       break;
+
+  //     case 'product':
+  //       filters = [
+  //         {
+  //           name: 'Product Category',
+  //           key: 'category_id',
+  //           options: productCategoryOptions,
+  //         },
+  //       ];
+  //       break;
+
+  //     case 'order':
+  //       filters = [
+  //         {
+  //           name: 'Order Status',
+  //           key: 'status',
+  //           options: ORDER_STATUS.map(s => ({ id: s.id, name: s.name })),
+  //         },
+  //       ];
+  //       break;
+
+  //     case 'invoice':
+  //       filters = [
+  //         {
+  //           name: 'Invoice Status',
+  //           key: 'status',
+  //           options: INVOICE_STATUS.map(s => ({ id: s.id, name: s.name })),
+  //         },
+  //       ];
+  //       break;
+
+  //     default:
+  //       return new ResponseDto(false, 'Invalid entity for filters', 400);
+  //   }
+
+  //   return new ResponseDto(true, 'Static filters fetched', 200, {
+  //     filters,
+  //   });
+  // }
+
   async getFilters(entity: string, user?: any): Promise<ResponseDto<any>> {
     const roles = user?.roles || [];
     const isSuperAdmin = roles.includes(1) || roles.includes(2);
     const isStoreAdmin = roles.includes(3) || roles.includes(4);
 
-    const storeCategoryData = await this.categoryRepository
+    const categoryOptions = await this.categoryRepository
       .createQueryBuilder('category')
+      .select(['category.id AS id', 'category.name AS name'])
       .where('category.id IS NOT NULL')
       .andWhere('category.name IS NOT NULL')
-      .getMany();
+      .getRawMany();
 
+    let productCategoryOptions: any[] = [];
 
-    let allProductCategories: any
     if (isSuperAdmin) {
-      allProductCategories = storeCategoryData
-    }
-
-    if (isStoreAdmin) {
-      const stores = await this.storeRepository
-        .createQueryBuilder('store')
-        .leftJoinAndSelect('store.category', 'category')
-        .leftJoinAndSelect('store.address', 'address')
-        .where('store.id IN (:...ids)', { ids: user?.stores || [] })
-        .getMany();
-
-      const categoryIds = stores
-        .map((store: any) => store?.category?.id)
-        .filter((id: any) => !!id);
-
-      const productCategories = await this.productCategoryRepository
+      productCategoryOptions = await this.productCategoryRepository
         .createQueryBuilder('productCategory')
-        .leftJoinAndSelect('productCategory.category', 'category')
-        .where('category.id IN (:...categoryIds)', { categoryIds })
-        .getMany();
+        .select(['productCategory.id AS id', 'productCategory.name AS name'])
+        .where('productCategory.id IS NOT NULL')
+        .andWhere('productCategory.name IS NOT NULL')
+        .getRawMany();
 
-      allProductCategories = productCategories.filter(
-        (cat: any) => cat?.id && cat?.name
-      );
+    } else if (isStoreAdmin) {
+      const storeIds = user?.stores || [];
+
+      if (storeIds.length > 0) {
+        const categoryIds = await this.storeRepository
+          .createQueryBuilder('store')
+          .leftJoin('store.category', 'category')
+          .select('DISTINCT category.id', 'id')
+          .where('store.id IN (:...ids)', { ids: storeIds })
+          .andWhere('category.id IS NOT NULL')
+          .getRawMany();
+
+        const categoryIdList = categoryIds.map(c => c.id);
+
+        if (categoryIdList.length > 0) {
+          productCategoryOptions = await this.productCategoryRepository
+            .createQueryBuilder('productCategory')
+            .leftJoin('productCategory.category', 'category')
+            .select(['productCategory.id AS id', 'productCategory.name AS name'])
+            .where('category.id IN (:...categoryIds)', { categoryIds: categoryIdList })
+            .andWhere('productCategory.id IS NOT NULL')
+            .andWhere('productCategory.name IS NOT NULL')
+            .getRawMany();
+        }
+      }
     }
-
-    const categoryOptions = storeCategoryData?.map((cat: any) => ({
-      id: cat.id,
-      name: cat.name,
-    })) || [];
-
-    const productCategoryOptions = allProductCategories.map((cat: any) => ({
-      id: cat.id,
-      name: cat.name,
-    }));
 
     let filters: { key: string; name: string; options: any[] }[] = [];
 
@@ -148,7 +254,7 @@ export class FiltersService {
           {
             name: 'Store Status',
             key: 'status',
-            options: STORE_STATUS.map(s => ({ id: s.id, name: s.name })),
+            options: STORE_STATUS,
           },
           {
             name: 'Category',
@@ -173,7 +279,7 @@ export class FiltersService {
           {
             name: 'Order Status',
             key: 'status',
-            options: ORDER_STATUS.map(s => ({ id: s.id, name: s.name })),
+            options: ORDER_STATUS,
           },
         ];
         break;
@@ -183,7 +289,7 @@ export class FiltersService {
           {
             name: 'Invoice Status',
             key: 'status',
-            options: INVOICE_STATUS.map(s => ({ id: s.id, name: s.name })),
+            options: INVOICE_STATUS,
           },
         ];
         break;
@@ -192,8 +298,6 @@ export class FiltersService {
         return new ResponseDto(false, 'Invalid entity for filters', 400);
     }
 
-    return new ResponseDto(true, 'Static filters fetched', 200, {
-      filters,
-    });
+    return new ResponseDto(true, 'Static filters fetched', 200, { filters });
   }
 }
