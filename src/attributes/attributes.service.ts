@@ -82,7 +82,8 @@ export class AttributesService {
       return new ResponseDto(false, 'Attribute not found', 404, null);
     }
 
-    Object.assign(attribute, updateAttributeDto);
+    const { variants, ...attributeData } = updateAttributeDto;
+    Object.assign(attribute, attributeData);
     await this.attributeRepository.save(attribute);
 
     const variantsDto = updateAttributeDto.variants || [];
@@ -124,17 +125,21 @@ export class AttributesService {
             attribute,
           });
         }
-
         variant.attribute = attribute; // ensure relation stays intact
         return await this.variantRepository.save(variant);
       }),
     );
 
+    const updatedAttribute = await this.attributeRepository.findOne({
+      where: { id },
+      relations: ['variants'],
+    });
+
     return new ResponseDto(
       true,
       'Attribute updated successfully',
       200,
-      attribute,
+      updatedAttribute,
     );
   }
 
