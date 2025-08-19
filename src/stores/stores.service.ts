@@ -646,27 +646,19 @@ export class StoresService {
     group: string,
     user?: any,
   ): Promise<ResponseDto<any>> {
-    const where: any = {};
+    const queryBuilder = this.storeRepository.createQueryBuilder('store');
 
-    if (
-      user &&
-      user.roles &&
-      user.stores &&
-      user.roles.some((r) => r === 3 || r === 4)
-    ) {
-      where.id = In(user.stores);
+    if (group === 'all') {
+      queryBuilder.select(['store.id', 'store.name']);
+    } else {
+      queryBuilder
+        .leftJoinAndSelect('store.category', 'category')
+        .leftJoinAndSelect('store.address', 'address');
     }
-
-    const queryBuilder = this.storeRepository
-      .createQueryBuilder('store')
-      .leftJoinAndSelect('store.category', 'category')
-      .leftJoinAndSelect('store.address', 'address');
-
     if (
       user &&
-      user.roles &&
-      user.stores &&
-      user.roles.some((r) => r === 3 || r === 4)
+      user.roles?.some((r: number) => r === 3 || r === 4) &&
+      user.stores?.length
     ) {
       queryBuilder.where('store.id IN (:...storeIds)', {
         storeIds: user.stores,
@@ -675,22 +667,21 @@ export class StoresService {
 
     queryBuilder.orderBy('store.id', 'DESC');
 
-    let results: Store[] = [];
-    let total = 0;
-
-    total = await queryBuilder.getCount();
+    const total = await queryBuilder.getCount();
 
     if (!group || group !== 'all') {
       queryBuilder.skip((page - 1) * limit).take(limit);
     }
 
-    results = await queryBuilder.getMany();
+    const results: Store[] = await queryBuilder.getMany();
 
     if (!results.length) {
       return new ResponseDto(true, 'No stores found', 200, []);
     }
 
-    const storeList = DtoFactory.storeListDtoArray(results);
+    const storeList = group
+      ? DtoFactory.storeBasicDtoArray(results)
+      : DtoFactory.storeListDtoArray(results);
 
     return new ResponseDto(true, 'Stores retrieved successfully', 200, {
       stores: storeList,

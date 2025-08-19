@@ -3,10 +3,11 @@ import { CreateAttributeDto } from './dto/create-attribute.dto';
 import { UpdateAttributeDto } from './dto/update-attribute.dto';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Attribute } from './entities/attribute.entity';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { Variant } from './entities/variant.entity';
 import { plainToClass } from 'class-transformer';
 import { ResponseDto } from 'src/shared/response.dto';
+import { Store } from 'src/stores/entities/store.entity';
 
 @Injectable()
 export class AttributesService {
@@ -16,24 +17,43 @@ export class AttributesService {
 
     @InjectRepository(Variant)
     private readonly variantRepository: Repository<Variant>,
-  ) { }
-  async create(createAttributeDto: CreateAttributeDto) {
-    const { variants, ...restDto } = createAttributeDto;
 
-    const attribute = this.attributeRepository.create(restDto);
+    @InjectRepository(Store)
+    private readonly storeRepository: Repository<Store>,
+
+  ) { }
+
+  async create(createAttributeDto: CreateAttributeDto) {
+    const { variants, store_id, ...restDto } = createAttributeDto;
+
+    let store: any;
+
+    if (store_id) {
+      store = await this.storeRepository.findOne({ where: { id: store_id } });
+
+      if (!store) {
+        return new ResponseDto(false, 'Store not found', 404);
+      }
+    } 
+
+    const attribute: any = this.attributeRepository.create({
+      ...restDto,
+      ...(store && { store }),
+    });
+
     await this.attributeRepository.save(attribute);
 
-    if (variants && variants.length > 0) {
-      const variantEntities = variants.map((variant) => {
-        return this.variantRepository.create({
+    if (variants?.length) {
+      const variantEntities = variants.map((variant) =>
+        this.variantRepository.create({
           ...variant,
-          attribute: attribute,
-        });
-      });
+          attribute,
+        })
+      );
       await this.variantRepository.save(variantEntities);
     }
 
-    const result = this.attributeRepository.findOne({
+    const result = await this.attributeRepository.findOne({
       where: { id: attribute.id },
       relations: ['variants'],
     });
@@ -45,10 +65,24 @@ export class AttributesService {
     return new ResponseDto(true, 'Attribute created successfully', 201, result);
   }
 
-  async findAll() {
-    const attributes = await this.attributeRepository.find({
-      relations: ['variants'],
-    });
+
+  async findAll(user?: any) {
+    let attributes;
+
+    if (user.stores.length > 0) {
+      attributes = await this.attributeRepository.find({
+        where: {
+          store: {
+            id: In(user.stores)
+          },
+        },
+        relations: ['variants'],
+      });
+    } else {
+      attributes = await this.attributeRepository.find({
+        relations: ['variants'],
+      });
+    }
 
     return new ResponseDto(
       true,
