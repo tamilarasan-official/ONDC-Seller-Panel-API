@@ -88,7 +88,7 @@ export class StoresService {
     private readonly roleRepository: Repository<Role>,
     @InjectRepository(UserStore)
     private readonly userStoreRepository: Repository<UserStore>,
-  ) {}
+  ) { }
 
   async create(createStoreDto: CreateStoreDto, files: Express.Multer.File[]) {
     const queryRunner = this.dataSource.createQueryRunner();
@@ -912,14 +912,55 @@ export class StoresService {
 
         //Handle product timings
         if (updateStoreDto.config.product_timings) {
-          const timings = updateStoreDto.config.product_timings.map(
-            (timing) => ({
-              ...timing,
-              config: storeConfig,
-            }),
+          const incomingTimings = updateStoreDto.config.product_timings || [];
+
+          const existingTimings = await this.storeConfigProductTimingsRepository.find({
+            where: { config: { id: storeConfig.id } },
+          });
+
+          const existingTimingIds = existingTimings.map((t) => t.id);
+          const incomingTimingIds = incomingTimings
+            .filter((t) => t.id !== undefined)
+            .map((t) => Number(t.id));
+
+          const timingsToDelete = existingTimingIds.filter(
+            (id) => !incomingTimingIds.includes(id),
           );
 
-          await this.storeConfigProductTimingsRepository.save(timings);
+          if (timingsToDelete.length > 0) {
+            await this.storeConfigProductTimingsRepository.delete(timingsToDelete);
+          }
+
+          await Promise.all(
+            incomingTimings.map(async (timingDto) => {
+              let timing;
+
+              if (timingDto.id) {
+                timing = await this.storeConfigProductTimingsRepository.findOne({
+                  where: { id: timingDto.id },
+                });
+
+                if (!timing) {
+                  throw new BadRequestException(
+                    new ResponseDto(
+                      false,
+                      `Product timing with ID ${timingDto.id} not found`,
+                      404,
+                    ),
+                  );
+                }
+
+                Object.assign(timing, timingDto);
+              } else {
+                timing = this.storeConfigProductTimingsRepository.create({
+                  ...timingDto,
+                  config: storeConfig,
+                });
+              }
+
+              return await this.storeConfigProductTimingsRepository.save(timing);
+            }),
+          );
         }
       }
 
