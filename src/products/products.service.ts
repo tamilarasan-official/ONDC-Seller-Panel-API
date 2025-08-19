@@ -423,6 +423,7 @@ export class ProductsService {
       .leftJoinAndSelect('product.productAttributes', 'productAttributes')
       .leftJoinAndSelect('productAttributes.attribute', 'attributeDetails')
       .leftJoinAndSelect('productAttributes.variant', 'variantDetails')
+      .leftJoinAndSelect('product.additional_information', 'additionalInformation')
       .where('product.id = :id', { id })
       .getOne();
 
