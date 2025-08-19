@@ -61,4 +61,6 @@ export class StoresController {
   async deleteImage(@Param('id') id: number) {
     return this.storesService.deleteImage(id);
   }
+
+
 }
