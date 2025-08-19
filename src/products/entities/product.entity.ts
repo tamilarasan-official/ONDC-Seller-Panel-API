@@ -24,6 +24,7 @@ import { CustomizationCategory } from 'src/customization-categories/entities/cus
 import { ProductAddon } from './product-addon.entity';
 import { ProductAttribute } from './product-attribute.entity';
 import { ProductAdditionalInformation } from './product-additional-information.entity';
+import { User } from 'src/users/entities/user.entity';
 
 @Entity()
 export class Product {
@@ -221,11 +222,13 @@ export class Product {
   @UpdateDateColumn({ type: 'timestamp', default: () => 'CURRENT_TIMESTAMP' })
   updated_at: Date;
 
-  @Column({ type: 'int', nullable: true })
-  created_by: number;
+  @ManyToOne(() => User, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'created_by' })
+  created_by: User;
 
-  @Column({ type: 'int', nullable: true })
-  updated_by?: number;
+  @ManyToOne(() => User, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'updated_by' })
+  updated_by?: User;
 
   @AfterInsert()
   async setFormatId() {

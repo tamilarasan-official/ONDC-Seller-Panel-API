@@ -14,6 +14,7 @@ import { Product } from 'src/products/entities/product.entity';
 import { StoreDeliveryChargeType } from './store-delivery-charge-type.entity';
 import { Order } from 'src/orders/entities/order.entity';
 import { ProductCategory } from 'src/product-categories/entities/product-category.entity';
+import { User } from 'src/users/entities/user.entity';
 
 @Entity()
 export class Store {
@@ -155,10 +156,12 @@ export class Store {
   @UpdateDateColumn({ type: 'timestamp', default: () => 'CURRENT_TIMESTAMP' })
   updated_at: Date;
 
-  @Column({ type: 'int', nullable: true })
-  created_by: number;
+  @ManyToOne(() => User, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'created_by' })
+  created_by: number | User;
 
-  @Column({ type: 'int', nullable: true })
-  updated_by?: number;
+  @ManyToOne(() => User, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'updated_by' })
+  updated_by?: number | User;
 
 }

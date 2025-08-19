@@ -88,9 +88,9 @@ export class StoresService {
     private readonly roleRepository: Repository<Role>,
     @InjectRepository(UserStore)
     private readonly userStoreRepository: Repository<UserStore>,
-  ) {}
+  ) { }
 
-  async create(createStoreDto: CreateStoreDto, files: Express.Multer.File[]) {
+  async create(createStoreDto: CreateStoreDto, files: Express.Multer.File[], user?: any) {
     const queryRunner = this.dataSource.createQueryRunner();
     await queryRunner.connect();
     await queryRunner.startTransaction();
@@ -98,17 +98,17 @@ export class StoresService {
     try {
       if (createStoreDto.address) {
         const existingAddress = await queryRunner.manager
-          .createQueryBuilder(User, 'user')
-          .where(
-            'user.phone_number = :phone_number OR user.email = :email',
-            {
-              phone_number: createStoreDto.address.owner_phone_number,
-              email: createStoreDto.address.owner_email,
-            },
-          )
-          .setLock('pessimistic_read')
-          .getOne();
-
+        .createQueryBuilder(User, 'user')
+        .where(
+          'user.phone_number = :phone_number OR user.email = :email',
+          {
+            phone_number: createStoreDto.address.owner_phone_number,
+            email: createStoreDto.address.owner_email,
+          },
+        )
+        .setLock('pessimistic_read')
+        .getOne();
+        
         if (existingAddress) {
           throw new BadRequestException(
             new ResponseDto(
@@ -119,12 +119,12 @@ export class StoresService {
           );
         }
       }
-
+      
       const { address, bankDetail, timing, deliveryType, config, ...restDto } =
-        createStoreDto;
-
+      createStoreDto;
+      
       const store = queryRunner.manager.create(Store, restDto);
-
+      
       if (createStoreDto.categoryId) {
         const category = await this.categoryRepository.findOne({
           where: { id: createStoreDto.categoryId },
@@ -140,18 +140,17 @@ export class StoresService {
         }
         store.category = category;
       }
-
-      const { user, plain } = await this.createStoreUser(
+            
+      store.organization_code = 'valar';
+      store.created_by = user.id;
+      await queryRunner.manager.save(store);
+      
+      // user creation and store mapping
+      const { plain } = await this.createStoreUser(
         createStoreDto.address,
         store,
         queryRunner.manager,
       );
-
-      store.organization_code = 'valar';
-      store.created_by = user.id;
-      await queryRunner.manager.save(store);
-
-      // user creation and store mapping
 
       if (createStoreDto.address) {
         const storeAddress = queryRunner.manager.create(StoreAddress, {
@@ -337,7 +336,7 @@ export class StoresService {
   async createStoreUser(address: any, store: Store, manager: EntityManager) {
     const plainPassword = Math.random().toString(36).slice(-8);
     const hashedPassword = await bcrypt.hash(plainPassword, 10);
-
+    
     const createUser = manager.create(User, {
       name: address.owner_name,
       email: address.owner_email,
@@ -346,15 +345,15 @@ export class StoresService {
       status: 'active',
     });
     await manager.save(createUser);
-
+    
     const role = await manager.findOne(Role, { where: { id: 3 } });
     if (!role) {
       throw new ResponseDto(false, 'Role not found', 404);
     }
-
+    
     createUser.roles = [role];
     await manager.save(createUser);
-
+    
     const userStore = manager.create(UserStore, {
       user: createUser,
       store: store,
@@ -409,7 +408,7 @@ export class StoresService {
 
       store.created_by = user_id;
       await queryRunner.manager.save(store);
-
+      
       if (createStoreDto.address) {
         const storeAddress = queryRunner.manager.create(StoreAddress, {
           ...createStoreDto.address,
@@ -417,7 +416,7 @@ export class StoresService {
         });
         await queryRunner.manager.save(storeAddress);
       }
-
+      
       if (createStoreDto.bankDetail) {
         const storeBankDetail = queryRunner.manager.create(StoreBankDetail, {
           ...createStoreDto.bankDetail,
@@ -425,14 +424,14 @@ export class StoresService {
         });
         await queryRunner.manager.save(storeBankDetail);
       }
-
+      
       if (createStoreDto.timing) {
         const storeTiming = queryRunner.manager.create(StoreTiming, {
           ...createStoreDto.timing,
           store,
         });
         await queryRunner.manager.save(storeTiming);
-
+        
         // Handle available days
         if (
           createStoreDto.timing.available_days &&
@@ -444,20 +443,20 @@ export class StoresService {
                 day: Number(day),
                 store,
               }),
-          );
-          await queryRunner.manager.save(availableDays);
-        }
-
-        // Handle holidays
-        if (
-          createStoreDto.timing.holidays &&
-          createStoreDto.timing.holidays.length > 0
-        ) {
-          const storeHolidays = createStoreDto.timing.holidays.map((holiday) =>
-            queryRunner.manager.create(StoreHoliday, {
-              date: new Date(holiday),
-              store,
-            }),
+            );
+            await queryRunner.manager.save(availableDays);
+          }
+          
+          // Handle holidays
+          if (
+            createStoreDto.timing.holidays &&
+            createStoreDto.timing.holidays.length > 0
+          ) {
+            const storeHolidays = createStoreDto.timing.holidays.map((holiday) =>
+              queryRunner.manager.create(StoreHoliday, {
+                date: new Date(holiday),
+                store,
+              }),
           );
           await queryRunner.manager.save(storeHolidays);
         }
@@ -470,13 +469,13 @@ export class StoresService {
         store: store,
       });
       await queryRunner.manager.save(paymentMethod);
-
+      
       if (createStoreDto.deliveryType) {
         const deliveryType = queryRunner.manager.create(
           StoreDeliveryChargeType,
           {
             delivery_charge_type_id:
-              createStoreDto.deliveryType.delivery_charge_type_id,
+            createStoreDto.deliveryType.delivery_charge_type_id,
             is_threshold: createStoreDto.deliveryType.is_threshold || false,
             threshold_amount: createStoreDto.deliveryType.threshold_amount || 0,
             store: store,
@@ -501,14 +500,14 @@ export class StoresService {
                 deliveryChargeType: deliveryType,
               }),
             );
-
+            
           await queryRunner.manager.save(deliveryCharges);
         }
-
+        
         store.deliveryType = deliveryType;
         await queryRunner.manager.save(store);
       }
-
+      
       if (createStoreDto.config && typeof createStoreDto.config === 'object') {
         const {
           pincodes = [],
@@ -523,7 +522,7 @@ export class StoresService {
 
         await queryRunner.manager.save(storeConfig);
       }
-
+      
       if (files?.length) {
         const fileFields = ['logo'];
         const kycDocumentFields = [
@@ -558,7 +557,7 @@ export class StoresService {
                 ),
               );
             }
-
+            
             const match = file.fieldname.match(/kycDocument\[(.+?)\]/);
             if (match && kycDocumentFields.includes(match[1])) {
               kycDocument[match[1]] = await this.saveFile(
@@ -572,23 +571,21 @@ export class StoresService {
         if (!store.kycDocument) {
           store.kycDocument = kycDocument;
         }
-
+        
         await this.storeKYCDocumentRepository.save(kycDocument);
         await queryRunner.manager.save(store);
       }
-
+      
       await queryRunner.commitTransaction();
-
+      
       const createdStore = await this.findOne(store.id);
-
       const userData = {
         stores: [store.id],
       };
-
+      
       await this.userService.update(createStoreDto.user_id, userData);
-
       const user: any = await this.userService.findOne(createStoreDto.user_id);
-
+      
       const baseUrl = `${process.env.FRONTEND_URL}`;
 
       setImmediate(() => {
@@ -608,7 +605,7 @@ export class StoresService {
           .catch((err) => {
             console.error('Error sending store creation email:', err.message);
           });
-      });
+        });
 
       return createdStore;
     } catch (error) {
@@ -791,15 +788,14 @@ export class StoresService {
         ],
       });
 
-      if (store) {
-        store.updated_by = user.id;
-      }
 
       if (!store) {
         throw new BadRequestException(
           new ResponseDto(false, `Store with ID ${storeId} not found`, 404),
         );
       }
+
+      store.updated_by = user.id;
 
       // Update category if provided
       if (updateStoreDto.categoryId) {

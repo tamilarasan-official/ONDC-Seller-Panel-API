@@ -10,7 +10,7 @@ export class JwtAuthGuard implements CanActivate {
     const openRoutes = [
       /^\/auth(\/|$)/,
       /^\/public(\/|$)/,
-      { method: 'POST', pattern: /^\/stores(\/|$)/ },
+      { method: 'POST', pattern: /^\/stores\/registration(\/|$)/ },
       { method: 'GET', pattern: /^\/category(\/|$)/ },
       { method: 'GET', pattern: /^\/locations\/states(\/|$)/ },
       { method: 'GET', pattern: /^\/locations\/cities(\/|$)/ },
