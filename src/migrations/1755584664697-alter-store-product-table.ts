@@ -1,10 +1,10 @@
 import { MigrationInterface, QueryRunner } from "typeorm";
 
-export class AlterProductTable1755670128650 implements MigrationInterface {
-    name = 'AlterProductTable1755670128650'
+export class AlterStoreProductTable1755584664697 implements MigrationInterface {
+    name = 'AlterStoreProductTable1755584664697'
 
     public async up(queryRunner: QueryRunner): Promise<void> {
-       
+
         await queryRunner.query(`ALTER TABLE "product" ADD "created_by" integer`);
         await queryRunner.query(`ALTER TABLE "product" ADD "updated_by" integer`);
         await queryRunner.query(`ALTER TABLE "store" ADD "created_by" integer`);
