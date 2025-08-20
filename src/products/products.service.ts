@@ -1478,6 +1478,8 @@ export class ProductsService {
       }
     });
 
+    await this.productAttributeRepository.delete({ product: { id: product.id } });
+
     const productAttributes: ProductAttribute[] = [];
 
     for (const [attrName, attrData] of mergedAttrMap.entries()) {
