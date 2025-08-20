@@ -116,11 +116,12 @@ export class ProductsService {
     private readonly attributeRepository: Repository<Attribute>,
 
     private dataSource: DataSource,
-  ) {}
+  ) { }
 
   async create(
     createProductDto: CreateProductDto,
     files: Express.Multer.File[],
+    user?: any,
   ) {
     const store = await this.storeRepository.findOne({
       where: { id: createProductDto.store_id },
@@ -157,6 +158,7 @@ export class ProductsService {
       ...restDto,
     });
 
+    product.created_by = user.id;
     await this.productRepository.save(product);
 
     const productDir = `stores/${createProductDto.store_id}/products/${product.id}`;
@@ -442,6 +444,7 @@ export class ProductsService {
       .leftJoinAndSelect('product.productAttributes', 'productAttributes')
       .leftJoinAndSelect('productAttributes.attribute', 'attributeDetails')
       .leftJoinAndSelect('productAttributes.variant', 'variantDetails')
+      .leftJoinAndSelect('product.additional_information', 'additionalInformation')
       .where('product.id = :id', { id })
       .getOne();
 
@@ -466,6 +469,7 @@ export class ProductsService {
     id: number,
     updateProductDto: UpdateProductDto,
     files: Express.Multer.File[],
+    user?: any
   ) {
     const product = await this.productRepository.findOne({
       where: { id },
@@ -538,8 +542,8 @@ export class ProductsService {
       ...shallowProductFields
     } = updateProductDto;
 
+    product.updated_by = user.id;
     Object.assign(product, shallowProductFields);
-
     await this.productRepository.save(product);
 
     if (updateProductDto.stock_quantity) {

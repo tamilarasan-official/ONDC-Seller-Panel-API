@@ -10,6 +10,8 @@ import {
   UploadedFiles,
   UploadedFile,
   Query,
+  UseGuards,
+  Req,
 } from '@nestjs/common';
 import { ProductsService } from './products.service';
 import {
@@ -22,18 +24,21 @@ import { CreateVariantDto, ProductVariantDto } from './dto/product-variant.dto';
 import { BulkProductUploadDto } from './dto/bulk-product.dto';
 import { PredefineProductDto } from './dto/predefine-product.dto';
 import { CreateMenuDto, MenuListDto, UpdateMenuDto } from './dto/menu.dto';
+import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 
 @Controller('products')
 export class ProductsController {
-  constructor(private readonly productsService: ProductsService) {}
+  constructor(private readonly productsService: ProductsService) { }
 
+  @UseGuards(JwtAuthGuard)
   @Post()
   @UseInterceptors(AnyFilesInterceptor())
   create(
     @Body() createProductDto: CreateProductDto,
     @UploadedFiles() files: Express.Multer.File[],
+    @Req() req
   ) {
-    return this.productsService.create(createProductDto, files);
+    return this.productsService.create(createProductDto, files, req.user);
   }
 
   @Get()
@@ -51,14 +56,16 @@ export class ProductsController {
     return this.productsService.findOne(+id);
   }
 
+  @UseGuards(JwtAuthGuard)
   @Patch(':id')
   @UseInterceptors(AnyFilesInterceptor())
   update(
     @Param('id') id: string,
     @Body() updateProductDto: UpdateProductDto,
     @UploadedFiles() files: Express.Multer.File[],
+    @Req() req
   ) {
-    return this.productsService.update(+id, updateProductDto, files);
+    return this.productsService.update(+id, updateProductDto, files, req.user);
   }
 
   @Delete(':id')
