@@ -115,7 +115,7 @@ export class ProductsService {
     private readonly attributeRepository: Repository<Attribute>,
 
     private dataSource: DataSource,
-  ) {}
+  ) { }
 
   async create(
     createProductDto: CreateProductDto,
@@ -1469,6 +1469,8 @@ export class ProductsService {
         });
       }
     });
+
+    await this.productAttributeRepository.delete({ product: { id: product.id } });
 
     const productAttributes: ProductAttribute[] = [];
 
