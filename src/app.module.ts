@@ -29,6 +29,7 @@ import { OndcModule } from './ondc/ondc.module';
 import { SettlementsModule } from './settlements/settlements.module';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { MapsModule } from './maps/maps.module';
+import { FiltersModule } from './filters/filters.module';
 import 'dotenv/config';
 
 
@@ -104,6 +105,7 @@ import 'dotenv/config';
     SettlementsModule,
     DashboardModule,
     MapsModule,
+    FiltersModule,
   ],
   controllers: [AppController],
   providers: [AppService],

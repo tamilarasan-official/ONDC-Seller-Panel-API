@@ -179,7 +179,7 @@ export class DtoFactory {
 
   static customerBillingAddressDto(
     billingAddress: CustomerBillingAddress,
-  ): CustomerBillingAddressResponseDto {
+  ): CustomerBillingAddressResponseDto {    
     return {
       id: billingAddress.id,
       address1: billingAddress.address1,

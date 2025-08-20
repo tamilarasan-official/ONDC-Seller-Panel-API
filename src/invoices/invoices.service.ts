@@ -32,6 +32,7 @@ import {
 import { postToLogistics } from 'src/shared/utils/util';
 import { ProductVariant } from 'src/products/entities/product-variants.entity';
 import { ProductAddon } from 'src/products/entities/product-addon.entity';
+import { FilterDto } from 'src/filters/dto/create-filter.dto';
 @Injectable()
 export class InvoicesService {
   constructor(
@@ -517,38 +518,60 @@ export class InvoicesService {
     };
   }
 
-  async findAll(page: number, limit: number, type: string, store_id: number) {
-    let whereCondition: any = {};
+  async findAll(
+    page: number,
+    limit: number,
+    filters?: FilterDto,
+    type?: string,
+    store_id?: number
+  ) {
+    const query = this.invoiceRepository
+      .createQueryBuilder('invoice')
+      .leftJoinAndSelect('invoice.order', 'order')
+      .leftJoinAndSelect('invoice.invoice_items', 'invoice_items')
+      .leftJoinAndSelect('invoice_items.order_item', 'order_item')
+      .leftJoinAndSelect('order_item.product', 'product')
+      .leftJoinAndSelect('order.customer', 'customer')
+      .leftJoinAndSelect('customer.billing_address', 'billing_address')
+      .leftJoinAndSelect('order.store', 'store');
+
     switch (type) {
       case 'return':
-        whereCondition.type = 'return';
+        query.andWhere('invoice.type = :type', { type: 'return' });
         break;
       case 'bill':
-        whereCondition.type = In(['bill', 'cancel']);
+        query.andWhere('invoice.type IN (:...types)', {
+          types: ['bill', 'cancel'],
+        });
         break;
       case 'cancel':
-        whereCondition.type = 'cancel';
+        query.andWhere('invoice.type = :type', { type: 'cancel' });
         break;
     }
 
     if (store_id) {
-      whereCondition.order = { store: { id: store_id } };
+      query.andWhere('store.id = :storeId', { storeId: store_id });
     }
 
-    const [invoices, total] = await this.invoiceRepository.findAndCount({
-      where: whereCondition,
-      relations: [
-        'order',
-        'invoice_items',
-        'invoice_items.order_item',
-        'invoice_items.order_item.product',
-        'order.customer',
-        'order.store',
-      ],
-      order: { id: 'DESC' },
-      skip: (page - 1) * limit,
-      take: limit,
-    });
+
+    if (filters?.status?.length) {
+      query.andWhere('invoice.status IN (:...status)', {
+        status: filters.status,
+      });
+    }
+
+    if (filters?.from_date && filters?.to_date) {
+      query.andWhere('invoice.created_at BETWEEN :from_date AND :to_date', {
+        from_date: filters.from_date,
+        to_date: filters.to_date,
+      });
+    }
+
+    query.skip((page - 1) * limit).take(limit);
+
+    query.orderBy('invoice.id', 'DESC');
+    const [invoices, total] = await query.getManyAndCount();
+
 
     if (invoices.length === 0) {
       return new ResponseDto(false, 'No invoices found', 404, []);

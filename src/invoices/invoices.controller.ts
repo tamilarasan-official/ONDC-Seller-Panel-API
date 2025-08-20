@@ -65,8 +65,10 @@ export class InvoicesController {
   }
 
   @Get()
-  findAll(@Query('page') page: number = 1, @Query('limit') limit: number = 10, @Query('type') type: string = 'bill', @Query('store_id') store_id: number) {
-    return this.invoicesService.findAll(page, limit, type, store_id);
+  findAll(@Query('page') page: number = 1, @Query('limit') limit: number = 10, 
+  @Query('type') type: string = 'bill', @Query('store_id') store_id: number, 
+  @Query() filters) {
+    return this.invoicesService.findAll(page, limit, filters, type, store_id);
   }
 
   @Get(':id')

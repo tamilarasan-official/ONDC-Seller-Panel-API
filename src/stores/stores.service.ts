@@ -37,6 +37,7 @@ import { StorePaymentMethod } from './entities/store-payment-method.entity';
 import { StoreConfigZone } from './entities/store-config-zone.entity';
 import { StoreConfigZoneCity } from './entities/store-config-zone-city.entity';
 import { Location } from '../locations/entities/location.entity';
+import { FilterDto } from 'src/filters/dto/create-filter.dto';
 import { StoreConfigProductTimings } from './entities/store-config-product-timing.entity';
 import { User } from 'src/users/entities/user.entity';
 import * as bcrypt from 'bcrypt';
@@ -642,9 +643,11 @@ export class StoresService {
   async findAll(
     page: number = 1,
     limit: number = 10,
-    group: string,
-    user?: any,
+    filters?: FilterDto,
+    group?: string,
+    user?: any
   ): Promise<ResponseDto<any>> {
+    
     const queryBuilder = this.storeRepository.createQueryBuilder('store');
 
     if (group === 'all') {
@@ -661,6 +664,25 @@ export class StoresService {
     ) {
       queryBuilder.where('store.id IN (:...storeIds)', {
         storeIds: user.stores,
+      });
+    }
+
+    if (filters?.status?.length) {
+      queryBuilder.andWhere('store.status IN (:...status)', {
+        status: filters.status,
+      });
+    }
+
+    if (filters?.category_id?.length) {
+      queryBuilder.andWhere('category.id IN (:...category_id)', {
+        category_id: filters.category_id,
+      });
+    }
+
+    if (filters?.from_date && filters?.to_date) {
+      queryBuilder.andWhere('store.created_at BETWEEN :from_date AND :to_date', {
+        from_date: filters.from_date,
+        to_date: filters.to_date,
       });
     }
 

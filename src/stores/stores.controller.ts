@@ -39,8 +39,8 @@ export class StoresController {
 
   @UseGuards(JwtAuthGuard)
   @Get()
-  findAll(@Query('page') page: number = 1, @Query('limit') limit: number = 10, @Query('group') group: string, @Req() req) {
-    return this.storesService.findAll(page, limit, group, req.user);
+  findAll(@Query('page') page: number = 1, @Query('limit') limit: number = 10, @Query() filters, @Query('group') group, @Req() req) {
+    return this.storesService.findAll(page, limit, filters, group, req.user);
   }
 
   @Get(':id')
