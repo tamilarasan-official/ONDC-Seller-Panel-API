@@ -123,6 +123,8 @@ export class CategoryService {
         'productCategories',
         'productCategories.parentCategory',
         'productCategories.children',
+        'productCategories.attributes',
+        'productCategories.attributes.attribute',
         'attributes',
         'attributes.attribute',
       ],
