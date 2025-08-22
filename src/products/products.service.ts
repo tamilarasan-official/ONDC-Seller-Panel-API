@@ -46,6 +46,7 @@ import { CreateMenuDto, MenuListDto, UpdateMenuDto } from './dto/menu.dto';
 import { ProductAdditionalInformation } from './entities/product-additional-information.entity';
 import { DataSource, In, QueryFailedError } from 'typeorm';
 import { instanceToPlain, plainToInstance } from 'class-transformer';
+import { StoreConfigProductTimings } from 'src/stores/entities/store-config-product-timing.entity';
 
 interface ProductRow {
   [key: string]: string | number;
@@ -1899,14 +1900,43 @@ export class ProductsService {
           await queryRunner.manager.save(variant);
 
           if (combinations?.length) {
-            const comboEntities = combinations.map((combo) =>
-              queryRunner.manager.create(ProductVariantCombination, {
+
+            for (const combo of combinations) {
+              const attribute = await queryRunner.manager.findOne(Attribute, {
+                where: { id: combo.attribute_id },
+              });
+              if (!attribute) {
+                throw new NotFoundException(
+                  `Attribute ID ${combo.attribute_id} not found`,
+                );
+              }
+
+              const variantValue = await queryRunner.manager.findOne(Variant, {
+                where: { id: combo.variant_id },
+              });
+              if (!variantValue) {
+                throw new NotFoundException(
+                  `Variant ID ${combo.variant_id} not found`,
+                );
+              }
+
+              const combination = queryRunner.manager.create(ProductVariantCombination, {
                 productVariant: variant,
-                attribute: { id: combo.attribute_id },
-                variant: { id: combo.variant_id },
-              }),
-            );
-            await queryRunner.manager.save(comboEntities);
+                attribute,
+                variant: variantValue,
+              });
+
+              await queryRunner.manager.save(combination);
+            }
+
+            // const comboEntities = combinations.map((combo) =>
+            //   queryRunner.manager.create(ProductVariantCombination, {
+            //     productVariant: variant,
+            //     attribute: { id: combo.attribute_id },
+            //     variant: { id: combo.variant_id },
+            //   }),
+            // );
+            // await queryRunner.manager.save(comboEntities);
           }
         }
       }
@@ -1987,6 +2017,21 @@ export class ProductsService {
         await queryRunner.manager.save(menu);
       }
 
+      if (createMenuDto.product_timing_ids?.length) {
+        const timings = await queryRunner.manager.find(StoreConfigProductTimings, {
+          where: createMenuDto.product_timing_ids.map((id) => ({ id })),
+        });
+
+        if (timings.length !== createMenuDto.product_timing_ids.length) {
+          throw new BadRequestException(
+            new ResponseDto(false, 'One or more product timings are invalid', 400),
+          );
+        }
+
+        menu.productTimings = timings;
+        await queryRunner.manager.save(menu);
+      }
+
       // commit transaction
       await queryRunner.commitTransaction();
 
@@ -2018,6 +2063,7 @@ export class ProductsService {
       .leftJoinAndSelect('addons.customization_category', 'addonCategory')
       .leftJoinAndSelect('addons.addon', 'addonProduct')
       .leftJoinAndSelect('product.additional_information', 'additionalInfo')
+      .leftJoinAndSelect('product.productTimings', 'productTimings')
       .andWhere('store.id = :storeId', { storeId: store_id });
 
     if (category_id) {
@@ -2266,6 +2312,21 @@ export class ProductsService {
           }
           await queryRunner.manager.save(addonEntities);
         }
+      }
+
+      if (updateMenuDto.product_timing_ids?.length) {
+        const timings = await queryRunner.manager.find(StoreConfigProductTimings, {
+          where: updateMenuDto.product_timing_ids.map((id) => ({ id })),
+        });
+
+        if (timings.length !== updateMenuDto.product_timing_ids.length) {
+          throw new BadRequestException(
+            new ResponseDto(false, 'One or more product timings are invalid', 400),
+          );
+        }
+
+        menu.productTimings = timings;
+        await queryRunner.manager.save(menu);
       }
 
       await queryRunner.commitTransaction();
