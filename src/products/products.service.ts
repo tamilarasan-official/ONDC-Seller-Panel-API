@@ -47,6 +47,7 @@ import { ProductAdditionalInformation } from './entities/product-additional-info
 import { DataSource, In, QueryFailedError } from 'typeorm';
 import { instanceToPlain, plainToInstance } from 'class-transformer';
 import { StoreConfigProductTimings } from 'src/stores/entities/store-config-product-timing.entity';
+import { ProductConfigTiming } from './entities/product-menu-timing.entity';
 
 interface ProductRow {
   [key: string]: string | number;
@@ -1900,43 +1901,14 @@ export class ProductsService {
           await queryRunner.manager.save(variant);
 
           if (combinations?.length) {
-
-            for (const combo of combinations) {
-              const attribute = await queryRunner.manager.findOne(Attribute, {
-                where: { id: combo.attribute_id },
-              });
-              if (!attribute) {
-                throw new NotFoundException(
-                  `Attribute ID ${combo.attribute_id} not found`,
-                );
-              }
-
-              const variantValue = await queryRunner.manager.findOne(Variant, {
-                where: { id: combo.variant_id },
-              });
-              if (!variantValue) {
-                throw new NotFoundException(
-                  `Variant ID ${combo.variant_id} not found`,
-                );
-              }
-
-              const combination = queryRunner.manager.create(ProductVariantCombination, {
+            const comboEntities = combinations.map((combo) =>
+              queryRunner.manager.create(ProductVariantCombination, {
                 productVariant: variant,
-                attribute,
-                variant: variantValue,
-              });
-
-              await queryRunner.manager.save(combination);
-            }
-
-            // const comboEntities = combinations.map((combo) =>
-            //   queryRunner.manager.create(ProductVariantCombination, {
-            //     productVariant: variant,
-            //     attribute: { id: combo.attribute_id },
-            //     variant: { id: combo.variant_id },
-            //   }),
-            // );
-            // await queryRunner.manager.save(comboEntities);
+                attribute: { id: combo.attribute_id },
+                variant: { id: combo.variant_id },
+              }),
+            );
+            await queryRunner.manager.save(comboEntities);
           }
         }
       }
@@ -2028,8 +2000,14 @@ export class ProductsService {
           );
         }
 
-        menu.productTimings = timings;
-        await queryRunner.manager.save(menu);
+        const timingMappings = timings.map((timing) =>
+          queryRunner.manager.create(ProductConfigTiming, {
+            product: menu,
+            timing,
+          }),
+        );
+
+        await queryRunner.manager.save(timingMappings);
       }
 
       // commit transaction
@@ -2063,7 +2041,8 @@ export class ProductsService {
       .leftJoinAndSelect('addons.customization_category', 'addonCategory')
       .leftJoinAndSelect('addons.addon', 'addonProduct')
       .leftJoinAndSelect('product.additional_information', 'additionalInfo')
-      .leftJoinAndSelect('product.productTimings', 'productTimings')
+      .leftJoinAndSelect('product.productConfigTimings', 'productConfigTimings')
+      .leftJoinAndSelect('productConfigTimings.timing', 'timing')
       .andWhere('store.id = :storeId', { storeId: store_id });
 
     if (category_id) {
@@ -2325,8 +2304,18 @@ export class ProductsService {
           );
         }
 
-        menu.productTimings = timings;
-        await queryRunner.manager.save(menu);
+        await queryRunner.manager.delete(ProductConfigTiming, {
+          product: { id: menu.id },
+        });
+
+        const timingMappings = timings.map((timing) =>
+          queryRunner.manager.create(ProductConfigTiming, {
+            product: menu,
+            timing,
+          }),
+        );
+
+        await queryRunner.manager.save(timingMappings);
       }
 
       await queryRunner.commitTransaction();

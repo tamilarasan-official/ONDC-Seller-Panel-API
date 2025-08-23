@@ -27,7 +27,7 @@ import { ProductAddon } from './product-addon.entity';
 import { ProductAttribute } from './product-attribute.entity';
 import { ProductAdditionalInformation } from './product-additional-information.entity';
 import { User } from 'src/users/entities/user.entity';
-import { StoreConfigProductTimings } from 'src/stores/entities/store-config-product-timing.entity';
+import { ProductConfigTiming } from './product-menu-timing.entity';
 
 @Entity()
 export class Product {
@@ -219,9 +219,11 @@ export class Product {
   @JoinColumn({ name: 'product_additional_information_id' })
   additional_information: ProductAdditionalInformation;
 
-  @ManyToMany(() => StoreConfigProductTimings)
-  @JoinTable()
-  productTimings: StoreConfigProductTimings[];
+  @OneToMany(() => ProductConfigTiming, (mapping) => mapping.product, {
+    cascade: true,
+    eager: true,
+  })
+  productConfigTimings: ProductConfigTiming[];
 
   @CreateDateColumn({ type: 'timestamp', default: () => 'CURRENT_TIMESTAMP' })
   created_at: Date;
