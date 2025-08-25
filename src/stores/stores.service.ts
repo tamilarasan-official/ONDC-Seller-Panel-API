@@ -716,69 +716,6 @@ export class StoresService {
     });
   }
 
-  // async findOne(id: number): Promise<ResponseDto<any>> {
-  //   const store = await this.storeRepository
-  //     .createQueryBuilder('store')
-  //     .leftJoinAndSelect('store.category', 'category')
-  //     .leftJoinAndSelect('category.productCategories', 'productCategories')
-  //     .leftJoinAndSelect('category.attributes', 'categoryAttributes')
-  //     .leftJoinAndSelect('categoryAttributes.attribute', 'catAttribute')
-  //     .leftJoinAndSelect('catAttribute.variants', 'catVariants')
-  //     .leftJoinAndSelect(
-  //       'productCategories.attributes',
-  //       'productCategoryAttributes',
-  //     )
-  //     .leftJoinAndSelect(
-  //       'productCategoryAttributes.attribute',
-  //       'productCatAttribute',
-  //     )
-  //     .leftJoinAndSelect('productCatAttribute.variants', 'productCatVariants')
-  //     .leftJoinAndSelect('store.address', 'address')
-  //     .leftJoinAndSelect('store.bankDetail', 'bankDetail')
-  //     .leftJoinAndSelect('store.availableDays', 'availableDays')
-  //     .leftJoinAndSelect('store.kycDocument', 'kycDocument')
-  //     .leftJoinAndSelect('store.holidays', 'holidays')
-  //     .leftJoinAndSelect('store.timing', 'timing')
-
-  //     .leftJoinAndSelect('store.config', 'config')
-  //     .leftJoinAndSelect('config.pincodes', 'pincodes')
-  //     .leftJoinAndSelect('config.zones', 'zones')
-  //     .leftJoinAndSelect('config.productTimings', 'productTimings')
-  //     .leftJoinAndSelect('zones.cities', 'cities')
-
-  //     .leftJoinAndSelect('store.deliveryType', 'deliveryType')
-  //     .leftJoinAndSelect('deliveryType.deliveryCharges', 'deliveryCharges')
-
-  //     .where('store.id = :id', { id })
-  //     .getOne();
-
-  //   if (!store) {
-  //     throw new NotFoundException(
-  //       new ResponseDto(false, `Store with ID ${id} not found`, 404),
-  //     );
-  //   }
-
-  //   store.availableDays = store.availableDays.map((availableDay) => ({
-  //     ...availableDay,
-  //     dayName: DAYS.find((day) => day.id === availableDay.day)?.name,
-  //   }));
-
-  //   if (store.config) {
-  //     store.config.delivery_type = DELIVERY_TYPES.find(
-  //       (type) => type.id === store.config.delivery_type,
-  //     )?.name as unknown as number;
-  //   }
-
-  //   const { products, orders, ...storeDetails } = store;
-
-  //   return new ResponseDto(
-  //     true,
-  //     'Store retrieved successfully',
-  //     200,
-  //     storeDetails,
-  //   );
-  // }
-
   async findOne(id: number): Promise<ResponseDto<any>> {
     const store = await this.storeRepository.findOne({
       where: { id },
