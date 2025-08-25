@@ -193,7 +193,8 @@ export class CreateMenuDto {
 
   @IsOptional()
   @IsArray()
-  @IsString({ each: true })
+  @IsNumber({}, { each: true })
+  @Type(() => Number)
   product_timing_ids?: number[];
 
 }
@@ -269,7 +270,8 @@ export class UpdateMenuDto {
 
   @IsOptional()
   @IsArray()
-  @IsString({ each: true })
+  @IsNumber({}, { each: true })
+  @Type(() => Number)
   product_timing_ids?: number[];
 }
 

@@ -1,5 +1,6 @@
-import { Entity, PrimaryGeneratedColumn, Column, ManyToOne } from 'typeorm';
+import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, ManyToMany } from 'typeorm';
 import { StoreConfig } from './store-config.entity';
+import { Product } from 'src/products/entities/product.entity';
 
 @Entity()
 export class StoreConfigProductTimings {
@@ -22,4 +23,7 @@ export class StoreConfigProductTimings {
         onDelete: 'CASCADE',
     })
     config: StoreConfig;
+
+    @ManyToMany(() => Product, (product) => product.productConfigTimings)
+    products: Product[];
 }

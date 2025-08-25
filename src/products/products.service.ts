@@ -47,7 +47,6 @@ import { ProductAdditionalInformation } from './entities/product-additional-info
 import { DataSource, In, QueryFailedError } from 'typeorm';
 import { instanceToPlain, plainToInstance } from 'class-transformer';
 import { StoreConfigProductTimings } from 'src/stores/entities/store-config-product-timing.entity';
-import { ProductConfigTiming } from './entities/product-menu-timing.entity';
 
 interface ProductRow {
   [key: string]: string | number;
@@ -1991,7 +1990,7 @@ export class ProductsService {
 
       if (createMenuDto.product_timing_ids?.length) {
         const timings = await queryRunner.manager.find(StoreConfigProductTimings, {
-          where: createMenuDto.product_timing_ids.map((id) => ({ id })),
+          where: { id: In(createMenuDto.product_timing_ids) },
         });
 
         if (timings.length !== createMenuDto.product_timing_ids.length) {
@@ -2000,14 +1999,9 @@ export class ProductsService {
           );
         }
 
-        const timingMappings = timings.map((timing) =>
-          queryRunner.manager.create(ProductConfigTiming, {
-            product: menu,
-            timing,
-          }),
-        );
+        menu.productConfigTimings = timings;
 
-        await queryRunner.manager.save(timingMappings);
+        await queryRunner.manager.save(menu);
       }
 
       // commit transaction
@@ -2295,7 +2289,7 @@ export class ProductsService {
 
       if (updateMenuDto.product_timing_ids?.length) {
         const timings = await queryRunner.manager.find(StoreConfigProductTimings, {
-          where: updateMenuDto.product_timing_ids.map((id) => ({ id })),
+          where: { id: In(updateMenuDto.product_timing_ids) },
         });
 
         if (timings.length !== updateMenuDto.product_timing_ids.length) {
@@ -2304,18 +2298,12 @@ export class ProductsService {
           );
         }
 
-        await queryRunner.manager.delete(ProductConfigTiming, {
-          product: { id: menu.id },
-        });
+        menu.productConfigTimings = timings;
 
-        const timingMappings = timings.map((timing) =>
-          queryRunner.manager.create(ProductConfigTiming, {
-            product: menu,
-            timing,
-          }),
-        );
-
-        await queryRunner.manager.save(timingMappings);
+        await queryRunner.manager.save(menu);
+      } else {
+        menu.productConfigTimings = [];
+        await queryRunner.manager.save(menu);
       }
 
       await queryRunner.commitTransaction();
