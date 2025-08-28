@@ -2036,7 +2036,6 @@ export class ProductsService {
       .leftJoinAndSelect('addons.addon', 'addonProduct')
       .leftJoinAndSelect('product.additional_information', 'additionalInfo')
       .leftJoinAndSelect('product.productConfigTimings', 'productConfigTimings')
-      .leftJoinAndSelect('productConfigTimings.timing', 'timing')
       .andWhere('store.id = :storeId', { storeId: store_id });
 
     if (category_id) {
@@ -2300,9 +2299,6 @@ export class ProductsService {
 
         menu.productConfigTimings = timings;
 
-        await queryRunner.manager.save(menu);
-      } else {
-        menu.productConfigTimings = [];
         await queryRunner.manager.save(menu);
       }
 
