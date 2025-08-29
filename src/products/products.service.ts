@@ -46,6 +46,7 @@ import { CreateMenuDto, MenuListDto, UpdateMenuDto } from './dto/menu.dto';
 import { ProductAdditionalInformation } from './entities/product-additional-information.entity';
 import { DataSource, In, QueryFailedError } from 'typeorm';
 import { instanceToPlain, plainToInstance } from 'class-transformer';
+import { StoreConfigProductTimings } from 'src/stores/entities/store-config-product-timing.entity';
 
 interface ProductRow {
   [key: string]: string | number;
@@ -1987,6 +1988,22 @@ export class ProductsService {
         await queryRunner.manager.save(menu);
       }
 
+      if (createMenuDto.product_timing_ids?.length) {
+        const timings = await queryRunner.manager.find(StoreConfigProductTimings, {
+          where: { id: In(createMenuDto.product_timing_ids) },
+        });
+
+        if (timings.length !== createMenuDto.product_timing_ids.length) {
+          throw new BadRequestException(
+            new ResponseDto(false, 'One or more product timings are invalid', 400),
+          );
+        }
+
+        menu.productConfigTimings = timings;
+
+        await queryRunner.manager.save(menu);
+      }
+
       // commit transaction
       await queryRunner.commitTransaction();
 
@@ -2018,6 +2035,7 @@ export class ProductsService {
       .leftJoinAndSelect('addons.customization_category', 'addonCategory')
       .leftJoinAndSelect('addons.addon', 'addonProduct')
       .leftJoinAndSelect('product.additional_information', 'additionalInfo')
+      .leftJoinAndSelect('product.productConfigTimings', 'productConfigTimings')
       .andWhere('store.id = :storeId', { storeId: store_id });
 
     if (category_id) {
@@ -2266,6 +2284,22 @@ export class ProductsService {
           }
           await queryRunner.manager.save(addonEntities);
         }
+      }
+
+      if (updateMenuDto.product_timing_ids?.length) {
+        const timings = await queryRunner.manager.find(StoreConfigProductTimings, {
+          where: { id: In(updateMenuDto.product_timing_ids) },
+        });
+
+        if (timings.length !== updateMenuDto.product_timing_ids.length) {
+          throw new BadRequestException(
+            new ResponseDto(false, 'One or more product timings are invalid', 400),
+          );
+        }
+
+        menu.productConfigTimings = timings;
+
+        await queryRunner.manager.save(menu);
       }
 
       await queryRunner.commitTransaction();

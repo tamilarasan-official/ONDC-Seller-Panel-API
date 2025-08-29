@@ -11,6 +11,8 @@ import {
   CreateDateColumn,
   UpdateDateColumn,
   AfterInsert,
+  JoinTable,
+  ManyToMany,
 } from 'typeorm';
 
 import { Store } from 'src/stores/entities/store.entity';
@@ -25,6 +27,7 @@ import { ProductAddon } from './product-addon.entity';
 import { ProductAttribute } from './product-attribute.entity';
 import { ProductAdditionalInformation } from './product-additional-information.entity';
 import { User } from 'src/users/entities/user.entity';
+import { StoreConfigProductTimings } from 'src/stores/entities/store-config-product-timing.entity';
 
 @Entity()
 export class Product {
@@ -215,6 +218,23 @@ export class Product {
   )
   @JoinColumn({ name: 'product_additional_information_id' })
   additional_information: ProductAdditionalInformation;
+
+  @ManyToMany(() => StoreConfigProductTimings, {
+    cascade: true,
+    eager: true,
+  })
+  @JoinTable({
+    name: 'product_config_timings', // join table name
+    joinColumn: {
+      name: 'product_id',
+      referencedColumnName: 'id',
+    },
+    inverseJoinColumn: {
+      name: 'timing_id',
+      referencedColumnName: 'id',
+    },
+  })
+  productConfigTimings: StoreConfigProductTimings[];
 
   @CreateDateColumn({ type: 'timestamp', default: () => 'CURRENT_TIMESTAMP' })
   created_at: Date;
