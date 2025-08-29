@@ -53,7 +53,10 @@ export class FiltersService {
         const productData: any = await this.productService.findAll(
           page,
           limit,
-          filter
+          filter,
+          filter.group,
+          filter.store_id,
+          filter.type
         );
 
         return new ResponseDto(true, 'Fetched successfully', 200, {
@@ -91,6 +94,7 @@ export class FiltersService {
   }
 
   async getFilters(entity: string, user?: any): Promise<ResponseDto<any>> {
+    console.log('user: ', user);
     const roles = user?.roles || [];
     const isSuperAdmin = roles.includes(1) || roles.includes(2);
     const isStoreAdmin = roles.includes(3) || roles.includes(4);
@@ -110,6 +114,7 @@ export class FiltersService {
       .select(['productCategory.id AS id', 'productCategory.name AS name']);
 
     if (isStoreAdmin) {
+      console.log('isStoreAdmin: ', isStoreAdmin);
       const storeIds = user?.stores || [];
 
       const categoryIds = await this.storeRepository
