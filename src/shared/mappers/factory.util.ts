@@ -213,6 +213,7 @@ export class DtoFactory {
       status: order.status,
       payment_method: order.payment_method,
       customer: this.customerListDto(order.customer),
+      order_items: this.orderItemDtoArray(order.order_items),
     };
   }
 

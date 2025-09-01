@@ -7,6 +7,7 @@ export class OrderListResponseDto {
     status: string;
     payment_method: string;
     customer: CustomerResponseDto;
+    order_items: OrderItemResponseDto[];
 }
 
 export class ShippingAddressResponseDto {

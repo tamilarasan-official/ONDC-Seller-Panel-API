@@ -419,11 +419,9 @@ export class OrdersService {
     const query = this.orderRepository
       .createQueryBuilder('order')
       .leftJoinAndSelect('order.customer', 'customer')
-      .leftJoinAndSelect('customer.billing_address', 'billing_address');
-
-    const [order] = await query.getManyAndCount();
-    const options = DtoFactory.orderListDtoArray(order);
-    const orderStatus = options.map((order) => order.status)
+      .leftJoinAndSelect('customer.billing_address', 'billing_address')
+      .leftJoinAndSelect('order.order_items', 'order_items')
+      .leftJoinAndSelect('order_items.product', 'order_product');
 
     if (storeId) {
       query.andWhere('order.storeId = :storeId', { storeId: storeId });
@@ -455,7 +453,7 @@ export class OrdersService {
     const orderList = DtoFactory.orderListDtoArray(orders);
 
     return new ResponseDto(true, 'Orders retrieved successfully', 200, {
-      orders: orderList, orderStatus,
+      orders: orderList,
       total,
       page,
       limit,

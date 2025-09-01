@@ -16,6 +16,7 @@ import { UploadService } from 'src/shared/upload.service';
 import { ProductCategoryAttribute } from './entities/product-category-attribute.entity';
 import { Attribute } from 'src/attributes/entities/attribute.entity';
 import { Store } from 'src/stores/entities/store.entity';
+import { DtoFactory } from 'src/shared/mappers/factory.util';
 @Injectable()
 export class ProductCategoriesService {
   constructor(
@@ -145,7 +146,13 @@ export class ProductCategoriesService {
     const query = this.productCategoryRepository
       .createQueryBuilder('productCategory')
       .leftJoinAndSelect('productCategory.parentCategory', 'parentCategory')
+      .leftJoinAndSelect('productCategory.products', 'products')
+      .leftJoinAndSelect('products.additional_information', 'additional_information')
+      .leftJoinAndSelect('products.images', 'product_images')
       .leftJoinAndSelect('productCategory.children', 'children')
+      .leftJoinAndSelect('children.products', 'child_products')
+      .leftJoinAndSelect('child_products.additional_information', 'child_additional_information')
+      .leftJoinAndSelect('child_products.images', 'child_product_images')
       .leftJoinAndSelect('productCategory.store', 'store')
       .where('productCategory.parentCategoryId IS NULL');
 
@@ -154,6 +161,7 @@ export class ProductCategoriesService {
     }
 
     const productCategories = await query.getMany();
+
     return new ResponseDto(
       true,
       'Product categories retrieved successfully',
