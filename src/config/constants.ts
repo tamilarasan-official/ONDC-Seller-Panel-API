@@ -90,7 +90,7 @@ export enum UserRole {
 export const STORE_STATUS = [
 	{ id: 'pending', name: 'Pending' },
 	{ id: 'active', name: 'Active' },
-	{ id: 'inative', name: 'InActive' },
+	{ id: 'inactive', name: 'InActive' },
 ];
 
 export const ORDER_STATUS = [
