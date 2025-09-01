@@ -31,7 +31,7 @@ export class FiltersService {
 
   ) { }
 
-  async applyFilters(filter: FilterDto): Promise<ResponseDto<any>> {
+  async applyFilters(filter: FilterDto, user?: any): Promise<ResponseDto<any>> {
 
     const page = filter.page ?? 1;
     const limit = filter.limit ?? 10;
@@ -41,7 +41,9 @@ export class FiltersService {
         const storeData: any = await this.storeService.findAll(
           page,
           limit,
-          filter
+          filter,
+          filter.group,
+          user
         );
 
         return new ResponseDto(true, 'Fetched successfully', 200, {
@@ -68,7 +70,8 @@ export class FiltersService {
         const orderData: any = await this.orderService.findAll(
           page,
           limit,
-          filter
+          filter,
+          filter.store_id
         );
 
         return new ResponseDto(true, 'Fetched successfully', 200, {
@@ -80,7 +83,9 @@ export class FiltersService {
         const invoiceData: any = await this.invoiceService.findAll(
           page,
           limit,
-          filter
+          filter,
+          filter.type,
+          filter.store_id
         );
 
         return new ResponseDto(true, 'Fetched successfully', 200, {
