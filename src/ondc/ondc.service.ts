@@ -217,7 +217,7 @@ export class OndcService {
       }
       
       // Remove product.addons from result - addons are only in customization_categories
-      const { addons, ...productWithoutAddons } = product;
+      const { addons, ...productWithoutAddons } = product ?? {};
       return productWithoutAddons;
     });
   }
