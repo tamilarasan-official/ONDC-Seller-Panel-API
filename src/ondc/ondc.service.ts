@@ -149,7 +149,17 @@ export class OndcService {
       .leftJoinAndSelect(
         'product_variant_combinations.attribute',
         'product_variant_combinations_attribute',
+      ).leftJoinAndSelect(
+        'product.customization_categories',
+        'customization_categories',
       )
+      .leftJoinAndSelect(
+        'customization_categories.addons',
+        'customization_category_addons',
+        'customization_category_addons.is_deleted = false',
+      )
+      .leftJoinAndSelect('customization_category_addons.addon', 'customization_addon_product')
+      .leftJoinAndSelect('customization_categories.config', 'customization_category_config')
       .where('product.storeId = :store_id', { store_id })
       .andWhere('product.status = :status', { status: true })
 
@@ -191,7 +201,24 @@ export class OndcService {
           return variant;
         });
       }
-      return product;
+      if(product.customization_categories && product.customization_categories.length > 0) {
+        product.customization_categories = product.customization_categories.map(category => {
+          return {
+            ...category,
+            addons: category.addons ? category.addons.map(addon => ({
+              ...addon.addon,
+              fid: addon.fid,
+              is_default: addon.is_default,
+              is_deleted: addon.is_deleted
+            })) : [],
+            config: category.config
+          }
+        }) as any;
+      }
+      
+      // Remove product.addons from result - addons are only in customization_categories
+      const { addons, ...productWithoutAddons } = product;
+      return productWithoutAddons;
     });
   }
 
