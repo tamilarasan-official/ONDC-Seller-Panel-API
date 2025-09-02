@@ -201,7 +201,7 @@ export class OndcService {
           return variant;
         });
       }
-      if(product.customization_categories && product.customization_categories.length > 0) {
+      if (product.customization_categories && product.customization_categories.length > 0) {
         product.customization_categories = product.customization_categories.map(category => {
           return {
             ...category,
