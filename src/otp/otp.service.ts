@@ -55,7 +55,9 @@ export class OtpService {
         message,
       );
 
-      if (smsResponse.status === 'success' || smsResponse.messageId) {
+      if (smsResponse.messageRequestId) {
+
+
         // Store OTP in database
         await this.storeOtp(cleanPhoneNumber, otp, purpose, expiresAt);
 
@@ -68,7 +70,7 @@ export class OtpService {
           message: 'OTP sent successfully',
           phone_number: phone_number,
           expires_in_minutes: 10,
-          message_id: smsResponse.messageId,
+          messageRequestId: smsResponse.messageRequestId,
           timestamp: new Date(),
           // Include OTP only in development mode
           ...(process.env.NODE_ENV === 'development' && { otp: otp }),
@@ -76,8 +78,9 @@ export class OtpService {
 
         return new ResponseDto(true, 'OTP sent successfully', 200, response);
       } else {
-        throw new BadRequestException('Failed to send SMS');
+          throw new BadRequestException('Failed to send SMS');
       }
+     
     } catch (error) {
       this.logger.error(
         `Failed to send OTP to ${sendOtpDto.phone_number}:`,
@@ -261,7 +264,7 @@ export class OtpService {
   private createOtpMessage(otp: string, purpose: OtpPurpose): string {
     const purposeText =
       purpose === OtpPurpose.REGISTRATION ? 'registration' : 'verification';
-    return `Your OTP for ${purposeText} is ${otp}. Valid for 10 minutes. Do not share with anyone. - ONDC`;
+    return `Your Valar Verification code is ${otp}. Never share this OTP. Thanks, Valar Digital`;
   }
 
   private async storeOtp(

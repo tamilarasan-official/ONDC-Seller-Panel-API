@@ -17,7 +17,10 @@ export class OtpResponseDto {
   otp?: string; // Only for development/testing
 
   @ApiProperty()
-  message_id?: string;
+  messageRequestId?: string;
+
+  @ApiProperty()
+  incorrectNum?: string[];
 
   @ApiProperty()
   timestamp: Date;

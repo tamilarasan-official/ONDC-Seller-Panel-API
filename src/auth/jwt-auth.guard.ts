@@ -9,6 +9,7 @@ export class JwtAuthGuard implements CanActivate {
     const request = context.switchToHttp().getRequest<Request>();
     const openRoutes = [
       /^\/auth(\/|$)/,
+      /^\/otp(\/|$)/,
       /^\/public(\/|$)/,
       { method: 'POST', pattern: /^\/stores\/registration(\/|$)/ },
       { method: 'GET', pattern: /^\/category(\/|$)/ },

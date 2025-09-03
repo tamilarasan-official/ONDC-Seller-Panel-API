@@ -6,14 +6,11 @@ import { catchError, timeout } from 'rxjs/operators';
 
 export interface AirtelSmsRequest {
   customerId: string;
-  destinationAddress: string;
+  destinationAddress: string[]; // Changed from string to string[]
   dltTemplateId: string;
   entityId: string;
-  filterBlacklistNumbers: boolean;
   message: string;
-  messageType: 'PROMOTIONAL' | 'TRANSACTIONAL';
-  metaData: object;
-  priority: boolean;
+  messageType: 'PROMOTIONAL' | 'TRANSACTIONAL' | 'SERVICE_IMPLICIT';
   sourceAddress: string;
   urlShortenerParams?: {
     campaignId: string;
@@ -32,7 +29,8 @@ export interface AirtelSmsRequest {
 export interface AirtelSmsResponse {
   status: string;
   message: string;
-  messageId?: string;
+  messageRequestId?: string;
+  incorrectNum?: string[];
   errorCode?: string;
   errorDescription?: string;
 }
@@ -71,14 +69,11 @@ export class AirtelSmsProvider {
 
       const requestBody: AirtelSmsRequest = {
         customerId: customerId,
-        destinationAddress: cleanPhoneNumber,
+        destinationAddress: [cleanPhoneNumber], // Changed to array
         dltTemplateId: dltTemplateId,
         entityId: entityId,
-        filterBlacklistNumbers: false,
         message: message,
-        messageType: 'TRANSACTIONAL',
-        metaData: {},
-        priority: false,
+        messageType: 'SERVICE_IMPLICIT',
         sourceAddress: sourceAddress,
       };
 
@@ -98,7 +93,7 @@ export class AirtelSmsProvider {
 
       const response = await firstValueFrom(
         this.httpService
-          .post(`${this.baseUrl}/send-sms`, requestBody, {
+          .post(`${this.baseUrl}/send-prepaid-sms`, requestBody, {
             headers: {
               'Content-Type': 'application/json',
               Authorization: `Basic ${basicAuth}`,
@@ -123,7 +118,7 @@ export class AirtelSmsProvider {
 
       this.logger.log('SMS sent successfully via Airtel', {
         phoneNumber: cleanPhoneNumber,
-        messageId: responseData.messageId,
+        messageId: responseData.messageRequestId,
         status: responseData.status,
       });
 
@@ -136,15 +131,15 @@ export class AirtelSmsProvider {
 
   private cleanPhoneNumber(phoneNumber: string): string {
     // Remove all non-numeric characters
-    const cleaned = phoneNumber.replace(/\D/g, '');
+    let cleaned = phoneNumber.replace(/\D/g, '');
 
-    // Ensure it starts with country code for India
+    // Remove country code if present and return only 10-digit number
     if (cleaned.startsWith('91') && cleaned.length === 12) {
-      // Already has country code
-      return cleaned;
+      // Remove the '91' country code
+      return cleaned.substring(2);
     } else if (cleaned.length === 10 && /^[6-9]/.test(cleaned)) {
-      // Add India country code
-      return `91${cleaned}`;
+      // Already 10 digits, return as is
+      return cleaned;
     }
 
     throw new BadRequestException(
