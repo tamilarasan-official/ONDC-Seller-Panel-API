@@ -11,7 +11,9 @@ describe('CustomizationCategoriesController', () => {
       providers: [CustomizationCategoriesService],
     }).compile();
 
-    controller = module.get<CustomizationCategoriesController>(CustomizationCategoriesController);
+    controller = module.get<CustomizationCategoriesController>(
+      CustomizationCategoriesController,
+    );
   });
 
   it('should be defined', () => {

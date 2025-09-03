@@ -1,4 +1,10 @@
-import { Column, Entity, JoinColumn, OneToOne, PrimaryGeneratedColumn } from 'typeorm';
+import {
+  Column,
+  Entity,
+  JoinColumn,
+  OneToOne,
+  PrimaryGeneratedColumn,
+} from 'typeorm';
 import { CustomizationCategory } from './customization-category.entity';
 
 @Entity()
@@ -6,7 +12,7 @@ export class CustomizationCategoryConfig {
   @PrimaryGeneratedColumn()
   id: number;
 
-  @OneToOne(() => CustomizationCategory, category => category.config, {
+  @OneToOne(() => CustomizationCategory, (category) => category.config, {
     onDelete: 'CASCADE',
     onUpdate: 'CASCADE',
   })

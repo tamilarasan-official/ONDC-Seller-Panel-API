@@ -54,5 +54,4 @@ export class ChangePasswordDto {
   @IsString()
   @IsNotEmpty()
   confirm_password: string;
-
 }

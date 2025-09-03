@@ -5,7 +5,6 @@ import { OrganizationService } from './organization.service';
 export class OrganizationController {
   constructor(private readonly organizationService: OrganizationService) {}
 
-
   @Get()
   async findAll() {
     return this.organizationService.findAll();
@@ -15,5 +14,4 @@ export class OrganizationController {
   async findOne(@Param('id') id: string) {
     return this.organizationService.findOne(+id);
   }
-
 }

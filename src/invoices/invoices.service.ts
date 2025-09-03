@@ -69,7 +69,7 @@ export class InvoicesService {
     private readonly productAddonRepository: Repository<ProductAddon>,
 
     private readonly configService: ConfigService,
-  ) { }
+  ) {}
 
   async generate(generateInvoiceDto: GenerateInvoiceDto) {
     const { order_id, items, cancel_reason_id, type } = generateInvoiceDto;
@@ -384,11 +384,7 @@ export class InvoicesService {
     }
 
     if (invoice.status === 'packed')
-      throw new ResponseDto(
-        false,
-        'Shipment created already',
-        412,
-      );
+      throw new ResponseDto(false, 'Shipment created already', 412);
 
     const env: any = this.configService.get<string>('NODE_ENV')?.toLowerCase();
 
@@ -439,7 +435,15 @@ export class InvoicesService {
     let response: Buffer;
 
     if (!['prod'].includes(env)) {
-      const dummyPath = path.join(__dirname, '..', '..', '..', 'uploads', 'packing-labels', 'c81d0b67-6696-4bd9-a17e-d4c4c66c80db.pdf');
+      const dummyPath = path.join(
+        __dirname,
+        '..',
+        '..',
+        '..',
+        'uploads',
+        'packing-labels',
+        'c81d0b67-6696-4bd9-a17e-d4c4c66c80db.pdf',
+      );
       if (!fs.existsSync(dummyPath)) {
         throw new NotFoundException('File not found in assets directory');
       }
@@ -523,7 +527,7 @@ export class InvoicesService {
     limit: number,
     filters?: FilterDto,
     type?: string,
-    store_id?: number
+    store_id?: number,
   ) {
     const query = this.invoiceRepository
       .createQueryBuilder('invoice')
@@ -553,7 +557,6 @@ export class InvoicesService {
       query.andWhere('store.id = :storeId', { storeId: store_id });
     }
 
-
     if (filters?.status?.length) {
       query.andWhere('invoice.status IN (:...status)', {
         status: filters.status,
@@ -571,7 +574,6 @@ export class InvoicesService {
 
     query.orderBy('invoice.id', 'DESC');
     const [invoices, total] = await query.getManyAndCount();
-
 
     if (invoices.length === 0) {
       return new ResponseDto(false, 'No invoices found', 404, []);

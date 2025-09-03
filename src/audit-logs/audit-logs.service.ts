@@ -48,7 +48,6 @@ export class AuditLogsService {
     id: number,
     updateAuditLogDto: UpdateAuditLogDto,
   ): Promise<ResponseDto<AuditLog>> {
-
     const auditLog = await this.auditLogRepository.findOne({
       where: { id },
     });
@@ -60,7 +59,7 @@ export class AuditLogsService {
     auditLog.is_read = updateAuditLogDto.is_read ?? false;
     await this.auditLogRepository.save(auditLog);
     log(`Audit log with ID ${id} updated successfully`);
-    
+
     return new ResponseDto(
       true,
       'Audit log updated successfully',
@@ -68,5 +67,4 @@ export class AuditLogsService {
       auditLog,
     );
   }
-
 }

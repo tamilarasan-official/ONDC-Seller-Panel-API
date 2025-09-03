@@ -1,4 +1,8 @@
-import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  Injectable,
+  BadRequestException,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Store } from 'src/stores/entities/store.entity';
 import { Brackets, In, Repository } from 'typeorm';
@@ -21,7 +25,7 @@ export class OndcService {
 
     @InjectRepository(Product)
     private readonly productRepository: Repository<Product>,
-  ) { }
+  ) {}
 
   async fetchStores(storeSearchDto: StoreSearchDto) {
     const { city, id, pincode, domain, partner_code, last_updated_at } =
@@ -82,7 +86,9 @@ export class OndcService {
     }
 
     if (partner_code) {
-      query.andWhere('store.organization_code = :partner_code', { partner_code });
+      query.andWhere('store.organization_code = :partner_code', {
+        partner_code,
+      });
     }
 
     if (city && city.length > 0) {
@@ -149,7 +155,8 @@ export class OndcService {
       .leftJoinAndSelect(
         'product_variant_combinations.attribute',
         'product_variant_combinations_attribute',
-      ).leftJoinAndSelect(
+      )
+      .leftJoinAndSelect(
         'product.customization_categories',
         'customization_categories',
       )
@@ -158,16 +165,26 @@ export class OndcService {
         'customization_category_addons',
         'customization_category_addons.is_deleted = false',
       )
-      .leftJoinAndSelect('customization_category_addons.addon', 'customization_addon_product')
-      .leftJoinAndSelect('customization_categories.config', 'customization_category_config')
+      .leftJoinAndSelect(
+        'customization_category_addons.addon',
+        'customization_addon_product',
+      )
+      .leftJoinAndSelect(
+        'customization_categories.config',
+        'customization_category_config',
+      )
       .where('product.storeId = :store_id', { store_id })
-      .andWhere('product.status = :status', { status: true })
+      .andWhere('product.status = :status', { status: true });
 
     if (product_ids && product_ids.length > 0) {
-      query.andWhere(new Brackets((qb) => {
-        qb.where('product.fid IN (:...product_ids)', { product_ids }
-        ).orWhere('product_variants.fid IN (:...product_ids)', { product_ids });
-      }));
+      query.andWhere(
+        new Brackets((qb) => {
+          qb.where('product.fid IN (:...product_ids)', { product_ids }).orWhere(
+            'product_variants.fid IN (:...product_ids)',
+            { product_ids },
+          );
+        }),
+      );
     }
 
     if (last_updated_at) {
@@ -178,44 +195,53 @@ export class OndcService {
 
     const products = await query.getMany();
 
-    return products.map(product => {
-
+    return products.map((product) => {
       product.category = {
         id: product.category.id,
         name: product.category.name,
         description: product.category.description,
         icon: product.category.icon,
-        parent: product.category.category
+        parent: product.category.category,
       } as any;
 
       if (product.variants) {
-        product.variants = product.variants.map(variant => {
+        product.variants = product.variants.map((variant) => {
           if (variant.combinations && variant.combinations.length > 0) {
             const sortedCombinations = [...variant.combinations].sort((a, b) =>
-              a.attribute.name.localeCompare(b.attribute.name)
+              a.attribute.name.localeCompare(b.attribute.name),
             );
 
-            const variantValues = sortedCombinations.map(combo => combo.variant.name);
-            variant['formatted_name'] = `${product.name} - ${variantValues.join(' ')}`;
+            const variantValues = sortedCombinations.map(
+              (combo) => combo.variant.name,
+            );
+            variant['formatted_name'] =
+              `${product.name} - ${variantValues.join(' ')}`;
           }
           return variant;
         });
       }
-      if (product.customization_categories && product.customization_categories.length > 0) {
-        product.customization_categories = product.customization_categories.map(category => {
-          return {
-            ...category,
-            addons: category.addons ? category.addons.map(addon => ({
-              ...addon.addon,
-              fid: addon.fid,
-              is_default: addon.is_default,
-              is_deleted: addon.is_deleted
-            })) : [],
-            config: category.config
-          }
-        }) as any;
+      if (
+        product.customization_categories &&
+        product.customization_categories.length > 0
+      ) {
+        product.customization_categories = product.customization_categories.map(
+          (category) => {
+            return {
+              ...category,
+              addons: category.addons
+                ? category.addons.map((addon) => ({
+                    ...addon.addon,
+                    fid: addon.fid,
+                    is_default: addon.is_default,
+                    is_deleted: addon.is_deleted,
+                  }))
+                : [],
+              config: category.config,
+            };
+          },
+        ) as any;
       }
-      
+
       // Remove product.addons from result - addons are only in customization_categories
       const { addons, ...productWithoutAddons } = product ?? {};
       return productWithoutAddons;
@@ -234,14 +260,16 @@ export class OndcService {
     }
 
     if (!delivery_address || !delivery_address.pin_code) {
-      throw new BadRequestException('Delivery address with pin code is required');
+      throw new BadRequestException(
+        'Delivery address with pin code is required',
+      );
     }
 
     // TODO: Implement in future, to check the area is serviceable or not based on delivery type
     const query = this.storeRepository
       .createQueryBuilder('store')
       .leftJoinAndSelect('store.address', 'address')
-      // .leftJoinAndSelect('store.config', 'config') 
+      // .leftJoinAndSelect('store.config', 'config')
       .where('store.id = :store_id', { store_id });
 
     const store = await query.getOne();
@@ -250,7 +278,7 @@ export class OndcService {
       throw new NotFoundException('Store not found');
     }
 
-    if(store.status !== 'active') {
+    if (store.status !== 'active') {
       throw new BadRequestException('Store is not active');
     }
 
@@ -271,18 +299,23 @@ export class OndcService {
 
     const response = await postToLogistics(
       'goswift/shipments/calculate-rate',
-      params,false
+      params,
+      false,
     );
 
-    if (!response || response.success==false || !response.data) {
-      throw new BadRequestException('Failed to fetch delivery charges from logistics');
+    if (!response || response.success == false || !response.data) {
+      throw new BadRequestException(
+        'Failed to fetch delivery charges from logistics',
+      );
     }
-    
+
     const deliveryCharge = response?.data?.total || 0;
 
-    return ResponseDto.successResponse("Delivery charges fetched successfully", {
-      amount: deliveryCharge
-    });
+    return ResponseDto.successResponse(
+      'Delivery charges fetched successfully',
+      {
+        amount: deliveryCharge,
+      },
+    );
   }
-
 }

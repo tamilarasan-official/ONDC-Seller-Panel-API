@@ -40,12 +40,15 @@ export class UploadService {
     };
   }
 
-
   getFileUrl(folder: string, fileName: string): string {
     return `${this.bucketUrl}/${this.bucketName}/${folder}/${fileName}`;
   }
 
-  async uploadFile(buffer: Buffer, mimetype: string, key: string): Promise<string> {
+  async uploadFile(
+    buffer: Buffer,
+    mimetype: string,
+    key: string,
+  ): Promise<string> {
     await this.s3
       .putObject({
         Bucket: this.bucketName || '',
@@ -55,9 +58,7 @@ export class UploadService {
         ACL: 'public-read',
       })
       .promise();
-  
+
     return `${this.bucketUrl}/${this.bucketName}/${this.envName}/${key}`;
   }
 }
-
-

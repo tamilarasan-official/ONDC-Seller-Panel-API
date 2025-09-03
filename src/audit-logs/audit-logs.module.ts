@@ -9,10 +9,7 @@ import { Store } from 'src/stores/entities/store.entity';
 @Module({
   imports: [TypeOrmModule.forFeature([AuditLog, Store])],
   controllers: [AuditLogsController],
-  providers: [
-    AuditLogsService,
-    AuditLogSubscriber
-  ],
-  exports: [AuditLogsService]
+  providers: [AuditLogsService, AuditLogSubscriber],
+  exports: [AuditLogsService],
 })
 export class AuditLogsModule {}

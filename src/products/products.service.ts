@@ -117,7 +117,7 @@ export class ProductsService {
     private readonly attributeRepository: Repository<Attribute>,
 
     private dataSource: DataSource,
-  ) { }
+  ) {}
 
   async create(
     createProductDto: CreateProductDto,
@@ -370,10 +370,13 @@ export class ProductsService {
     }
 
     if (filters?.from_date && filters?.to_date) {
-      queryBuilder.andWhere('product.created_at BETWEEN :from_date AND :to_date', {
-        from_date: filters.from_date,
-        to_date: filters.to_date,
-      });
+      queryBuilder.andWhere(
+        'product.created_at BETWEEN :from_date AND :to_date',
+        {
+          from_date: filters.from_date,
+          to_date: filters.to_date,
+        },
+      );
     }
 
     queryBuilder.orderBy('product.id', 'DESC');
@@ -429,7 +432,10 @@ export class ProductsService {
       .leftJoinAndSelect('product.productAttributes', 'productAttributes')
       .leftJoinAndSelect('productAttributes.attribute', 'attributeDetails')
       .leftJoinAndSelect('productAttributes.variant', 'variantDetails')
-      .leftJoinAndSelect('product.additional_information', 'additionalInformation')
+      .leftJoinAndSelect(
+        'product.additional_information',
+        'additionalInformation',
+      )
       .where('product.id = :id', { id })
       .getOne();
 
@@ -454,7 +460,7 @@ export class ProductsService {
     id: number,
     updateProductDto: UpdateProductDto,
     files: Express.Multer.File[],
-    user?: any
+    user?: any,
   ) {
     const product = await this.productRepository.findOne({
       where: { id },
@@ -1060,7 +1066,7 @@ export class ProductsService {
       ];
 
       for (const field of numericFields) {
-        let rawValue = String(product[field])
+        const rawValue = String(product[field])
           .replace(/[^0-9.-]/g, '')
           .trim();
         const numValue = Number(rawValue);
@@ -1086,7 +1092,7 @@ export class ProductsService {
         ...subCategoryFields,
       ];
 
-      let customFields: { [key: string]: any } = {};
+      const customFields: { [key: string]: any } = {};
       if (fieldAttributes.length > 0) {
         for (const field of fieldAttributes) {
           const value = rawRow[field.field_name];
@@ -1095,8 +1101,8 @@ export class ProductsService {
           const isPrePacked =
             typeof isPrePackedRaw === 'string'
               ? ['yes', 'true', '1'].includes(
-                isPrePackedRaw.trim().toLowerCase(),
-              )
+                  isPrePackedRaw.trim().toLowerCase(),
+                )
               : Boolean(isPrePackedRaw);
 
           const conditionallyOptionalFields = [
@@ -1141,14 +1147,12 @@ export class ProductsService {
               case 4: // Radio
                 const strValue = String(value).trim();
                 if (field.options && Object.keys(field.options).length > 0) {
-                  const validOptions = Object.values(
-                    field.options as Record<string, any>,
-                  );
+                  const validOptions = Object.values(field.options);
 
                   const normalizedValue = strValue.toLowerCase();
 
-                  let normalizedOptions: string[] = [];
-                  let originalOptionsMap: Record<string, string> = {};
+                  const normalizedOptions: string[] = [];
+                  const originalOptionsMap: Record<string, string> = {};
 
                   validOptions.forEach((opt) => {
                     const splitOpts = String(opt)
@@ -1175,9 +1179,7 @@ export class ProductsService {
               case 5: // Checkbox
                 if (Array.isArray(value)) {
                   if (field.options && Object.keys(field.options).length > 0) {
-                    const validOptions = Object.values(
-                      field.options as Record<string, any>,
-                    );
+                    const validOptions = Object.values(field.options);
                     const invalidValues = value.filter(
                       (v) => !validOptions.includes(v),
                     );
@@ -1256,7 +1258,6 @@ export class ProductsService {
           rowData: product,
         });
       } else {
-
         const convertYesNoToBoolean = (value: any) => {
           if (typeof value === 'string') {
             const trimmed = value.trim().toLowerCase();
@@ -1348,7 +1349,6 @@ export class ProductsService {
           newProduct.id = existingProduct.id;
         }
       }
-
     }
 
     const savedProducts = await this.productRepository.save(validProducts);
@@ -1364,9 +1364,9 @@ export class ProductsService {
         const imageUrls =
           typeof imageString === 'string'
             ? imageString
-              .split(',')
-              .map((url: string) => url.trim())
-              .filter(Boolean)
+                .split(',')
+                .map((url: string) => url.trim())
+                .filter(Boolean)
             : [];
 
         if (imageUrls.length > 0) {
@@ -1479,7 +1479,9 @@ export class ProductsService {
       }
     });
 
-    await this.productAttributeRepository.delete({ product: { id: product.id } });
+    await this.productAttributeRepository.delete({
+      product: { id: product.id },
+    });
 
     const productAttributes: ProductAttribute[] = [];
 
@@ -1989,13 +1991,20 @@ export class ProductsService {
       }
 
       if (createMenuDto.product_timing_ids?.length) {
-        const timings = await queryRunner.manager.find(StoreConfigProductTimings, {
-          where: { id: In(createMenuDto.product_timing_ids) },
-        });
+        const timings = await queryRunner.manager.find(
+          StoreConfigProductTimings,
+          {
+            where: { id: In(createMenuDto.product_timing_ids) },
+          },
+        );
 
         if (timings.length !== createMenuDto.product_timing_ids.length) {
           throw new BadRequestException(
-            new ResponseDto(false, 'One or more product timings are invalid', 400),
+            new ResponseDto(
+              false,
+              'One or more product timings are invalid',
+              400,
+            ),
           );
         }
 
@@ -2287,13 +2296,20 @@ export class ProductsService {
       }
 
       if (updateMenuDto.product_timing_ids?.length) {
-        const timings = await queryRunner.manager.find(StoreConfigProductTimings, {
-          where: { id: In(updateMenuDto.product_timing_ids) },
-        });
+        const timings = await queryRunner.manager.find(
+          StoreConfigProductTimings,
+          {
+            where: { id: In(updateMenuDto.product_timing_ids) },
+          },
+        );
 
         if (timings.length !== updateMenuDto.product_timing_ids.length) {
           throw new BadRequestException(
-            new ResponseDto(false, 'One or more product timings are invalid', 400),
+            new ResponseDto(
+              false,
+              'One or more product timings are invalid',
+              400,
+            ),
           );
         }
 

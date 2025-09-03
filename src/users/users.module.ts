@@ -13,6 +13,6 @@ import { ConfigService } from '@nestjs/config';
   imports: [TypeOrmModule.forFeature([Store, User, Role, UserStore])],
   controllers: [UsersController],
   providers: [UsersService, MailService, ConfigService],
-  exports: [UsersService]
+  exports: [UsersService],
 })
 export class UsersModule {}

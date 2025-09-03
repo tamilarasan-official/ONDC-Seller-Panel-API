@@ -13,7 +13,7 @@ export class StoreConfigZoneCity {
   pincodes: string[];
 
   @ManyToOne(() => StoreConfigZone, (zone) => zone.cities, {
-    onDelete: 'CASCADE'
+    onDelete: 'CASCADE',
   })
   zone: StoreConfigZone;
 }

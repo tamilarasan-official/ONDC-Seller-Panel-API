@@ -1,16 +1,14 @@
-import { Column, Entity, ManyToOne, PrimaryGeneratedColumn } from "typeorm";
-import { Store } from "./store.entity";
+import { Column, Entity, ManyToOne, PrimaryGeneratedColumn } from 'typeorm';
+import { Store } from './store.entity';
 
 @Entity()
-
 export class StoreHoliday {
+  @PrimaryGeneratedColumn()
+  id: number;
 
-    @PrimaryGeneratedColumn()
-    id: number
+  @Column({ type: 'date', nullable: false })
+  date: Date;
 
-    @Column({ type: 'date', nullable: false})
-    date: Date
-
-    @ManyToOne(() => Store, (store) => store.holidays, { onDelete: 'CASCADE'})
-    store: Store;
+  @ManyToOne(() => Store, (store) => store.holidays, { onDelete: 'CASCADE' })
+  store: Store;
 }

@@ -414,7 +414,7 @@ export class OrdersService {
     page: number = 1,
     limit: number = 10,
     filters?: FilterDto,
-    storeId?: number
+    storeId?: number,
   ) {
     const query = this.orderRepository
       .createQueryBuilder('order')

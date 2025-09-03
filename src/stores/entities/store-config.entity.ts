@@ -62,9 +62,13 @@ export class StoreConfig {
   )
   zones: StoreConfigZone[];
 
-  @OneToMany(() => StoreConfigProductTimings, (productTimings) => productTimings.config, {
-    cascade: true,
-    eager: true,
-  })
+  @OneToMany(
+    () => StoreConfigProductTimings,
+    (productTimings) => productTimings.config,
+    {
+      cascade: true,
+      eager: true,
+    },
+  )
   productTimings: StoreConfigProductTimings[];
 }

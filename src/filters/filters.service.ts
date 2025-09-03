@@ -4,7 +4,11 @@ import { ProductsService } from 'src/products/products.service';
 import { OrdersService } from 'src/orders/orders.service';
 import { ResponseDto } from 'src/shared/response.dto';
 import { InvoicesService } from 'src/invoices/invoices.service';
-import { INVOICE_STATUS, ORDER_STATUS, STORE_STATUS } from 'src/config/constants';
+import {
+  INVOICE_STATUS,
+  ORDER_STATUS,
+  STORE_STATUS,
+} from 'src/config/constants';
 import { FilterDto } from './dto/create-filter.dto';
 import { ProductCategory } from 'src/product-categories/entities/product-category.entity';
 import { Repository } from 'typeorm';
@@ -14,7 +18,6 @@ import { Category } from 'src/category/entities/category.entity';
 
 @Injectable()
 export class FiltersService {
-
   constructor(
     @InjectRepository(Category)
     private readonly categoryRepository: Repository<Category>,
@@ -27,12 +30,10 @@ export class FiltersService {
     private readonly productCategoryRepository: Repository<ProductCategory>,
 
     @InjectRepository(Store)
-    private readonly storeRepository: Repository<Store>
-
-  ) { }
+    private readonly storeRepository: Repository<Store>,
+  ) {}
 
   async applyFilters(filter: FilterDto): Promise<ResponseDto<any>> {
-
     const page = filter.page ?? 1;
     const limit = filter.limit ?? 10;
 
@@ -41,7 +42,7 @@ export class FiltersService {
         const storeData: any = await this.storeService.findAll(
           page,
           limit,
-          filter
+          filter,
         );
 
         return new ResponseDto(true, 'Fetched successfully', 200, {
@@ -53,7 +54,7 @@ export class FiltersService {
         const productData: any = await this.productService.findAll(
           page,
           limit,
-          filter
+          filter,
         );
 
         return new ResponseDto(true, 'Fetched successfully', 200, {
@@ -65,7 +66,7 @@ export class FiltersService {
         const orderData: any = await this.orderService.findAll(
           page,
           limit,
-          filter
+          filter,
         );
 
         return new ResponseDto(true, 'Fetched successfully', 200, {
@@ -77,7 +78,7 @@ export class FiltersService {
         const invoiceData: any = await this.invoiceService.findAll(
           page,
           limit,
-          filter
+          filter,
         );
 
         return new ResponseDto(true, 'Fetched successfully', 200, {
@@ -119,9 +120,11 @@ export class FiltersService {
         .where('store.id IN (:...ids)', { ids: storeIds })
         .getRawMany();
 
-      const categoryIdList = categoryIds.map(c => c.id);
+      const categoryIdList = categoryIds.map((c) => c.id);
 
-      qb.where('category.id IN (:...categoryIds)', { categoryIds: categoryIdList });
+      qb.where('category.id IN (:...categoryIds)', {
+        categoryIds: categoryIdList,
+      });
     }
 
     productCategoryOptions = await qb.getRawMany();
