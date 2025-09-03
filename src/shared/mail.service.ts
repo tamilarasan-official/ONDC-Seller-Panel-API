@@ -66,7 +66,7 @@ export class MailService {
         subject: 'New Order Notification',
         template: 'order-notification',
         context: {
-          order: order
+          order: order,
         },
       });
 

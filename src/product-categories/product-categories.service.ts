@@ -147,11 +147,17 @@ export class ProductCategoriesService {
       .createQueryBuilder('productCategory')
       .leftJoinAndSelect('productCategory.parentCategory', 'parentCategory')
       .leftJoinAndSelect('productCategory.products', 'products')
-      .leftJoinAndSelect('products.additional_information', 'additional_information')
+      .leftJoinAndSelect(
+        'products.additional_information',
+        'additional_information',
+      )
       .leftJoinAndSelect('products.images', 'product_images')
       .leftJoinAndSelect('productCategory.children', 'children')
       .leftJoinAndSelect('children.products', 'child_products')
-      .leftJoinAndSelect('child_products.additional_information', 'child_additional_information')
+      .leftJoinAndSelect(
+        'child_products.additional_information',
+        'child_additional_information',
+      )
       .leftJoinAndSelect('child_products.images', 'child_product_images')
       .leftJoinAndSelect('productCategory.store', 'store')
       .where('productCategory.parentCategoryId IS NULL');

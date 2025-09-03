@@ -31,7 +31,11 @@ export class UsersController {
 
   @UseGuards(JwtAuthGuard)
   @Get()
-  findAll(@Query('page') page: number, @Query('limit') limit: number, @Req() req) {
+  findAll(
+    @Query('page') page: number,
+    @Query('limit') limit: number,
+    @Req() req,
+  ) {
     return this.usersService.findAll(page, limit, req.user);
   }
 
@@ -58,19 +62,13 @@ export class UsersController {
 
   @UseGuards(JwtAuthGuard)
   @Post('auth/change-password')
-  changePassword(
-    @Req() req,
-    @Body() changePasswordDto: ChangePasswordDto,
-  ) {
+  changePassword(@Req() req, @Body() changePasswordDto: ChangePasswordDto) {
     return this.usersService.changePassword(req.user, changePasswordDto);
   }
 
   @UseGuards(JwtAuthGuard)
-  @Patch('auth/profile-update') 
-  updateProfile(
-    @Req() req,
-    @Body() updateUserDto: UpdateUserDto,
-  ) {
+  @Patch('auth/profile-update')
+  updateProfile(@Req() req, @Body() updateUserDto: UpdateUserDto) {
     return this.usersService.updateProfile(req.user, updateUserDto);
   }
 }

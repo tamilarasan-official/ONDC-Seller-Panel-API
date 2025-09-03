@@ -7,11 +7,9 @@ import { Attribute } from './entities/attribute.entity';
 import { Store } from 'src/stores/entities/store.entity';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([
-    Variant, Attribute, Store
-  ])],
+  imports: [TypeOrmModule.forFeature([Variant, Attribute, Store])],
   controllers: [AttributesController],
   providers: [AttributesService],
-  exports: [AttributesService]
+  exports: [AttributesService],
 })
 export class AttributesModule {}

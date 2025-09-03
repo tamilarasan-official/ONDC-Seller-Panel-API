@@ -19,14 +19,14 @@ export class ProductCategory {
   description?: string;
 
   @ManyToOne(() => Category, (category) => category.productCategories, {
-    onDelete: 'CASCADE'
+    onDelete: 'CASCADE',
   })
   category: Category;
 
   @ManyToOne(
     () => ProductCategory,
     (productCategory) => productCategory.children,
-    { onDelete: 'CASCADE'}
+    { onDelete: 'CASCADE' },
   )
   parentCategory: ProductCategory;
 
@@ -55,16 +55,24 @@ export class ProductCategory {
   })
   products: Product[];
 
-  @OneToMany(() => FieldAttribute, (fieldAttribute) => fieldAttribute.productCategory, {
-    cascade: true,
-    eager: true,
-  })
+  @OneToMany(
+    () => FieldAttribute,
+    (fieldAttribute) => fieldAttribute.productCategory,
+    {
+      cascade: true,
+      eager: true,
+    },
+  )
   fieldAttributes: FieldAttribute[];
 
-  @OneToMany(() => ProductCategoryAttribute, (productCategoryAttribute) => productCategoryAttribute.productCategory, {
-    cascade: true,
-    eager: true,
-  })
+  @OneToMany(
+    () => ProductCategoryAttribute,
+    (productCategoryAttribute) => productCategoryAttribute.productCategory,
+    {
+      cascade: true,
+      eager: true,
+    },
+  )
   attributes: ProductCategoryAttribute[];
 
   @ManyToOne(() => Store, (store) => store.productCategories, {
@@ -73,4 +81,3 @@ export class ProductCategory {
   })
   store?: Store;
 }
-

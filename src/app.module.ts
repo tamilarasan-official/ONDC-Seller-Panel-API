@@ -30,8 +30,8 @@ import { SettlementsModule } from './settlements/settlements.module';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { MapsModule } from './maps/maps.module';
 import { FiltersModule } from './filters/filters.module';
+import { OtpModule } from './otp/otp.module';
 import 'dotenv/config';
-
 
 @Module({
   imports: [
@@ -80,7 +80,7 @@ import 'dotenv/config';
         password: configService.get<string>('POSTGRES_PASSWORD'),
         database: configService.get<string>('POSTGRES_DB'),
         entities: [join(__dirname, '**/*.entity{.ts,.js}')],
-        synchronize: false
+        synchronize: false,
       }),
     }),
     CategoryModule,
@@ -106,8 +106,9 @@ import 'dotenv/config';
     DashboardModule,
     MapsModule,
     FiltersModule,
+    OtpModule,
   ],
   controllers: [AppController],
   providers: [AppService],
 })
-export class AppModule { }
+export class AppModule {}

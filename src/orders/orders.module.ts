@@ -37,7 +37,7 @@ import { MailService } from 'src/shared/mail.service';
       OrderReturnReason,
       ProductInventory,
       ProductVariant,
-      ProductAddon
+      ProductAddon,
     ]),
     forwardRef(() => InvoicesModule),
   ],
@@ -46,4 +46,3 @@ import { MailService } from 'src/shared/mail.service';
   exports: [OrdersService],
 })
 export class OrdersModule {}
-

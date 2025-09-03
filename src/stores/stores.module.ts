@@ -27,11 +27,33 @@ import { Role } from 'src/roles/entities/role.entity';
 import { UserStore } from 'src/users/entities/user-store.entity';
 import { ProductCategory } from 'src/product-categories/entities/product-category.entity';
 @Module({
-  imports: [TypeOrmModule.forFeature([Category, Store, StoreKYCDocument, StoreTiming, StoreHoliday, 
-    StoreAvailableDay, StoreConfig, StoreConfigPincode, StoreAddress, StoreBankDetail, 
-    StoreDeliveryCharge, StoreDeliveryChargeType,StoreConfigZone,StoreConfigZoneCity, Location, StoreConfigProductTimings, User, Role, UserStore, ProductCategory]), UsersModule],
+  imports: [
+    TypeOrmModule.forFeature([
+      Category,
+      Store,
+      StoreKYCDocument,
+      StoreTiming,
+      StoreHoliday,
+      StoreAvailableDay,
+      StoreConfig,
+      StoreConfigPincode,
+      StoreAddress,
+      StoreBankDetail,
+      StoreDeliveryCharge,
+      StoreDeliveryChargeType,
+      StoreConfigZone,
+      StoreConfigZoneCity,
+      Location,
+      StoreConfigProductTimings,
+      User,
+      Role,
+      UserStore,
+      ProductCategory,
+    ]),
+    UsersModule,
+  ],
   controllers: [StoresController],
   providers: [StoresService, MailService, UploadService],
-  exports: [StoresService]
+  exports: [StoresService],
 })
 export class StoresModule {}

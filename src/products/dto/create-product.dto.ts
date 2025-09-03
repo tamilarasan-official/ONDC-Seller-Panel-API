@@ -284,7 +284,6 @@ class ProductAttributeDto {
 }
 
 class ProductAddonDto {
-
   @IsOptional()
   @IsNumber()
   @Type(() => Number)

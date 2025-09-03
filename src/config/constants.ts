@@ -81,50 +81,50 @@ export const DELIVERY_CHARGE_TYPES: DeliveryChargeTypes[] = [
 ];
 
 export enum UserRole {
-	SuperAdmin = 1,
-	SuperUser = 2,
-	StoreAdmin = 3,
-	StoreUser = 4,
+  SuperAdmin = 1,
+  SuperUser = 2,
+  StoreAdmin = 3,
+  StoreUser = 4,
 }
 
 export const STORE_STATUS = [
-	{ id: 'pending', name: 'Pending' },
-	{ id: 'active', name: 'Active' },
-	{ id: 'inative', name: 'InActive' },
+  { id: 'pending', name: 'Pending' },
+  { id: 'active', name: 'Active' },
+  { id: 'inative', name: 'InActive' },
 ];
 
 export const ORDER_STATUS = [
-	{ id: 'pending', name: 'Pending' },
-	{ id: 'completed', name: 'Completed' },
-	{ id: 'part-completed', name: 'Part Completed' },
-	{ id: 'cancelled', name: 'Cancelled' },
-	{ id: 'part-billed', name: 'Part Billed' },
-	{ id: 'billed', name: 'Billed' },
-	{ id: 'part-shipped', name: 'Part Shipped' },
-	{ id: 'shipped', name: 'Shipped' },
+  { id: 'pending', name: 'Pending' },
+  { id: 'completed', name: 'Completed' },
+  { id: 'part-completed', name: 'Part Completed' },
+  { id: 'cancelled', name: 'Cancelled' },
+  { id: 'part-billed', name: 'Part Billed' },
+  { id: 'billed', name: 'Billed' },
+  { id: 'part-shipped', name: 'Part Shipped' },
+  { id: 'shipped', name: 'Shipped' },
 ];
 
 export const INVOICE_STATUS = [
-	{ id: 'delivered', name: 'Delivered' },
-	{ id: 'cancelled', name: 'Cancelled' },
-	{ id: 'return-pick-failed', name: 'Return Pick Failed' },
-	{ id: 'return-delivered', name: 'Return Delivered' },
-	{ id: 'rejected', name: 'Rejected' },
-	{ id: 'liquidated', name: 'Liquidated' },
-	{ id: 'created', name: 'Created' },
-	{ id: 'billed', name: 'Billed' },
-	{ id: 'out-of-delivery', name: 'Out Of Delivery' },
-	{ id: 'packed', name: 'Packed' },
-	{ id: 'agent-assigned', name: 'Agent Assigned' },
-	{ id: 'return-picked', name: 'Return Picked' },
-	{ id: 'approved', name: 'Approved' },
-	{ id: 'picked', name: 'Picked' },
+  { id: 'delivered', name: 'Delivered' },
+  { id: 'cancelled', name: 'Cancelled' },
+  { id: 'return-pick-failed', name: 'Return Pick Failed' },
+  { id: 'return-delivered', name: 'Return Delivered' },
+  { id: 'rejected', name: 'Rejected' },
+  { id: 'liquidated', name: 'Liquidated' },
+  { id: 'created', name: 'Created' },
+  { id: 'billed', name: 'Billed' },
+  { id: 'out-of-delivery', name: 'Out Of Delivery' },
+  { id: 'packed', name: 'Packed' },
+  { id: 'agent-assigned', name: 'Agent Assigned' },
+  { id: 'return-picked', name: 'Return Picked' },
+  { id: 'approved', name: 'Approved' },
+  { id: 'picked', name: 'Picked' },
 ];
 
 export const PRODUCT_STATUS = [
-	{ id: true, name: 'True' },
-	{ id: false, name: 'False' }
-]
+  { id: true, name: 'True' },
+  { id: false, name: 'False' },
+];
 
 export interface FoodType {
   id: string;

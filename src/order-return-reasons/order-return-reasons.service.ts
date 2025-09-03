@@ -8,7 +8,6 @@ import { ResponseDto } from 'src/shared/response.dto';
 
 @Injectable()
 export class OrderReturnReasonsService {
-
   constructor(
     @InjectRepository(OrderReturnReason)
     private readonly orderReturnReasonRepository: Repository<OrderReturnReason>,
@@ -19,7 +18,8 @@ export class OrderReturnReasonsService {
       createOrderReturnReasonDto,
     );
 
-    const storedReason = this.orderReturnReasonRepository.save(orderReturnReason);
+    const storedReason =
+      this.orderReturnReasonRepository.save(orderReturnReason);
 
     return new ResponseDto(
       true,
@@ -27,24 +27,40 @@ export class OrderReturnReasonsService {
       201,
       storedReason,
     );
-
   }
 
   async findAll() {
     const reasons = await this.orderReturnReasonRepository.find();
-    return new ResponseDto(true, 'Order return reasons retrieved successfully', 200, reasons);
+    return new ResponseDto(
+      true,
+      'Order return reasons retrieved successfully',
+      200,
+      reasons,
+    );
   }
 
   async findOne(id: number) {
-    const reason = await this.orderReturnReasonRepository.findOne({ where: { id } });
+    const reason = await this.orderReturnReasonRepository.findOne({
+      where: { id },
+    });
     if (!reason) {
       return new ResponseDto(false, 'Order return reason not found', 404);
     }
-    return new ResponseDto(true, 'Order return reason retrieved successfully', 200, reason);
+    return new ResponseDto(
+      true,
+      'Order return reason retrieved successfully',
+      200,
+      reason,
+    );
   }
 
-  async update(id: number, updateOrderReturnReasonDto: UpdateOrderReturnReasonDto) {
-    const reason = await this.orderReturnReasonRepository.findOne({ where: { id } });
+  async update(
+    id: number,
+    updateOrderReturnReasonDto: UpdateOrderReturnReasonDto,
+  ) {
+    const reason = await this.orderReturnReasonRepository.findOne({
+      where: { id },
+    });
     if (!reason) {
       return new ResponseDto(false, 'Order return reason not found', 404);
     }
@@ -61,12 +77,18 @@ export class OrderReturnReasonsService {
   }
 
   async remove(id: number) {
-    const reason = await this.orderReturnReasonRepository.findOne({ where: { id } });
+    const reason = await this.orderReturnReasonRepository.findOne({
+      where: { id },
+    });
     if (!reason) {
       return new ResponseDto(false, 'Order return reason not found', 404);
     }
 
     await this.orderReturnReasonRepository.remove(reason);
-    return new ResponseDto(true, 'Order return reason removed successfully', 200);
+    return new ResponseDto(
+      true,
+      'Order return reason removed successfully',
+      200,
+    );
   }
 }

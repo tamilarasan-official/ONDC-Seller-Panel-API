@@ -1,22 +1,20 @@
 import {
-    PrimaryGeneratedColumn,
-    Column,
-    ManyToOne,
-    JoinColumn,
-    Entity
-  } from 'typeorm';
+  PrimaryGeneratedColumn,
+  Column,
+  ManyToOne,
+  JoinColumn,
+  Entity,
+} from 'typeorm';
 import { Product } from './product.entity';
 
-  @Entity()
+@Entity()
 export class ProductTag {
+  @PrimaryGeneratedColumn()
+  id: number;
 
-    @PrimaryGeneratedColumn()
-    id: number;
+  @ManyToOne(() => Product, (product) => product.tags, { onDelete: 'CASCADE' })
+  product: Product;
 
-    @ManyToOne(() => Product, (product) => product.tags, { onDelete: 'CASCADE'})
-    product: Product;
-
-    @Column({ type: 'varchar', length: 255 })
-    name: string;
-
+  @Column({ type: 'varchar', length: 255 })
+  name: string;
 }

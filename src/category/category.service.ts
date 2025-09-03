@@ -184,7 +184,9 @@ export class CategoryService {
     ) {
       await this.categoryAttributeRepository.delete({ category: category });
 
-      const cleanedAttributes = updateCategoryDto.attributes.filter(id => typeof id === 'number' && !isNaN(id) && id > 0);
+      const cleanedAttributes = updateCategoryDto.attributes.filter(
+        (id) => typeof id === 'number' && !isNaN(id) && id > 0,
+      );
       if (cleanedAttributes.length > 0) {
         const categoryAttributes: CategoryAttribute[] = [];
 

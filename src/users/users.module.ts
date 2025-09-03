@@ -8,11 +8,15 @@ import { Role } from 'src/roles/entities/role.entity';
 import { UserStore } from './entities/user-store.entity';
 import { MailService } from 'src/shared/mail.service';
 import { ConfigService } from '@nestjs/config';
+import { OtpModule } from '../otp/otp.module';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Store, User, Role, UserStore])],
+  imports: [
+    TypeOrmModule.forFeature([Store, User, Role, UserStore]),
+    OtpModule,
+  ],
   controllers: [UsersController],
   providers: [UsersService, MailService, ConfigService],
-  exports: [UsersService]
+  exports: [UsersService],
 })
 export class UsersModule {}

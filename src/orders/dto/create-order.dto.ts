@@ -10,7 +10,6 @@ import {
 } from 'class-validator';
 
 class ItemsDto {
-  
   @IsNotEmpty()
   product_id: number | string;
 

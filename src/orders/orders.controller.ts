@@ -19,7 +19,7 @@ import {
 
 @Controller('orders')
 export class OrdersController {
-  constructor(private readonly ordersService: OrdersService) { }
+  constructor(private readonly ordersService: OrdersService) {}
 
   @Post()
   create(@Body() createOrderDto: CreateOrderDto) {
@@ -31,7 +31,7 @@ export class OrdersController {
     @Query('page') page: number = 1,
     @Query('limit') limit: number = 10,
     @Query('store_id') storeId: number,
-    @Query() filters
+    @Query() filters,
   ) {
     return this.ordersService.findAll(page, limit, filters);
   }

@@ -6,9 +6,7 @@ import { DeliveryChargesDto } from './dto/delivery.charges.dto';
 
 @Controller('ondc')
 export class OndcController {
-  constructor(
-      private readonly ondcService: OndcService,
-  ) {}
+  constructor(private readonly ondcService: OndcService) {}
 
   @Post('stores')
   async fetchStores(@Body() storeSearchDto: StoreSearchDto) {
@@ -24,5 +22,4 @@ export class OndcController {
   async fetchDeliveryCharges(@Body() deliveryChargesDto: DeliveryChargesDto) {
     return this.ondcService.fetchDeliveryCharges(deliveryChargesDto);
   }
-
-} 
+}

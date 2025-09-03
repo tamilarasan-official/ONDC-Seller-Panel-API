@@ -1,4 +1,11 @@
-import { Column, Entity, Index, ManyToOne, OneToMany, PrimaryGeneratedColumn } from 'typeorm';
+import {
+  Column,
+  Entity,
+  Index,
+  ManyToOne,
+  OneToMany,
+  PrimaryGeneratedColumn,
+} from 'typeorm';
 import { Attribute } from './attribute.entity';
 import { ProductInventory } from 'src/products/entities/product-inventory.entity';
 import { ProductVariant } from 'src/products/entities/product-variants.entity';
@@ -19,5 +26,4 @@ export class Variant {
     onDelete: 'CASCADE',
   })
   attribute: Attribute;
-
 }

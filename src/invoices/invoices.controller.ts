@@ -1,8 +1,23 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete, Query, StreamableFile, NotFoundException, Header } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Patch,
+  Param,
+  Delete,
+  Query,
+  StreamableFile,
+  NotFoundException,
+  Header,
+} from '@nestjs/common';
 import { InvoicesService } from './invoices.service';
 import { GenerateInvoiceDto } from 'src/orders/dto/generate-invoice.dto';
 import { UpdateInvoiceStatusDto } from './dto/update-invoice-status.dto';
-import { CreateLogisticDto, CreateShipmentDimensionsDto } from './dto/create-invoice.dto';
+import {
+  CreateLogisticDto,
+  CreateShipmentDimensionsDto,
+} from './dto/create-invoice.dto';
 import { createReadStream, existsSync, unlink } from 'fs';
 import { Readable } from 'typeorm/platform/PlatformTools';
 import { promisify } from 'util';
@@ -11,7 +26,7 @@ const unlinkAsync = promisify(unlink);
 
 @Controller('invoices')
 export class InvoicesController {
-  constructor(private readonly invoicesService: InvoicesService) { }
+  constructor(private readonly invoicesService: InvoicesService) {}
 
   @Post('generate')
   generate(@Body() generateInvoiceDto: GenerateInvoiceDto) {
@@ -24,16 +39,18 @@ export class InvoicesController {
   }
 
   @Post('create-shipment')
-  async createShipment(@Body()
-  createShipmentDimensionsDto: CreateShipmentDimensionsDto
+  async createShipment(
+    @Body()
+    createShipmentDimensionsDto: CreateShipmentDimensionsDto,
   ) {
     return this.invoicesService.createShipment(createShipmentDimensionsDto);
   }
 
   @Get(':invoiceid/packing-label')
   @Header('Content-Type', 'application/pdf')
-  async getPackingLabel(@Param('invoiceid') invoiceId: number): Promise<StreamableFile> 
-  {
+  async getPackingLabel(
+    @Param('invoiceid') invoiceId: number,
+  ): Promise<StreamableFile> {
     const filePath = await this.invoicesService.getTrackingDetails(invoiceId);
 
     if (!existsSync(filePath)) {
@@ -65,9 +82,13 @@ export class InvoicesController {
   }
 
   @Get()
-  findAll(@Query('page') page: number = 1, @Query('limit') limit: number = 10, 
-  @Query('type') type: string = 'bill', @Query('store_id') store_id: number, 
-  @Query() filters) {
+  findAll(
+    @Query('page') page: number = 1,
+    @Query('limit') limit: number = 10,
+    @Query('type') type: string = 'bill',
+    @Query('store_id') store_id: number,
+    @Query() filters,
+  ) {
     return this.invoicesService.findAll(page, limit, filters, type, store_id);
   }
 
@@ -77,8 +98,10 @@ export class InvoicesController {
   }
 
   @Patch(':id')
-  updateStatus(@Param('id') id: number, @Body() updateInvoiceStatusDto: UpdateInvoiceStatusDto) {
+  updateStatus(
+    @Param('id') id: number,
+    @Body() updateInvoiceStatusDto: UpdateInvoiceStatusDto,
+  ) {
     return this.invoicesService.updateStatus(+id, updateInvoiceStatusDto);
   }
-
 }

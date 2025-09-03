@@ -7,7 +7,13 @@ import { CustomizationCategoryConfig } from './entities/customization-category-c
 import { Product } from 'src/products/entities/product.entity';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([CustomizationCategory, CustomizationCategoryConfig, Product])],
+  imports: [
+    TypeOrmModule.forFeature([
+      CustomizationCategory,
+      CustomizationCategoryConfig,
+      Product,
+    ]),
+  ],
   controllers: [CustomizationCategoriesController],
   providers: [CustomizationCategoriesService],
   exports: [CustomizationCategoriesService],

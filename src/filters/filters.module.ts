@@ -16,14 +16,22 @@ import { ProductCategory } from 'src/product-categories/entities/product-categor
 import { Category } from 'src/category/entities/category.entity';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Store, Product, Order, Invoice, Category, ProductCategory]),
+  imports: [
+    TypeOrmModule.forFeature([
+      Store,
+      Product,
+      Order,
+      Invoice,
+      Category,
+      ProductCategory,
+    ]),
     // CategoryModule,
     StoresModule,
     ProductsModule,
     OrdersModule,
-    InvoicesModule
+    InvoicesModule,
   ],
   controllers: [FiltersController],
   providers: [FiltersService],
 })
-export class FiltersModule { }
+export class FiltersModule {}

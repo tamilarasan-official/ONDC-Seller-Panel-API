@@ -21,25 +21,37 @@ import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 
 @Controller('stores')
 export class StoresController {
-  constructor(private readonly storesService: StoresService) { }
+  constructor(private readonly storesService: StoresService) {}
 
   @UseGuards(JwtAuthGuard)
   @Post()
   @UseInterceptors(AnyFilesInterceptor())
-  create(@Body() createStoreDto: CreateStoreDto, @UploadedFiles() files: Express.Multer.File[], @Req() req) {
+  create(
+    @Body() createStoreDto: CreateStoreDto,
+    @UploadedFiles() files: Express.Multer.File[],
+    @Req() req,
+  ) {
     return this.storesService.create(createStoreDto, files, req.user);
   }
 
   @Post('registration')
   @UseInterceptors(AnyFilesInterceptor())
   createStore(
-    @Body() createStoreDto: RegisterStoreDto, @UploadedFiles() files: Express.Multer.File[]) {
+    @Body() createStoreDto: RegisterStoreDto,
+    @UploadedFiles() files: Express.Multer.File[],
+  ) {
     return this.storesService.registration(createStoreDto, files);
   }
 
   @UseGuards(JwtAuthGuard)
   @Get()
-  findAll(@Query('page') page: number = 1, @Query('limit') limit: number = 10, @Query() filters, @Query('group') group, @Req() req) {
+  findAll(
+    @Query('page') page: number = 1,
+    @Query('limit') limit: number = 10,
+    @Query() filters,
+    @Query('group') group,
+    @Req() req,
+  ) {
     return this.storesService.findAll(page, limit, filters, group, req.user);
   }
 
@@ -64,6 +76,4 @@ export class StoresController {
   async deleteImage(@Param('id') id: number) {
     return this.storesService.deleteImage(id);
   }
-
-
 }

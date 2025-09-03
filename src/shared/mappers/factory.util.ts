@@ -116,7 +116,6 @@ export class DtoFactory {
       price: product.price,
       stock: product.stock_quantity,
       status: product.status,
-      
     };
   }
 
@@ -179,7 +178,7 @@ export class DtoFactory {
 
   static customerBillingAddressDto(
     billingAddress: CustomerBillingAddress,
-  ): CustomerBillingAddressResponseDto {    
+  ): CustomerBillingAddressResponseDto {
     return {
       id: billingAddress.id,
       address1: billingAddress.address1,
@@ -222,7 +221,6 @@ export class DtoFactory {
   }
 
   static orderItemDto(orderItem: OrderItem): OrderItemResponseDto {
-
     const productData = this.productBasicDto(orderItem.product);
 
     return {

@@ -36,12 +36,12 @@ export class InvoiceItem {
   @JoinColumn({ name: 'return_reason_id' })
   return_reason: OrderReturnReason;
 
-  @Column({ type: 'varchar', length: 191, nullable: true})
+  @Column({ type: 'varchar', length: 191, nullable: true })
   ttl_approval: string;
 
-  @Column({ type: 'varchar', length: 191, nullable: true})
+  @Column({ type: 'varchar', length: 191, nullable: true })
   ttl_reverseqc: string;
 
-  @Column({type: 'text', nullable: true})
+  @Column({ type: 'text', nullable: true })
   return_image: string;
 }

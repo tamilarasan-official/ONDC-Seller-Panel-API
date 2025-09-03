@@ -196,11 +196,9 @@ export class CreateMenuDto {
   @IsNumber({}, { each: true })
   @Type(() => Number)
   product_timing_ids?: number[];
-
 }
 
 export class UpdateMenuDto {
-
   @IsOptional()
   @IsString()
   name: string;

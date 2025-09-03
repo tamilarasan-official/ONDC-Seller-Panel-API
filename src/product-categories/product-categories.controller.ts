@@ -48,7 +48,11 @@ export class ProductCategoriesController {
     @Body() updateProductCategoryDto: UpdateProductCategoryDto,
     @UploadedFile() file: Express.Multer.File,
   ) {
-    return this.productCategoriesService.update(+id, updateProductCategoryDto, file);
+    return this.productCategoriesService.update(
+      +id,
+      updateProductCategoryDto,
+      file,
+    );
   }
 
   @Delete(':id')
