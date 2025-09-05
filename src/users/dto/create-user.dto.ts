@@ -33,7 +33,7 @@ export class CreateUserDto {
     example: '1234',
   })
   @IsString()
-  @IsNotEmpty()
+  @IsOptional()
   @Length(4, 4)
   otp: string;
 
