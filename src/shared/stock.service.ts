@@ -39,7 +39,9 @@ export class StockService {
     }
 
     if (whereConditions.length === 0) {
-      throw new Error('At least one identifier (productId, combinationId, or customizationId) must be provided.');
+      throw new Error(
+        'At least one identifier (productId, combinationId, or customizationId) must be provided.',
+      );
     }
 
     query.where(whereConditions.join(' AND '), params);

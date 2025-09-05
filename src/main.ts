@@ -30,7 +30,7 @@ async function bootstrap() {
     'https://admin.valardigital.in',
     'https://seller.valardigital.in',
     'http://localhost:3000',
-    'http://localhost:3001'
+    'http://localhost:3001',
   ];
 
   app.enableCors({

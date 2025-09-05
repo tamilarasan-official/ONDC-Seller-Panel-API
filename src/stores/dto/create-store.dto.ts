@@ -333,7 +333,6 @@ export class StoreTimingDto {
 }
 
 export class StoreDeliveryChargeDto {
-
   @IsOptional()
   @IsNumber()
   @Type(() => Number)
@@ -356,7 +355,6 @@ export class StoreDeliveryChargeDto {
   @IsNumber()
   @Type(() => Number)
   maximum?: number;
-
 }
 
 export class StoreDeliveryChargeTypeDto {

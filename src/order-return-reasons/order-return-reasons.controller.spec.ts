@@ -11,7 +11,9 @@ describe('OrderReturnReasonsController', () => {
       providers: [OrderReturnReasonsService],
     }).compile();
 
-    controller = module.get<OrderReturnReasonsController>(OrderReturnReasonsController);
+    controller = module.get<OrderReturnReasonsController>(
+      OrderReturnReasonsController,
+    );
   });
 
   it('should be defined', () => {

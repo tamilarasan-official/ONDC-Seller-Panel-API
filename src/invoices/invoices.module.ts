@@ -24,7 +24,7 @@ import { ProductAddon } from 'src/products/entities/product-addon.entity';
       OrderReturnReason,
       Product,
       ProductVariant,
-      ProductAddon
+      ProductAddon,
     ]),
     forwardRef(() => OrdersModule),
   ],
@@ -33,4 +33,3 @@ import { ProductAddon } from 'src/products/entities/product-addon.entity';
   exports: [InvoicesService],
 })
 export class InvoicesModule {}
-

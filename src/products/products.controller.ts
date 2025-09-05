@@ -28,7 +28,7 @@ import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 
 @Controller('products')
 export class ProductsController {
-  constructor(private readonly productsService: ProductsService) { }
+  constructor(private readonly productsService: ProductsService) {}
 
   @UseGuards(JwtAuthGuard)
   @Post()
@@ -36,18 +36,22 @@ export class ProductsController {
   create(
     @Body() createProductDto: CreateProductDto,
     @UploadedFiles() files: Express.Multer.File[],
-    @Req() req
+    @Req() req,
   ) {
     return this.productsService.create(createProductDto, files, req.user);
   }
 
-  @Get()
+  @UseGuards(JwtAuthGuard)
+  @Post('list')
   findAll(
-    @Query('page') page: number = 1,
-    @Query('limit') limit: number = 10,
-    @Query('type') type: string = 'bill', @Query('store_id') store_id: number, @Query('group') group: string,
-    @Query() filters?
+    @Body() body: any,
   ) {
+    const page = Number(body?.page) || 1;
+    const limit = Number(body?.limit) || 10;
+    const type = body?.type ?? 'bill';
+    const store_id = body?.store_id;
+    const group = body?.group;
+    const filters = body;
     return this.productsService.findAll(page, limit, filters, group, store_id, type);
   }
 
@@ -63,7 +67,7 @@ export class ProductsController {
     @Param('id') id: string,
     @Body() updateProductDto: UpdateProductDto,
     @UploadedFiles() files: Express.Multer.File[],
-    @Req() req
+    @Req() req,
   ) {
     return this.productsService.update(+id, updateProductDto, files, req.user);
   }
@@ -155,4 +159,3 @@ export class ProductsController {
     return this.productsService.updateMenu(+id, updateMenuDto, files);
   }
 }
-

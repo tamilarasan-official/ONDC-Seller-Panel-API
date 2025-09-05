@@ -9,9 +9,16 @@ import { Attribute } from 'src/attributes/entities/attribute.entity';
 import { UploadService } from 'src/shared/upload.service';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Category, ProductCategory, CategoryAttribute, Attribute])],
+  imports: [
+    TypeOrmModule.forFeature([
+      Category,
+      ProductCategory,
+      CategoryAttribute,
+      Attribute,
+    ]),
+  ],
   controllers: [CategoryController],
   providers: [CategoryService, UploadService],
-  exports: [CategoryService]
+  exports: [CategoryService],
 })
 export class CategoryModule {}

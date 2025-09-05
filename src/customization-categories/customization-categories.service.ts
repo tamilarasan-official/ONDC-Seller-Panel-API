@@ -104,7 +104,11 @@ export class CustomizationCategoriesService {
     const customizationCategory = await this.customizationCategoryRepository
       .createQueryBuilder('customizationCategory')
       .leftJoinAndSelect('customizationCategory.config', 'config')
-      .leftJoinAndSelect('customizationCategory.addons', 'addons', 'addons.is_deleted = false')
+      .leftJoinAndSelect(
+        'customizationCategory.addons',
+        'addons',
+        'addons.is_deleted = false',
+      )
       .leftJoinAndSelect('addons.addon', 'productAddon')
       .where('customizationCategory.id = :id', { id })
       .getOne();

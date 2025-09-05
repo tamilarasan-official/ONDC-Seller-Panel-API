@@ -190,10 +190,15 @@ export class CreateMenuDto {
   @IsArray()
   @IsString({ each: true })
   tags?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @IsNumber({}, { each: true })
+  @Type(() => Number)
+  product_timing_ids?: number[];
 }
 
 export class UpdateMenuDto {
-  
   @IsOptional()
   @IsString()
   name: string;
@@ -260,6 +265,12 @@ export class UpdateMenuDto {
   @IsArray()
   @IsString({ each: true })
   tags?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @IsNumber({}, { each: true })
+  @Type(() => Number)
+  product_timing_ids?: number[];
 }
 
 export class MenuListDto {

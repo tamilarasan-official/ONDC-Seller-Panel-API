@@ -13,6 +13,8 @@ import { Role } from 'src/roles/entities/role.entity';
 import { UserRole } from 'src/config/constants';
 import { MailService } from 'src/shared/mail.service';
 import { ConfigService } from '@nestjs/config';
+import { OtpService } from '../otp/otp.service';
+import { OtpPurpose } from '../otp/entities/otp-verification.entity';
 
 @Injectable()
 export class UsersService {
@@ -28,6 +30,7 @@ export class UsersService {
     private dataSource: DataSource,
     private readonly mailService: MailService,
     private readonly configService: ConfigService,
+    private readonly otpService: OtpService,
   ) {}
 
   async create(createUserDto: CreateUserDto) {
@@ -106,6 +109,22 @@ export class UsersService {
   }
 
   async createUser(createUserDto: CreateUserDto) {
+    // STEP 1: Verify OTP first before any database operations
+    const otpVerificationResult = await this.otpService.verifyOtp({
+      phone_number: createUserDto.phone_number,
+      otp: createUserDto.otp,
+      purpose: OtpPurpose.REGISTRATION,
+    });
+
+    if (!otpVerificationResult.success || !otpVerificationResult.data?.verified) {
+      throw new ResponseDto(
+        false,
+        otpVerificationResult.message || 'OTP verification failed',
+        400,
+      );
+    }
+
+    // STEP 2: Continue with existing user creation logic
     const queryRunner = this.dataSource.createQueryRunner();
 
     await queryRunner.connect();

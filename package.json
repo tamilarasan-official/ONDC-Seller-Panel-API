@@ -23,6 +23,7 @@
   },
   "dependencies": {
     "@nestjs-modules/mailer": "^2.0.2",
+    "@nestjs/axios": "^4.0.1",
     "@nestjs/common": "^11.0.9",
     "@nestjs/config": "^4.0.1",
     "@nestjs/core": "^11.0.1",
@@ -33,7 +34,7 @@
     "@nestjs/typeorm": "^11.0.0",
     "@types/xlsx": "^0.0.35",
     "aws-sdk": "^2.1692.0",
-    "axios": "^1.10.0",
+    "axios": "^1.11.0",
     "bcrypt": "^6.0.0",
     "bcryptjs": "^3.0.2",
     "class-transformer": "^0.5.1",

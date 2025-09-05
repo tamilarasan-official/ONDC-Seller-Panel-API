@@ -1,5 +1,14 @@
 import { Category } from 'src/category/entities/category.entity';
-import { CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, OneToMany, OneToOne, UpdateDateColumn } from 'typeorm';
+import {
+  CreateDateColumn,
+  Entity,
+  Index,
+  JoinColumn,
+  ManyToOne,
+  OneToMany,
+  OneToOne,
+  UpdateDateColumn,
+} from 'typeorm';
 import { Column, PrimaryGeneratedColumn } from 'typeorm';
 import { StoreAddress } from './store-address.entity';
 import { StoreBankDetail } from './store-bank-detail.entity';
@@ -125,9 +134,13 @@ export class Store {
   })
   products: Product[];
 
-  @OneToOne(() => StoreDeliveryChargeType, (deliveryChargeType) => deliveryChargeType.store, {
-    cascade: true,
-  })
+  @OneToOne(
+    () => StoreDeliveryChargeType,
+    (deliveryChargeType) => deliveryChargeType.store,
+    {
+      cascade: true,
+    },
+  )
   @JoinColumn({ name: 'store_delivery_charge_type_id' })
   deliveryType: StoreDeliveryChargeType;
 
@@ -147,10 +160,14 @@ export class Store {
 
   @OneToMany(() => Attribute, (attribute) => attribute.store)
   attributes: Attribute[];
-  @OneToMany(() => ProductCategory, (productCategory) => productCategory.store, {
-    cascade: true,
-    eager: true,
-  })
+  @OneToMany(
+    () => ProductCategory,
+    (productCategory) => productCategory.store,
+    {
+      cascade: true,
+      eager: true,
+    },
+  )
   productCategories?: ProductCategory[];
 
   @CreateDateColumn({ type: 'timestamp', default: () => 'CURRENT_TIMESTAMP' })
@@ -166,5 +183,4 @@ export class Store {
   @ManyToOne(() => User, { nullable: true, onDelete: 'SET NULL' })
   @JoinColumn({ name: 'updated_by' })
   updated_by?: number | User;
-
 }

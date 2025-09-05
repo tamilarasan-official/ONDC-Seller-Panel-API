@@ -77,5 +77,4 @@ export class ProductVariant {
     cascade: true,
   })
   inventories: ProductInventory[];
-
 }

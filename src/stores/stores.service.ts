@@ -91,10 +91,14 @@ export class StoresService {
     @InjectRepository(UserStore)
     private readonly userStoreRepository: Repository<UserStore>,
     @InjectRepository(ProductCategory)
-    private readonly productCategoryRepository: Repository<ProductCategory>
-  ) { }
+    private readonly productCategoryRepository: Repository<ProductCategory>,
+  ) {}
 
-  async create(createStoreDto: CreateStoreDto, files: Express.Multer.File[], user?: any) {
+  async create(
+    createStoreDto: CreateStoreDto,
+    files: Express.Multer.File[],
+    user?: any,
+  ) {
     const queryRunner = this.dataSource.createQueryRunner();
     await queryRunner.connect();
     await queryRunner.startTransaction();
@@ -103,13 +107,10 @@ export class StoresService {
       if (createStoreDto.address) {
         const existingAddress = await queryRunner.manager
           .createQueryBuilder(User, 'user')
-          .where(
-            'user.phone_number = :phone_number OR user.email = :email',
-            {
-              phone_number: createStoreDto.address.owner_phone_number,
-              email: createStoreDto.address.owner_email,
-            },
-          )
+          .where('user.phone_number = :phone_number OR user.email = :email', {
+            phone_number: createStoreDto.address.owner_phone_number,
+            email: createStoreDto.address.owner_email,
+          })
           .setLock('pessimistic_read')
           .getOne();
 
@@ -540,7 +541,7 @@ export class StoresService {
         const allowedMimeTypes = ['image/jpeg', 'image/png', 'application/pdf'];
         const maxFileSize = 2 * 1024 * 1024;
 
-        let kycDocument =
+        const kycDocument =
           store.kycDocument ||
           this.storeKYCDocumentRepository.create({ store });
 
@@ -648,9 +649,8 @@ export class StoresService {
     limit: number = 10,
     filters?: FilterDto,
     group?: string,
-    user?: any
+    user?: any,
   ): Promise<ResponseDto<any>> {
-
     const queryBuilder = this.storeRepository.createQueryBuilder('store');
 
     if (group === 'all') {
@@ -683,10 +683,13 @@ export class StoresService {
     }
 
     if (filters?.from_date && filters?.to_date) {
-      queryBuilder.andWhere('store.created_at BETWEEN :from_date AND :to_date', {
-        from_date: filters.from_date,
-        to_date: filters.to_date,
-      });
+      queryBuilder.andWhere(
+        'store.created_at BETWEEN :from_date AND :to_date',
+        {
+          from_date: filters.from_date,
+          to_date: filters.to_date,
+        },
+      );
     }
 
     queryBuilder.orderBy('store.id', 'DESC');
@@ -767,14 +770,16 @@ export class StoresService {
 
       if (category?.productCategories?.length) {
         for (const productCategory of category.productCategories) {
-          const detailedCategory = await this.productCategoryRepository.findOne({
-            where: { id: productCategory.id },
-            relations: [
-              'attributes',
-              'attributes.attribute',
-              'attributes.attribute.variants',
-            ],
-          });
+          const detailedCategory = await this.productCategoryRepository.findOne(
+            {
+              where: { id: productCategory.id },
+              relations: [
+                'attributes',
+                'attributes.attribute',
+                'attributes.attribute.variants',
+              ],
+            },
+          );
 
           Object.assign(productCategory, detailedCategory);
         }
@@ -804,7 +809,7 @@ export class StoresService {
     storeId: number,
     updateStoreDto: UpdateStoreDto,
     files: Express.Multer.File[],
-    user?: any
+    user?: any,
   ) {
     try {
       const store = await this.storeRepository.findOne({
@@ -824,7 +829,6 @@ export class StoresService {
           'config.zones.cities',
         ],
       });
-
 
       if (!store) {
         throw new BadRequestException(
@@ -882,7 +886,7 @@ export class StoresService {
 
       // Update Config
       if (updateStoreDto.config) {
-        let storeConfig =
+        const storeConfig =
           store.config || this.storeConfigRepository.create({ store });
         Object.assign(storeConfig, updateStoreDto.config);
 
@@ -963,9 +967,10 @@ export class StoresService {
         if (updateStoreDto.config.product_timings) {
           const incomingTimings = updateStoreDto.config.product_timings || [];
 
-          const existingTimings = await this.storeConfigProductTimingsRepository.find({
-            where: { config: { id: storeConfig.id } },
-          });
+          const existingTimings =
+            await this.storeConfigProductTimingsRepository.find({
+              where: { config: { id: storeConfig.id } },
+            });
 
           const existingTimingIds = existingTimings.map((t) => t.id);
           const incomingTimingIds = incomingTimings
@@ -977,7 +982,9 @@ export class StoresService {
           );
 
           if (timingsToDelete.length > 0) {
-            await this.storeConfigProductTimingsRepository.delete(timingsToDelete);
+            await this.storeConfigProductTimingsRepository.delete(
+              timingsToDelete,
+            );
           }
 
           await Promise.all(
@@ -985,9 +992,11 @@ export class StoresService {
               let timing;
 
               if (timingDto.id) {
-                timing = await this.storeConfigProductTimingsRepository.findOne({
-                  where: { id: timingDto.id },
-                });
+                timing = await this.storeConfigProductTimingsRepository.findOne(
+                  {
+                    where: { id: timingDto.id },
+                  },
+                );
 
                 if (!timing) {
                   throw new BadRequestException(
@@ -1007,7 +1016,9 @@ export class StoresService {
                 });
               }
 
-              return await this.storeConfigProductTimingsRepository.save(timing);
+              return await this.storeConfigProductTimingsRepository.save(
+                timing,
+              );
             }),
           );
         }
@@ -1015,7 +1026,7 @@ export class StoresService {
 
       // Update Store Timing
       if (updateStoreDto.timing) {
-        let storeTiming =
+        const storeTiming =
           store.timing || this.storeTimingRepository.create({ store });
         Object.assign(storeTiming, updateStoreDto.timing);
         await this.storeTimingRepository.save(storeTiming);
@@ -1100,7 +1111,7 @@ export class StoresService {
 
       // Update Bank Details
       if (updateStoreDto.bankDetail) {
-        let bankDetail =
+        const bankDetail =
           store.bankDetail || this.storeBankDetailRepository.create({ store });
         Object.assign(bankDetail, updateStoreDto.bankDetail);
         await this.storeBankDetailRepository.save(bankDetail);
@@ -1120,7 +1131,7 @@ export class StoresService {
         const allowedMimeTypes = ['image/jpeg', 'image/png', 'application/pdf'];
         const maxFileSize = 2 * 1024 * 1024;
 
-        let kycDocument =
+        const kycDocument =
           store.kycDocument ||
           this.storeKYCDocumentRepository.create({ store });
 

@@ -39,7 +39,7 @@ export class LocationsService {
       order: { state: 'ASC' },
     });
 
-    if(locations.length === 0) {
+    if (locations.length === 0) {
       throw new BadRequestException(
         new ResponseDto(false, 'No states found.', 404),
       );
@@ -68,7 +68,7 @@ export class LocationsService {
       order: { city: 'ASC' },
     });
 
-    if(locations.length === 0) {
+    if (locations.length === 0) {
       throw new BadRequestException(
         new ResponseDto(false, 'No cities found.', 404),
       );
@@ -84,7 +84,6 @@ export class LocationsService {
   }
 
   async listPincodesByCity(city: string) {
-    
     if (!city || !/^[a-zA-Z\s]+$/.test(city)) {
       throw new BadRequestException(
         new ResponseDto(false, 'Invalid city.', 404),
@@ -96,7 +95,7 @@ export class LocationsService {
       order: { pincode: 'ASC' },
     });
 
-    if(locations.length === 0) {
+    if (locations.length === 0) {
       throw new BadRequestException(
         new ResponseDto(false, 'No pincodes found.', 404),
       );

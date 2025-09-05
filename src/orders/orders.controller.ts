@@ -19,20 +19,20 @@ import {
 
 @Controller('orders')
 export class OrdersController {
-  constructor(private readonly ordersService: OrdersService) { }
+  constructor(private readonly ordersService: OrdersService) {}
 
   @Post()
   create(@Body() createOrderDto: CreateOrderDto) {
     return this.ordersService.create(createOrderDto);
   }
 
-  @Get()
+  @Post('list')
   findAll(
-    @Query('page') page: number = 1,
-    @Query('limit') limit: number = 10,
-    @Query('store_id') storeId: number,
-    @Query() filters
+    @Body() body: any,
   ) {
+    const page = Number(body?.page) || 1;
+    const limit = Number(body?.limit) || 10;
+    const filters = body;
     return this.ordersService.findAll(page, limit, filters);
   }
 

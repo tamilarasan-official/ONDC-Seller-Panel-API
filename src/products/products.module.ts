@@ -44,11 +44,11 @@ import { ProductAdditionalInformation } from './entities/product-additional-info
       ProductAttribute,
       CategoryAttribute,
       ProductCategoryAttribute,
-      ProductAdditionalInformation
+      ProductAdditionalInformation,
     ]),
     FieldAttributeModule,
     CustomizationCategoriesModule,
-    UploadModule
+    UploadModule,
   ],
   controllers: [ProductsController],
   providers: [ProductsService],

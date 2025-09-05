@@ -4,7 +4,11 @@ import { ProductsService } from 'src/products/products.service';
 import { OrdersService } from 'src/orders/orders.service';
 import { ResponseDto } from 'src/shared/response.dto';
 import { InvoicesService } from 'src/invoices/invoices.service';
-import { INVOICE_STATUS, ORDER_STATUS, STORE_STATUS } from 'src/config/constants';
+import {
+  INVOICE_STATUS,
+  ORDER_STATUS,
+  STORE_STATUS,
+} from 'src/config/constants';
 import { FilterDto } from './dto/create-filter.dto';
 import { ProductCategory } from 'src/product-categories/entities/product-category.entity';
 import { Repository } from 'typeorm';
@@ -14,7 +18,6 @@ import { Category } from 'src/category/entities/category.entity';
 
 @Injectable()
 export class FiltersService {
-
   constructor(
     @InjectRepository(Category)
     private readonly categoryRepository: Repository<Category>,
@@ -27,67 +30,67 @@ export class FiltersService {
     private readonly productCategoryRepository: Repository<ProductCategory>,
 
     @InjectRepository(Store)
-    private readonly storeRepository: Repository<Store>
+    private readonly storeRepository: Repository<Store>,
+  ) {}
 
-  ) { }
-
-  async applyFilters(filter: FilterDto, user?: any): Promise<ResponseDto<any>> {
-
-    const page = filter.page ?? 1;
-    const limit = filter.limit ?? 10;
+  async applyFilters(filter: FilterDto, req?: any): Promise<ResponseDto<any>> {
 
     switch (filter.entity) {
       case 'store': {
-        const storeData: any = await this.storeService.findAll(
-          page,
-          limit,
-          filter,
-          filter.group,
-          user
-        );
-
+        const response = await fetch(`${process.env.BACKEND_BASE_URL}/stores/list` , {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: req?.headers?.authorization ?? '',
+          },
+          body: JSON.stringify(filter),
+        });
+        const storeData = await response.json();
         return new ResponseDto(true, 'Fetched successfully', 200, {
           data: storeData.data.stores,
         });
       }
 
       case 'product': {
-        const productData: any = await this.productService.findAll(
-          page,
-          limit,
-          filter,
-          filter.group,
-          filter.store_id,
-          filter.type
-        );
-
+        const response = await fetch(`${process.env.BACKEND_BASE_URL}/products/list` , {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: req?.headers?.authorization ?? '',
+          },
+          body: JSON.stringify(filter),
+        });
+        const productData = await response.json();
         return new ResponseDto(true, 'Fetched successfully', 200, {
           data: productData.data.products,
         });
       }
 
       case 'order': {
-        const orderData: any = await this.orderService.findAll(
-          page,
-          limit,
-          filter,
-          filter.store_id
-        );
-
+        const response = await fetch(`${process.env.BACKEND_BASE_URL}/orders/list` , {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: req?.headers?.authorization ?? '',
+          },
+          body: JSON.stringify(filter),
+        });
+        const orderData = await response.json();
         return new ResponseDto(true, 'Fetched successfully', 200, {
           data: orderData.data.orders,
         });
       }
 
       case 'invoice': {
-        const invoiceData: any = await this.invoiceService.findAll(
-          page,
-          limit,
-          filter,
-          filter.type,
-          filter.store_id
-        );
-
+        const response = await fetch(`${process.env.BACKEND_BASE_URL}/invoices/list` , {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: req?.headers?.authorization ?? '',
+          },
+          body: JSON.stringify(filter),
+        });
+        const invoiceData = await response.json();
         return new ResponseDto(true, 'Fetched successfully', 200, {
           data: invoiceData.data.invoice,
         });
@@ -129,9 +132,11 @@ export class FiltersService {
         .where('store.id IN (:...ids)', { ids: storeIds })
         .getRawMany();
 
-      const categoryIdList = categoryIds.map(c => c.id);
+      const categoryIdList = categoryIds.map((c) => c.id);
 
-      qb.where('category.id IN (:...categoryIds)', { categoryIds: categoryIdList });
+      qb.where('category.id IN (:...categoryIds)', {
+        categoryIds: categoryIdList,
+      });
     }
 
     productCategoryOptions = await qb.getRawMany();

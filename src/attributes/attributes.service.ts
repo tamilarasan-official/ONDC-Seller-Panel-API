@@ -20,8 +20,7 @@ export class AttributesService {
 
     @InjectRepository(Store)
     private readonly storeRepository: Repository<Store>,
-
-  ) { }
+  ) {}
 
   async create(createAttributeDto: CreateAttributeDto) {
     const { variants, store_id, ...restDto } = createAttributeDto;
@@ -34,7 +33,7 @@ export class AttributesService {
       if (!store) {
         return new ResponseDto(false, 'Store not found', 404);
       }
-    } 
+    }
 
     const attribute: any = this.attributeRepository.create({
       ...restDto,
@@ -48,7 +47,7 @@ export class AttributesService {
         this.variantRepository.create({
           ...variant,
           attribute,
-        })
+        }),
       );
       await this.variantRepository.save(variantEntities);
     }
@@ -65,7 +64,6 @@ export class AttributesService {
     return new ResponseDto(true, 'Attribute created successfully', 201, result);
   }
 
-
   async findAll(user?: any) {
     let attributes;
 
@@ -73,7 +71,7 @@ export class AttributesService {
       attributes = await this.attributeRepository.find({
         where: {
           store: {
-            id: In(user.stores)
+            id: In(user.stores),
           },
         },
         relations: ['variants'],

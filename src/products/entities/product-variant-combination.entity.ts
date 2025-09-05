@@ -1,26 +1,25 @@
-import { Entity, ManyToOne, OneToMany, PrimaryGeneratedColumn } from "typeorm";
-import { ProductVariant } from "./product-variants.entity";
-import { Variant } from "src/attributes/entities/variant.entity";
-import { Attribute } from "src/attributes/entities/attribute.entity";
+import { Entity, ManyToOne, OneToMany, PrimaryGeneratedColumn } from 'typeorm';
+import { ProductVariant } from './product-variants.entity';
+import { Variant } from 'src/attributes/entities/variant.entity';
+import { Attribute } from 'src/attributes/entities/attribute.entity';
 
 @Entity()
-
 export class ProductVariantCombination {
-    @PrimaryGeneratedColumn()
-    id: number;
+  @PrimaryGeneratedColumn()
+  id: number;
 
-    @ManyToOne(() => ProductVariant, (variant) => variant.combinations, {
-        onDelete: 'CASCADE',
-    })
-    productVariant: ProductVariant;
+  @ManyToOne(() => ProductVariant, (variant) => variant.combinations, {
+    onDelete: 'CASCADE',
+  })
+  productVariant: ProductVariant;
 
-    @ManyToOne(() => Variant, {
-        onDelete: 'CASCADE',
-    })
-    variant: Variant;
+  @ManyToOne(() => Variant, {
+    onDelete: 'CASCADE',
+  })
+  variant: Variant;
 
-    @ManyToOne(() => Attribute, {
-        onDelete: 'CASCADE',
-    })
-    attribute: Attribute;
+  @ManyToOne(() => Attribute, {
+    onDelete: 'CASCADE',
+  })
+  attribute: Attribute;
 }

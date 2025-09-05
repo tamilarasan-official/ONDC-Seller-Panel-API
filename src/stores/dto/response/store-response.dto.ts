@@ -1,4 +1,4 @@
-import { CategoryViewResponseDto } from "src/category/dto/response/category-response.dto";
+import { CategoryViewResponseDto } from 'src/category/dto/response/category-response.dto';
 
 export class StoreListResponseDto {
   id: number;
@@ -8,7 +8,7 @@ export class StoreListResponseDto {
   phone_number: string;
   email: string;
   status: string;
-  category: CategoryViewResponseDto
+  category: CategoryViewResponseDto;
   is_kyc_verified: boolean;
 }
 

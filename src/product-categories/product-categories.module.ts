@@ -10,9 +10,17 @@ import { ProductCategoryAttribute } from './entities/product-category-attribute.
 import { Store } from 'src/stores/entities/store.entity';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([ProductCategory, Category, Attribute, ProductCategoryAttribute, Store])],
+  imports: [
+    TypeOrmModule.forFeature([
+      ProductCategory,
+      Category,
+      Attribute,
+      ProductCategoryAttribute,
+      Store,
+    ]),
+  ],
   controllers: [ProductCategoriesController],
   providers: [ProductCategoriesService, UploadService],
-  exports: [ProductCategoriesService]
+  exports: [ProductCategoriesService],
 })
 export class ProductCategoriesModule {}

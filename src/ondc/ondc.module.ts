@@ -11,4 +11,4 @@ import { Product } from 'src/products/entities/product.entity';
   providers: [OndcService],
   exports: [OndcService],
 })
-export class OndcModule {} 
+export class OndcModule {}

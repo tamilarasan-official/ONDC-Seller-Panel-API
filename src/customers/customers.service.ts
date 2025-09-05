@@ -23,7 +23,7 @@ export class CustomersService {
   async findAll(page: number = 1, limit: number = 10, user?: any) {
     const where: any = {};
 
-    let customerWhere: any = {};
+    const customerWhere: any = {};
 
     if (
       user &&
