@@ -22,7 +22,13 @@ import { StoreKYCDocument } from './entities/store-kyc-document.entity';
 import { StoreTiming } from './entities/store-timing.entity';
 import { StoreAvailableDay } from './entities/store-available-day.entity';
 import { StoreHoliday } from './entities/store-holiday.entity';
-import { DAYS, DELIVERY_TYPES, UserRole } from 'src/config/constants';
+import { 
+  DAYS, 
+  DELIVERY_TYPES, 
+  DELIVERY_CHARGE_TYPE,
+  DELIVERY_CHARGE_ACQUIRED_BY,
+  UserRole 
+} from 'src/config/constants';
 import { StoreConfig } from './entities/store-config.entity';
 import { StoreConfigPincode } from './entities/store-config-pincode.entity';
 import path from 'path';
@@ -753,6 +759,26 @@ export class StoresService {
           (type) => type.id === config.delivery_type,
         )?.name as unknown as number;
 
+        config.delivery_charge_type = DELIVERY_CHARGE_TYPE.find(
+          (type) => type.id === config.delivery_charge_type,
+        )?.name as unknown as number;
+
+        config.delivery_charges_acquired_by = DELIVERY_CHARGE_ACQUIRED_BY.find(
+          (type) => type.id === config.delivery_charges_acquired_by,
+        )?.name as unknown as number;
+
+        // Apply conditional logic for zones and cities
+        if (config.zones) {
+          config.zones = config.zones.map(zone => ({
+            ...zone,
+            cities: zone.cities && zone.cities.map(city => ({
+              ...city,
+              charge_mode: city.charge_mode,
+              fixed_charge: city.fixed_charge
+            }))
+          }));
+        }
+
         store.config = config;
       }
     }
@@ -953,6 +979,8 @@ export class StoresService {
                     return this.storeConfigZoneCityRepository.create({
                       name: city.name,
                       pincodes,
+                      charge_mode: city.charge_mode || 'FREE',
+                      fixed_charge: city.fixed_charge || 0,
                     });
                   }),
                 );

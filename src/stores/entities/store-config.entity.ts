@@ -31,6 +31,12 @@ export class StoreConfig {
   @Column({ type: 'integer', nullable: false })
   delivery_type: number;
 
+  @Column({ type: 'integer', nullable: false, default: 1 })
+  delivery_charge_type: number;
+
+  @Column({ type: 'integer', nullable: false, default: 1 })
+  delivery_charges_acquired_by: number;
+
   @Column({ type: 'varchar', length: 255, nullable: true })
   delivery_tat: string;
 

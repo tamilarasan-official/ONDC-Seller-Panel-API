@@ -10,6 +10,8 @@ import { ProductSearchDto, StoreSearchDto } from './dto/search.dto';
 import {
   DAYS,
   DELIVERY_TYPES,
+  DELIVERY_CHARGE_TYPE,
+  DELIVERY_CHARGE_ACQUIRED_BY,
   DELIVERY_CHARGE_TYPES,
 } from 'src/config/constants';
 import { Product } from 'src/products/entities/product.entity';
@@ -119,6 +121,22 @@ export class OndcService {
         delivery_type: DELIVERY_TYPES.find(
           (type) => type.id === store.config.delivery_type,
         )?.name as unknown as number,
+        delivery_charge_type: DELIVERY_CHARGE_TYPE.find(
+          (type) => type.id === store.config.delivery_charge_type,
+        )?.name as unknown as number,
+        delivery_charges_acquired_by: DELIVERY_CHARGE_ACQUIRED_BY.find(
+          (type) => type.id === store.config.delivery_charges_acquired_by,
+        )?.name as unknown as number,
+        zones: store.config.zones && store.config.zones.map(zone => ({
+          ...zone,
+          cities: zone.cities && zone.cities.map(city => ({
+            id: city.id,
+            name: city.name,
+            pincodes: city.pincodes,
+            charge_mode: city.charge_mode,
+            fixed_charge: city.fixed_charge
+          }))
+        }))
       },
       deliveryType: store.deliveryType && {
         ...store.deliveryType,

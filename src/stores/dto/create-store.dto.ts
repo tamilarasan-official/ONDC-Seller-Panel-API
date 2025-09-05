@@ -184,6 +184,16 @@ export class StoreConfigDto {
   @IsOptional()
   delivery_type: number;
 
+  @IsNumber()
+  @Type(() => Number)
+  @IsOptional()
+  delivery_charge_type: number;
+
+  @IsNumber()
+  @Type(() => Number)
+  @IsOptional()
+  delivery_charges_acquired_by: number;
+
   @IsString()
   @IsOptional()
   delivery_tat?: string;
@@ -220,6 +230,22 @@ export class StoreZoneCityDto {
   @IsOptional()
   @IsString({ each: true })
   pincodes: string[];
+
+  @IsEnum(['FREE', 'FIXED', 'API'])
+  @IsOptional()
+  charge_mode?: string;
+
+  @ValidateIf((o) => o.charge_mode === 'FIXED')
+  @IsNumber()
+  @Type(() => Number)
+  @IsNotEmpty({ message: 'Fixed charge is required when charge mode is FIXED' })
+  @Transform(({ obj, value }) => {
+    if (obj.charge_mode !== 'FIXED') {
+      return 0;
+    }
+    return value;
+  })
+  fixed_charge?: number;
 }
 
 export class StoreZoneDto {

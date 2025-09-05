@@ -21,6 +21,24 @@ interface Day {
   key: string;
 }
 
+interface DeliveryChargeType {
+  id: number;
+  name: string;
+  key: string;
+}
+
+interface DeliveryChargeAcquiredBy {
+  id: number;
+  name: string;
+  key: string;
+}
+
+interface ChargeMode {
+  id: string;
+  name: string;
+  key: string;
+}
+
 export const PAYMENT_METHODS: PaymentMethod[] = [
   { id: 1, name: 'cash' },
   {
@@ -39,6 +57,23 @@ export const DELIVERY_TYPES: DeliveryType[] = [
   { id: 1, name: 'Hyper Local', key: 'hyperlocal' },
   { id: 2, name: 'Inter City', key: 'inter-city' },
   { id: 3, name: 'Pan India', key: 'pan-india' },
+];
+
+export const DELIVERY_CHARGE_TYPE: DeliveryChargeType[] = [
+  { id: 1, name: 'Store Delivery', key: 'store_delivery' },
+  { id: 2, name: 'Partner Delivery', key: 'partner_delivery' },
+  { id: 3, name: 'Ondc Delivery', key: 'ondc_delivery' },
+];
+
+export const DELIVERY_CHARGE_ACQUIRED_BY: DeliveryChargeAcquiredBy[] = [
+  { id: 1, name: 'Buyer', key: 'buyer' },
+  { id: 2, name: 'Seller', key: 'seller' },
+];
+
+export const CHARGE_MODES: ChargeMode[] = [
+  { id: 'FREE', name: 'Free', key: 'free' },
+  { id: 'FIXED', name: 'Fixed', key: 'fixed' },
+  { id: 'API', name: 'API', key: 'api' },
 ];
 
 export const DAYS: Day[] = [
