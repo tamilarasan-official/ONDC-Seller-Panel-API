@@ -772,9 +772,7 @@ export class StoresService {
           config.zones = config.zones.map(zone => ({
             ...zone,
             cities: zone.cities && zone.cities.map(city => ({
-              ...city,
-              charge_mode: city.charge_mode,
-              fixed_charge: city.fixed_charge
+              ...city
             }))
           }));
         }
