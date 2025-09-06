@@ -130,11 +130,7 @@ export class OndcService {
         zones: store.config.zones && store.config.zones.map(zone => ({
           ...zone,
           cities: zone.cities && zone.cities.map(city => ({
-            id: city.id,
-            name: city.name,
-            pincodes: city.pincodes,
-            charge_mode: city.charge_mode,
-            fixed_charge: city.fixed_charge
+            ...city
           }))
         }))
       },
