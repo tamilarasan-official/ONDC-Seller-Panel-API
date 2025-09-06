@@ -42,6 +42,14 @@ export class UpdateStoreConfigDto {
   @IsOptional()
   delivery_type: number;
 
+  @IsNumber()
+  @IsOptional()
+  delivery_charge_type: number;
+
+  @IsNumber()
+  @IsOptional()
+  delivery_charges_acquired_by: number;
+
   @IsString()
   @IsOptional()
   delivery_tat?: string;
