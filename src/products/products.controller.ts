@@ -42,17 +42,23 @@ export class ProductsController {
   }
 
   @UseGuards(JwtAuthGuard)
-  @Post('list')
+  @Post()
   findAll(
-    @Body() body: any,
+    @Query('page') page: number = 1,
+    @Query('limit') limit: number = 10,
+    @Query('type') type: string = 'bill',
+    @Query('store_id') store_id: number,
+    @Query('group') group: string,
+    @Query() filters?,
   ) {
-    const page = Number(body?.page) || 1;
-    const limit = Number(body?.limit) || 10;
-    const type = body?.type ?? 'bill';
-    const store_id = body?.store_id;
-    const group = body?.group;
-    const filters = body;
-    return this.productsService.findAll(page, limit, filters, group, store_id, type);
+    return this.productsService.findAll(
+      page,
+      limit,
+      filters,
+      group,
+      store_id,
+      type,
+    );
   }
 
   @Get(':id')

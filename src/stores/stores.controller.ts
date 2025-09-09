@@ -21,7 +21,7 @@ import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 
 @Controller('stores')
 export class StoresController {
-  constructor(private readonly storesService: StoresService) {}
+  constructor(private readonly storesService: StoresService) { }
 
   @UseGuards(JwtAuthGuard)
   @Post()
@@ -44,15 +44,15 @@ export class StoresController {
   }
 
   @UseGuards(JwtAuthGuard)
-  @Post('list')
+  @Get()
   findAll(
-    @Body() filter: any,
+    @Query('page') page: number = 1,
+    @Query('limit') limit: number = 10,
+    @Query() filters,
+    @Query('group') group,
     @Req() req,
   ) {
-    const page = Number(filter?.page) || 1;
-    const limit = Number(filter?.limit) || 10;
-    const group = filter?.group;
-    return this.storesService.findAll(page, limit, filter, group, req.user);
+    return this.storesService.findAll(page, limit, filters, group, req.user);
   }
 
   @Get(':id')

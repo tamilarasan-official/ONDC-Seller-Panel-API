@@ -523,8 +523,8 @@ export class InvoicesService {
   }
 
   async findAll(
-    page: number,
-    limit: number,
+    page: number = 1,
+    limit: number = 10,
     filters?: FilterDto,
     type?: string,
     store_id?: number,

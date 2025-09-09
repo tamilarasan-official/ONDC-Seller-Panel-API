@@ -21,7 +21,7 @@ export class FiltersController {
   @UseGuards(JwtAuthGuard)
   @Post()
   applyFilters(@Body() filter: FilterDto, @Req() req) {
-    return this.filtersService.applyFilters(filter, req);
+    return this.filtersService.applyFilters(filter, req.user);
   }
 
   @UseGuards(JwtAuthGuard)
