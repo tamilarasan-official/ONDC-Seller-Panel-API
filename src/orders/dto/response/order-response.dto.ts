@@ -6,6 +6,17 @@ export class OrderListResponseDto {
   total_amount: number;
   status: string;
   payment_method: string;
+  order_through: string;
+  delivery_type: string;
+  payment_status: string;
+  external_order_id: string;
+  tax_amount: number;
+  discount_amount: number;
+  sub_total: number;
+  shipping_charge: number;
+  cgst: number;
+  sgst: number;
+  igst: number;
   customer: CustomerResponseDto;
   order_items: OrderItemResponseDto[];
 }

@@ -15,6 +15,7 @@ import { OrderItem } from './order-item.entity';
 import { CustomerShippingAddress } from 'src/customers/entities/customer-shipping-address.entity';
 import { Customer } from 'src/customers/entities/customer.entity';
 import { Invoice } from 'src/invoices/entities/invoice.entity';
+import { AuditLog } from 'src/audit-logs/entities/audit-log.entity';
 
 @Entity()
 export class Order {
@@ -102,6 +103,11 @@ export class Order {
   })
   invoices: Invoice[];
 
+  @OneToMany(() => AuditLog, (timeline) => timeline.order, {
+    cascade: true,
+  })
+  timeline: AuditLog[];
+  
   @CreateDateColumn({ type: 'timestamp' })
   created_at: Date;
 

@@ -537,6 +537,8 @@ export class InvoicesService {
       .leftJoinAndSelect('order_item.product', 'product')
       .leftJoinAndSelect('order.customer', 'customer')
       .leftJoinAndSelect('customer.billing_address', 'billing_address')
+      .leftJoinAndSelect('order.shipping_address', 'shipping_address')
+      .leftJoinAndSelect('invoice.cancel_reason', 'cancel_reason')
       .leftJoinAndSelect('order.store', 'store');
 
     switch (type) {
@@ -602,6 +604,10 @@ export class InvoicesService {
         'invoice_items.return_reason',
         'order.customer',
         'order.shipping_address',
+        'order.timeline',
+        'order.timeline.store',
+        'order.timeline.invoice',
+        'order.timeline.order',
       ],
     });
 
