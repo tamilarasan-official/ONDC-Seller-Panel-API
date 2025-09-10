@@ -54,6 +54,8 @@ import { User } from 'src/users/entities/user.entity';
 import { UserResponseDto } from 'src/users/dto/response/user-response.dto';
 import { ProductVariant } from 'src/products/entities/product-variants.entity';
 import { ProductAddon } from 'src/products/entities/product-addon.entity';
+import { AuditLog } from 'src/audit-logs/entities/audit-log.entity';
+import { AuditLogResponseDto } from 'src/audit-logs/dto/response/audit-log-response.dto';
 
 export class DtoFactory {
   static storeListDto(store: Store): StoreListResponseDto {
@@ -211,6 +213,17 @@ export class DtoFactory {
       total_amount: order.total_amount,
       status: order.status,
       payment_method: order.payment_method,
+      order_through: order.order_through,
+      delivery_type: order.delivery_type,
+      payment_status: order.payment_status,
+      external_order_id: order.external_order_id,
+      tax_amount: order.tax_amount,
+      discount_amount: order.discount_amount,
+      sub_total: order.sub_total,
+      shipping_charge: order.shipping_charge,
+      cgst: order.cgst,
+      sgst: order.sgst,
+      igst: order.igst,
       customer: this.customerListDto(order.customer),
       order_items: this.orderItemDtoArray(order.order_items),
     };
@@ -334,6 +347,24 @@ export class DtoFactory {
       reason: orderReturnReason.reason,
     };
   }
+
+  static auditLogDto(auditLog: AuditLog): AuditLogResponseDto {
+    return {
+      id: auditLog.id,
+      type: auditLog.type,
+      store_id: auditLog.store?.id,
+      order_id: auditLog.order?.id,
+      invoice_id: auditLog.invoice?.id,
+      status: auditLog.status,
+      created_at: auditLog.created_at,
+      updated_at: auditLog.updated_at,
+    };
+  }
+
+  static auditLogDtoArray(auditLogs: AuditLog[]): AuditLogResponseDto[] {
+    return auditLogs.map((auditLog) => this.auditLogDto(auditLog));
+  }
+
   static async invoiceDto(invoice: Invoice): Promise<InvoiceResponseDto> {
     const invoiceItems = invoice.invoice_items || [];
     const { summary } = await this.itemPriceCalculation(invoiceItems);
@@ -363,6 +394,7 @@ export class DtoFactory {
       ),
       external_reference_value: invoice.external_reference_value,
       is_from_buyer: invoice.is_from_buyer,
+      timeline: this.auditLogDtoArray(invoice.order.timeline),
     };
   }
 
@@ -385,7 +417,17 @@ export class DtoFactory {
       payment_method: invoice.order.payment_method,
       invoice_date: invoice.created_at,
       status: invoice.status,
+      type: invoice.type,
+      sub_total: summary.sub_total,
+      tax_amount: summary.total_tax,
+      discount_amount: summary.discount_total,
+      cgst: summary.cgst,
+      sgst: summary.sgst,
+      items: await Promise.all(invoiceItems.map((item) => this.invoiceItemDto(item))),
+      customer: this.customerListDto(invoice.order.customer),
+      shipping: this.customerShippingAddressDto(invoice.order.shipping_address),
       total_amount: summary.total,
+      cancel_reason: this.orderCancelReasonDto(invoice.cancel_reason),
     };
   }
 

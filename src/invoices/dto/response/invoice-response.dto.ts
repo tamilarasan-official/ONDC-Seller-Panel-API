@@ -2,6 +2,7 @@ import { CustomerResponseDto } from 'src/customers/dto/response/customer-respons
 import { OrderCancelReasonResponseDto } from 'src/order-cancel-reasons/dto/response/order-cancel-reason-response.dto';
 import { OrderReturnReasonResponseDto } from 'src/order-return-reasons/dto/response/order-return-reason-response.dto';
 import { ShippingAddressResponseDto } from 'src/orders/dto/response/order-response.dto';
+import { AuditLogResponseDto } from 'src/audit-logs/dto/response/audit-log-response.dto';
 
 export class InvoiceResponseDto {
   id: number;
@@ -24,6 +25,7 @@ export class InvoiceResponseDto {
   items: InvoiceItemResponseDto[];
   external_reference_value: string;
   is_from_buyer: boolean;
+  timeline: AuditLogResponseDto[];
 }
 
 export class InvoiceItemResponseDto {
@@ -54,4 +56,14 @@ export class InvoiceListResponseDto {
   invoice_date: Date;
   total_amount: number;
   status: string;
+  type: string;
+  sub_total: number;
+  tax_amount: number;
+  discount_amount: number;
+  cgst: number;
+  sgst: number;
+  items: InvoiceItemResponseDto[];
+  customer: CustomerResponseDto;
+  shipping: ShippingAddressResponseDto;
+  cancel_reason?: OrderCancelReasonResponseDto | null;
 }
