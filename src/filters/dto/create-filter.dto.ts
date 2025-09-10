@@ -19,6 +19,18 @@ export class FilterDto {
   category_id?: string[];
 
   @IsOptional()
+  @IsString()
+  group?: string;
+
+  @IsOptional()
+  @IsNumber()
+  store_id?: number;
+
+  @IsOptional()
+  @IsString()
+  type?: string;
+
+  @IsOptional()
   @IsNumber()
   page?: number;
 
