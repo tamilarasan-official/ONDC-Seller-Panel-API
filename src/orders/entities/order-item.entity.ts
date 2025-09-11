@@ -51,6 +51,9 @@ export class OrderItem {
   @Column({ type: 'varchar', length: 255 })
   product_name: string;
 
+  @Column({ type: 'varchar', length: 100, nullable: true })
+  product_type: string;
+
   @Column({ type: 'integer', nullable: false })
   quantity: number;
 
