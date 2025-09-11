@@ -25,6 +25,7 @@ import { Order } from 'src/orders/entities/order.entity';
 import { Attribute } from 'src/attributes/entities/attribute.entity';
 import { ProductCategory } from 'src/product-categories/entities/product-category.entity';
 import { User } from 'src/users/entities/user.entity';
+import { StoreSettlement } from 'src/settlements/entities/store-settlement.entity';
 
 @Entity()
 export class Store {
@@ -169,6 +170,9 @@ export class Store {
     },
   )
   productCategories?: ProductCategory[];
+
+  @OneToMany(() => StoreSettlement, (settlement) => settlement.store)
+  settlements: StoreSettlement[];
 
   @CreateDateColumn({ type: 'timestamp', default: () => 'CURRENT_TIMESTAMP' })
   created_at: Date;

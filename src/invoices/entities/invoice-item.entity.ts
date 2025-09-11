@@ -44,4 +44,13 @@ export class InvoiceItem {
 
   @Column({ type: 'text', nullable: true })
   return_image: string;
+
+  @Column({ type: 'integer', default: 0 })
+  return_window: number;
+
+  @Column({ type: 'boolean', default: false })
+  is_returnable: boolean;
+
+  @Column({ type: 'boolean', default: false })
+  is_cancellable: boolean;
 }

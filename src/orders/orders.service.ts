@@ -79,7 +79,7 @@ export class OrdersService {
     private readonly stockService: StockService,
 
     private readonly mailService: MailService,
-  ) {}
+  ) { }
 
   async create(createOrderDto: CreateOrderDto) {
     const order = this.orderRepository.create(createOrderDto);
@@ -979,4 +979,5 @@ export class OrdersService {
 
     return new ResponseDto(true, 'Invoice Created Successfully', 200);
   }
+
 }

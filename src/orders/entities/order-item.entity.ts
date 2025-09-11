@@ -86,4 +86,13 @@ export class OrderItem {
 
   @Column({ type: 'integer', default: 0 })
   returned_quantity: number;
+
+  @Column({ type: 'integer', default: 0 })
+  return_window: number;
+
+  @Column({ type: 'boolean', default: false})
+  is_returnable: boolean;
+
+  @Column({ type: 'boolean', default: false})
+  is_cancellable: boolean;
 }
