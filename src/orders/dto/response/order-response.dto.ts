@@ -9,6 +9,7 @@ export class OrderListResponseDto {
   order_through: string;
   delivery_type: string;
   payment_status: string;
+  preparation_time: string;
   external_order_id: string;
   tax_amount: number;
   discount_amount: number;
@@ -36,6 +37,7 @@ export class OrderItemResponseDto {
   product_id: number | string;
   product_image: string;
   product_name: string;
+  product_type: string;
   quantity: number;
   original_price: number;
   price: number;
@@ -63,6 +65,7 @@ export class OrderResponseDto {
   payment_status: string;
   payment_method: string;
   external_order_id: string;
+  preparation_time: string;
   tax_amount: number;
   discount_amount: number;
   sub_total: number;

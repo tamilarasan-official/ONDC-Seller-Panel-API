@@ -1,4 +1,5 @@
 import { IsEnum, IsNotEmpty, IsNumber, IsString } from 'class-validator';
+import { SettledByType } from '../entities/order-settlement.entity';
 
 export class OrderSettlementDto {
   @IsString()

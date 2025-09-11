@@ -40,6 +40,9 @@ export class StoreConfig {
   @Column({ type: 'varchar', length: 255, nullable: true })
   delivery_tat: string;
 
+  @Column({ type: 'varchar', length: 100, nullable: true })
+  order_preparation_time: string;
+
   @OneToOne(() => Store, (store) => store.config, {
     onDelete: 'CASCADE',
   })

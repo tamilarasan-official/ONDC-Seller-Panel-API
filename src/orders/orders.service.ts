@@ -9,7 +9,7 @@ import { UpdateOrderDto } from './dto/update-order.dto';
 import { CartDto } from './dto/cart.dto';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Product } from 'src/products/entities/product.entity';
-import { Repository } from 'typeorm';
+import { DataSource, Repository } from 'typeorm';
 import { Store } from 'src/stores/entities/store.entity';
 import { ResponseDto } from 'src/shared/response.dto';
 import { Order } from './entities/order.entity';
@@ -79,146 +79,168 @@ export class OrdersService {
     private readonly stockService: StockService,
 
     private readonly mailService: MailService,
+
+    private readonly dataSource: DataSource,
   ) { }
 
   async create(createOrderDto: CreateOrderDto) {
-    const order = this.orderRepository.create(createOrderDto);
+    const queryRunner = this.dataSource.createQueryRunner();
+    await queryRunner.connect();
+    await queryRunner.startTransaction();
 
-    const store = await this.storeRepository.findOne({
-      where: { id: createOrderDto.store_id },
-      relations: ['config', 'address'],
-    });
-    if (!store) {
-      throw new ResponseDto(
-        false,
-        `Store with id ${createOrderDto.store_id} not found`,
-        404,
-      );
-    }
-    order.store = store;
-    order.store_data = {
-      name: store.name,
-      logo: store.logo,
-      gst_no: store.gst_no,
-      fssai_no: store.fssai_no,
-      address: store.address,
-      gst_inclusive: store.config.is_gst_inclusive,
-    };
-
-    let customer = await this.customerRepository.findOneBy({
-      phone: createOrderDto.contact_number,
-    });
-    if (!customer) {
-      customer = this.customerRepository.create({
-        name: createOrderDto.billing.name,
-        phone: createOrderDto.billing.phone,
-        email: createOrderDto.billing.email,
+    try {
+      // Validate store exists
+      const store = await queryRunner.manager.findOne(Store, {
+        where: { id: createOrderDto.store_id },
+        relations: ['config', 'address', 'category'],
       });
-      await this.customerRepository.save(customer);
-    }
-    order.customer = customer;
+      
+      if (!store) {
+        throw new ResponseDto(
+          false,
+          `Store with id ${createOrderDto.store_id} not found`,
+          404,
+        );
+      }
+      
+      const isFoodStore = store?.category?.name.toLowerCase().includes('f&b');
 
-    const billingAddress = this.customerBillingAddressRepository.create({
-      ...createOrderDto.billing.address,
-      customer,
-    });
-    await this.customerBillingAddressRepository.save(billingAddress);
+      // Handle customer creation/retrieval
+      let customer = await queryRunner.manager.findOne(Customer, {
+        where: { phone: createOrderDto.contact_number },
+      });
+      
+      if (!customer) {
+        customer = queryRunner.manager.create(Customer, {
+          name: createOrderDto.billing.name,
+          phone: createOrderDto.billing.phone,
+          email: createOrderDto.billing.email,
+        });
+        await queryRunner.manager.save(customer);
+      }
 
-    const shippingAddress = this.customerShippingAddressRepository.create({
-      ...createOrderDto.shipping.address,
-      customer,
-      order,
-    });
-    await this.customerShippingAddressRepository.save(shippingAddress);
-    order.shipping_address = shippingAddress;
+      const preparation_time = isFoodStore ? store.config.order_preparation_time : '';
 
-    Object.assign(order, {
-      order_through: createOrderDto.order_through,
-      delivery_type: createOrderDto.delivery_type,
-      payment_method: createOrderDto.payment_method,
-      payment_status: createOrderDto.payment_status,
-      status: 'pending',
-      external_order_id: createOrderDto.external_order_no,
-      tax_amount: 0,
-      discount_amount: 0,
-      sub_total: 0,
-      shipping_charge: createOrderDto.delivery_charge || 0,
-      cgst: 0,
-      sgst: 0,
-      igst: 0,
-      total_amount: 0,
-    });
+      // Create order
+      const order = queryRunner.manager.create(Order, {
+        ...createOrderDto,
+        store,
+        customer,
+        store_data: {
+          name: store.name,
+          logo: store.logo,
+          gst_no: store.gst_no,
+          fssai_no: store.fssai_no,
+          address: store.address,
+          gst_inclusive: store.config.is_gst_inclusive,
+        },
+        order_through: createOrderDto.order_through,
+        delivery_type: createOrderDto.delivery_type,
+        payment_method: createOrderDto.payment_method,
+        payment_status: createOrderDto.payment_status,
+        status: 'pending',
+        preparation_time,
+        external_order_id: createOrderDto.external_order_no,
+        tax_amount: 0,
+        discount_amount: 0,
+        sub_total: 0,
+        shipping_charge: createOrderDto.delivery_charge || 0,
+        cgst: 0,
+        sgst: 0,
+        igst: 0,
+        total_amount: 0,
+      });
 
-    await this.orderRepository.save(order);
+      await queryRunner.manager.save(order);
 
-    const orderItems = await Promise.all(
-      createOrderDto.items.map(async (item) => {
-        let product: Product | null = null;
-        let variant: ProductVariant | null = null;
-        let addon: ProductAddon | null = null;
-        if (
-          typeof item.product_id === 'string' &&
-          item.product_id.startsWith('v-')
-        ) {
-          const [, productIdString, variantIdString] =
-            item.product_id.split('-');
-          const productId = Number(productIdString);
-          const variantId = Number(variantIdString);
+      // Create billing address
+      const billingAddress = queryRunner.manager.create(CustomerBillingAddress, {
+        ...createOrderDto.billing.address,
+        customer,
+      });
+      await queryRunner.manager.save(billingAddress);
 
-          variant = await this.productVariantRepository.findOne({
-            where: {
-              id: variantId,
-              product: { id: productId },
-            },
-            relations: ['product'],
-          });
+      // Create shipping address
+      const shippingAddress = queryRunner.manager.create(CustomerShippingAddress, {
+        ...createOrderDto.shipping.address,
+        customer,
+        order,
+      });
+      await queryRunner.manager.save(shippingAddress);
+      order.shipping_address = shippingAddress;
 
-          if (!variant) {
-            throw new ResponseDto(
-              false,
-              `Product variant with id ${item.product_id} not found`,
-              404,
-            );
+      // Create order items
+      const orderItems = await Promise.all(
+        createOrderDto.items.map(async (item) => {
+          let product: Product | null = null;
+          let variant: ProductVariant | null = null;
+          let addon: ProductAddon | null = null;
+          
+          if (
+            typeof item.product_id === 'string' &&
+            item.product_id.startsWith('v-')
+          ) {
+            const [, productIdString, variantIdString] =
+              item.product_id.split('-');
+            const productId = Number(productIdString);
+            const variantId = Number(variantIdString);
+
+            variant = await queryRunner.manager.findOne(ProductVariant, {
+              where: {
+                id: variantId,
+                product: { id: productId },
+              },
+              relations: ['product', 'product.additional_information'],
+            });
+
+            if (!variant) {
+              throw new ResponseDto(
+                false,
+                `Product variant with id ${item.product_id} not found`,
+                404,
+              );
+            }
+            product = variant.product;
+          } else if (
+            typeof item.product_id === 'string' &&
+            item.product_id.startsWith('a-')
+          ) {
+            const [, productIdString, addonIdString] = item.product_id.split('-');
+            const productId = Number(productIdString);
+            const addonId = Number(addonIdString);
+
+            addon = await queryRunner.manager.findOne(ProductAddon, {
+              where: {
+                id: addonId,
+                product: { id: productId },
+              },
+              relations: ['product', 'addon', 'addon.additional_information'],
+            });
+
+            if (!addon) {
+              throw new ResponseDto(
+                false,
+                `Product addon with id ${item.product_id} not found`,
+                404,
+              );
+            }
+
+            product = addon.product;
+          } else {
+            product = await queryRunner.manager.findOne(Product, {
+              where: {
+                fid: String(item.product_id),
+                store: { id: store.id },
+              }, relations: ['additional_information']
+            });
+            if (!product) {
+              throw new ResponseDto(
+                false,
+                `Product with id ${item.product_id} not found`,
+                404,
+              );
+            }
           }
-          product = variant.product;
-        } else if (
-          typeof item.product_id === 'string' &&
-          item.product_id.startsWith('a-')
-        ) {
-          const [, productIdString, addonIdString] = item.product_id.split('-');
-          const productId = Number(productIdString);
-          const addonId = Number(addonIdString);
-
-          addon = await this.productAddonRepository.findOne({
-            where: {
-              id: addonId,
-              product: { id: productId },
-            },
-            relations: ['product', 'addon'],
-          });
-
-          if (!addon) {
-            throw new ResponseDto(
-              false,
-              `Product addon with id ${item.product_id} not found`,
-              404,
-            );
-          }
-
-          product = addon.product;
-        } else {
-          product = await this.productRepository.findOneBy({
-            fid: String(item.product_id),
-            store: { id: store.id },
-          });
-          if (!product) {
-            throw new ResponseDto(
-              false,
-              `Product with id ${item.product_id} not found`,
-              404,
-            );
-          }
-        }
 
         if (store.config.is_stock_check) {
           let stockQuantity: number;
@@ -275,32 +297,37 @@ export class OrdersService {
         } else {
           totalPrice = basePrice * item.quantity;
         }
+        
+        const additional_information = product?.additional_information as any;
+        const product_type = isFoodStore ? additional_information?.food_type || '' : '';
+        
 
-        const orderItem = this.orderItemRepository.create({
-          product,
-          product_variant: variant ?? undefined,
-          product_addon: addon ?? undefined,
-          fid: variant ? variant.fid : addon ? addon.fid : product.fid,
-          order,
-          product_name: variant
-            ? variant.name
-            : addon
-              ? addon.addon.name
-              : product.name,
-          quantity: item.quantity,
-          original_price: originalPrice,
-          price: basePrice,
-          discount_type: product.discount_type,
-          discount_value: product.discount_value,
-          is_gst_inclusive: store.config.is_gst_inclusive,
-          gst_price: product.gst_price,
-          gst_percentage: gstPercentage,
-          total_price: totalPrice,
-        });
+          const orderItem = queryRunner.manager.create(OrderItem, {
+            product,
+            product_variant: variant ?? undefined,
+            product_addon: addon ?? undefined,
+            fid: variant ? variant.fid : addon ? addon.fid : product.fid,
+            order,
+            product_name: variant
+              ? variant.name
+              : addon
+                ? addon.addon.name
+                : product.name,
+            product_type: product_type,
+            quantity: item.quantity,
+            original_price: originalPrice,
+            price: basePrice,
+            discount_type: product.discount_type,
+            discount_value: product.discount_value,
+            is_gst_inclusive: store.config.is_gst_inclusive,
+            gst_price: product.gst_price,
+            gst_percentage: gstPercentage,
+            total_price: totalPrice,
+          });
 
-        return this.orderItemRepository.save(orderItem);
-      }),
-    );
+          return queryRunner.manager.save(orderItem);
+        }),
+      );
 
     const shippingCharge = createOrderDto.delivery_charge || 0;
     const summary = orderItems.reduce(
@@ -343,71 +370,100 @@ export class OrdersService {
         total_amount: 0,
       },
     );
-    summary.total_amount += shippingCharge;
+      summary.total_amount += shippingCharge;
 
-    Object.assign(order, {
-      sub_total: summary.sub_total,
-      discount_amount: summary.discount_amount,
-      tax_amount: summary.tax_amount,
-      cgst: summary.cgst,
-      sgst: summary.sgst,
-      total_amount: summary.total_amount,
-      shipping_charge: shippingCharge,
-    });
+      // Update order with calculated totals
+      Object.assign(order, {
+        sub_total: summary.sub_total,
+        discount_amount: summary.discount_amount,
+        tax_amount: summary.tax_amount,
+        cgst: summary.cgst,
+        sgst: summary.sgst,
+        total_amount: summary.total_amount,
+        shipping_charge: shippingCharge,
+      });
 
-    const savedOrder = await this.orderRepository.save(order);
+      const savedOrder = await queryRunner.manager.save(order);
 
-    const orderData = await this.orderRepository
-      .createQueryBuilder('order')
-      .leftJoinAndSelect('order.customer', 'customer')
-      .leftJoinAndSelect('customer.billing_address', 'billing_address')
-      .leftJoinAndSelect('order.order_items', 'order_items')
-      .leftJoinAndSelect('order_items.product', 'product')
-      .leftJoinAndSelect('order_items.product_variant', 'product_variant')
-      .leftJoinAndSelect('product_variant.product', 'variant_product')
-      .leftJoinAndSelect('order_items.product_addon', 'product_addon')
-      .leftJoinAndSelect('product_addon.product', 'addon_product')
-      .leftJoinAndSelect('product_addon.addon', 'addon')
-      .leftJoinAndSelect('order.shipping_address', 'shipping_address')
-      .where('order.id = :id', { id: savedOrder.id })
-      .orderBy('order.id', 'DESC')
-      .getOne();
+      // Auto-generate invoice if enabled
+      if (store.config.is_auto_invoice) {
+        const generateInvoiceDto: GenerateInvoiceDto = {
+          order_id: savedOrder.id,
+          items: orderItems.map((item) => ({
+            item_id: item.id,
+            product_id: item.product.id,
+            quantity: item.quantity,
+          })),
+          cancel_entire_order: false,
+          type: 'bill',
+        };
 
-    if (!orderData) {
-      throw new NotFoundException(`Order with id ${savedOrder.id} not found`);
-    }
+        await this.generateInvoice(generateInvoiceDto);
+      }
 
-    const formatOrderData = DtoFactory.orderDto(orderData);
+      // Commit the transaction
+      await queryRunner.commitTransaction();
 
-    setImmediate(() => {
-      this.mailService
-        .orderNotification(store.address.email, formatOrderData)
-        .catch((err) => {
-          console.error('Error sending order notification email:', err.message);
+      // Send notification email (after successful commit)
+      const orderData = await this.orderRepository
+        .createQueryBuilder('order')
+        .leftJoinAndSelect('order.customer', 'customer')
+        .leftJoinAndSelect('customer.billing_address', 'billing_address')
+        .leftJoinAndSelect('order.order_items', 'order_items')
+        .leftJoinAndSelect('order_items.product', 'product')
+        .leftJoinAndSelect('order_items.product_variant', 'product_variant')
+        .leftJoinAndSelect('product_variant.product', 'variant_product')
+        .leftJoinAndSelect('order_items.product_addon', 'product_addon')
+        .leftJoinAndSelect('product_addon.product', 'addon_product')
+        .leftJoinAndSelect('product_addon.addon', 'addon')
+        .leftJoinAndSelect('order.shipping_address', 'shipping_address')
+        .where('order.id = :id', { id: savedOrder.id })
+        .orderBy('order.id', 'DESC')
+        .getOne();
+
+      if (orderData) {
+        const formatOrderData = DtoFactory.orderDto(orderData);
+        setImmediate(() => {
+          this.mailService
+            .orderNotification(store.address.email, formatOrderData)
+            .catch((err) => {
+              console.error('Error sending order notification email:', err.message);
+            });
         });
-    });
+      }
 
-    if (store.config.is_auto_invoice) {
-      const generateInvoiceDto: GenerateInvoiceDto = {
-        order_id: order.id,
-        items: orderItems.map((item) => ({
-          item_id: item.id,
-          product_id: item.product.id,
-          quantity: item.quantity,
-        })),
-        cancel_entire_order: false,
-        type: 'bill',
-      };
+      const orderDetails = await this.findOne(savedOrder.id);
+      return new ResponseDto(
+        true,
+        `Order created successfully`,
+        201,
+        orderDetails.data,
+      );
 
-      await this.generateInvoice(generateInvoiceDto);
+    } catch (error) {
+      // Rollback transaction on any error
+      if (queryRunner.isTransactionActive) {
+        await queryRunner.rollbackTransaction();
+      }
+      
+      console.error('Order creation failed:', error);
+      
+      // Handle specific error types
+      if (error instanceof ResponseDto) {
+        throw error; // Re-throw ResponseDto errors as-is
+      }
+      
+      throw new BadRequestException(
+        new ResponseDto(
+          false,
+          error.message || 'Order creation failed. Please try again later.',
+          400,
+        ),
+      );
+    } finally {
+      // Release the query runner
+      await queryRunner.release();
     }
-    const orderDetails = await this.findOne(order.id);
-    return new ResponseDto(
-      true,
-      `Order created successfully`,
-      201,
-      orderDetails.data,
-    );
   }
 
   async findAll(

@@ -7,6 +7,7 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  Matches,
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
@@ -53,6 +54,13 @@ export class UpdateStoreConfigDto {
   @IsString()
   @IsOptional()
   delivery_tat?: string;
+
+  @IsString()
+  @IsOptional()
+  @Matches(/^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?$/, {
+    message: 'order_preparation_time must be in ISO8601 duration format (e.g., PT30M, PT2H30M, PT1H30M30S)'
+  })
+  order_preparation_time?: string;
 
   @ValidateIf((o) => o.delivery_type === 1)
   @IsArray()

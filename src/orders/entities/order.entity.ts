@@ -64,6 +64,9 @@ export class Order {
   @Column({ type: 'varchar', length: 255, nullable: false })
   external_order_id: string;
 
+  @Column({ type: 'varchar', length: 100, nullable: true })
+  preparation_time: string;
+
   @Column({ type: 'decimal', precision: 10, scale: 2, nullable: false })
   tax_amount: number;
 
