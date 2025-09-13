@@ -123,9 +123,9 @@ export enum UserRole {
 }
 
 export const STORE_STATUS = [
-	{ id: 'pending', name: 'Pending' },
-	{ id: 'active', name: 'Active' },
-	{ id: 'inactive', name: 'InActive' },
+  { id: 'pending', name: 'Pending' },
+  { id: 'active', name: 'Active' },
+  { id: 'inactive', name: 'InActive' },
 ];
 
 export const ORDER_STATUS = [
@@ -142,8 +142,6 @@ export const ORDER_STATUS = [
 export const INVOICE_STATUS = [
   { id: 'delivered', name: 'Delivered' },
   { id: 'cancelled', name: 'Cancelled' },
-  { id: 'return-pick-failed', name: 'Return Pick Failed' },
-  { id: 'return-delivered', name: 'Return Delivered' },
   { id: 'rejected', name: 'Rejected' },
   { id: 'liquidated', name: 'Liquidated' },
   { id: 'created', name: 'Created' },
@@ -151,9 +149,14 @@ export const INVOICE_STATUS = [
   { id: 'out-of-delivery', name: 'Out Of Delivery' },
   { id: 'packed', name: 'Packed' },
   { id: 'agent-assigned', name: 'Agent Assigned' },
-  { id: 'return-picked', name: 'Return Picked' },
   { id: 'approved', name: 'Approved' },
   { id: 'picked', name: 'Picked' },
+];
+
+export const RETURN_STATUS = [
+  { id: 'return-pick-failed', name: 'Return Pick Failed' },
+  { id: 'return-delivered', name: 'Return Delivered' },
+  { id: 'return-picked', name: 'Return Picked' },
 ];
 
 export const PRODUCT_STATUS = [

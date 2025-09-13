@@ -7,6 +7,7 @@ import { InvoicesService } from 'src/invoices/invoices.service';
 import {
   INVOICE_STATUS,
   ORDER_STATUS,
+  RETURN_STATUS,
   STORE_STATUS,
 } from 'src/config/constants';
 import { FilterDto } from './dto/create-filter.dto';
@@ -92,92 +93,97 @@ export class FiltersService {
     }
   }
 
-  async getFilters(entity: string, user ?: any): Promise < ResponseDto < any >> {
-      const roles = user?.roles || [];
-      const isSuperAdmin = roles.includes(1) || roles.includes(2);
-      const isStoreAdmin = roles.includes(3) || roles.includes(4);
+  async getFilters(entity: string, storeId?: number): Promise<ResponseDto<any>> {
+    const categoryOptions = await this.categoryRepository
+      .createQueryBuilder('category')
+      .select(['category.id AS id', 'category.name AS name'])
+      .where('category.id IS NOT NULL')
+      .andWhere('category.name IS NOT NULL')
+      .getRawMany();
 
-      const categoryOptions = await this.categoryRepository
-        .createQueryBuilder('category')
-        .select(['category.id AS id', 'category.name AS name'])
-        .where('category.id IS NOT NULL')
-        .andWhere('category.name IS NOT NULL')
-        .getRawMany();
+    let productCategoryOptions: any[] = [];
 
-      let productCategoryOptions: any[] = [];
+    const qb = this.productCategoryRepository
+      .createQueryBuilder('productCategory')
+      .leftJoin('productCategory.category', 'category')
+      .select(['productCategory.id AS id', 'productCategory.name AS name']);
 
-      const qb = this.productCategoryRepository
-        .createQueryBuilder('productCategory')
-        .leftJoin('productCategory.category', 'category')
-        .select(['productCategory.id AS id', 'productCategory.name AS name']);
+    const categoryIds = await this.storeRepository
+      .createQueryBuilder('store')
+      .leftJoin('store.category', 'category')
+      .select('DISTINCT category.id', 'id')
+      .where('store.id = :storeId', { storeId })
+      .getRawMany();
 
-      if(isStoreAdmin) {
-        console.log('isStoreAdmin: ', isStoreAdmin);
-        const storeIds = user?.stores || [];
+    const categoryIdList = categoryIds.map((c) => c.id);
 
-        const categoryIds = await this.storeRepository
-          .createQueryBuilder('store')
-          .leftJoin('store.category', 'category')
-          .select('DISTINCT category.id', 'id')
-          .where('store.id IN (:...ids)', { ids: storeIds })
-          .getRawMany();
-
-        const categoryIdList = categoryIds.map((c) => c.id);
-
-        qb.where('category.id IN (:...categoryIds)', {
-          categoryIds: categoryIdList,
-        });
-      }
+    if (categoryIdList.length > 0) {
+      qb.where('category.id IN (:...categoryIds)', {
+        categoryIds: categoryIdList,
+      });
+    } else {
+      qb.where('1 = 0');
+    }
 
     productCategoryOptions = await qb.getRawMany();
 
-      let filters: { key: string; name: string; options: any[] }[] = [];
+    let filters: { key: string; name: string; options: any[] }[] = [];
 
-      switch(entity) {
+    switch (entity) {
       case 'store':
-      filters =[
-        {
-          name: 'Store Status',
-          key: 'status',
-          options: STORE_STATUS,
-        },
-        {
-          name: 'Category',
-          key: 'category_id',
-          options: categoryOptions,
-        },
-      ];
-      break;
+        filters = [
+          {
+            name: 'Store Status',
+            key: 'status',
+            options: STORE_STATUS,
+          },
+          {
+            name: 'Category',
+            key: 'category_id',
+            options: categoryOptions,
+          },
+        ];
+        break;
 
       case 'product':
-      filters =[
-        {
-          name: 'Product Category',
-          key: 'category_id',
-          options: productCategoryOptions,
-        },
-      ];
-      break;
+        filters = [
+          {
+            name: 'Product Category',
+            key: 'category_id',
+            options: productCategoryOptions,
+          },
+        ];
+        break;
 
       case 'order':
-      filters =[
-        {
-          name: 'Order Status',
-          key: 'status',
-          options: ORDER_STATUS,
-        },
-      ];
-      break;
+        filters = [
+          {
+            name: 'Order Status',
+            key: 'status',
+            options: ORDER_STATUS,
+          },
+        ];
+        break;
 
       case 'invoice':
-      filters =[
-        {
-          name: 'Invoice Status',
-          key: 'status',
-          options: INVOICE_STATUS,
-        },
-      ];
-      break;
+        filters = [
+          {
+            name: 'Invoice Status',
+            key: 'status',
+            options: INVOICE_STATUS,
+          },
+        ];
+        break;
+
+      case 'return':
+        filters = [
+          {
+            name: 'Return Status',
+            key: 'status',
+            options: RETURN_STATUS
+          },
+        ];
+        break;
 
       default:
         return new ResponseDto(false, 'Invalid entity for filters', 400);
