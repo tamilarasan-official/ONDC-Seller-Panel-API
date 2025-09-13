@@ -335,13 +335,11 @@ export class UsersService {
     }
 
     if (stores && Array.isArray(stores)) {
-      await this.userStoreRepository.delete({ user });
-
       for (const storeId of stores) {
         const store = await this.storeRepository.findOne({
           where: { id: storeId },
         });
-        if (!store) {
+        if (!store) {stores
           return new ResponseDto(false, 'Store not found', 404);
         }
 
