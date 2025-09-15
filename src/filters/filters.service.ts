@@ -7,6 +7,7 @@ import { InvoicesService } from 'src/invoices/invoices.service';
 import {
   INVOICE_STATUS,
   ORDER_STATUS,
+  PRODUCT_STATUS,
   RETURN_STATUS,
   STORE_STATUS,
 } from 'src/config/constants';
@@ -147,6 +148,11 @@ export class FiltersService {
 
       case 'product':
         filters = [
+          {
+            name: 'Product Status',
+            key: 'status',
+            options: PRODUCT_STATUS,
+          },
           {
             name: 'Product Category',
             key: 'category_id',

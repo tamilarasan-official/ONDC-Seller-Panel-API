@@ -142,18 +142,18 @@ export const ORDER_STATUS = [
 export const INVOICE_STATUS = [
   { id: 'delivered', name: 'Delivered' },
   { id: 'cancelled', name: 'Cancelled' },
-  { id: 'rejected', name: 'Rejected' },
-  { id: 'liquidated', name: 'Liquidated' },
-  { id: 'created', name: 'Created' },
   { id: 'billed', name: 'Billed' },
   { id: 'out-of-delivery', name: 'Out Of Delivery' },
   { id: 'packed', name: 'Packed' },
   { id: 'agent-assigned', name: 'Agent Assigned' },
-  { id: 'approved', name: 'Approved' },
   { id: 'picked', name: 'Picked' },
 ];
 
 export const RETURN_STATUS = [
+  { id: 'created', name: 'Created' },
+  { id: 'approved', name: 'Approved' },
+  { id: 'rejected', name: 'Rejected' },
+  { id: 'liquidated', name: 'Liquidated' },
   { id: 'return-pick-failed', name: 'Return Pick Failed' },
   { id: 'return-delivered', name: 'Return Delivered' },
   { id: 'return-picked', name: 'Return Picked' },
