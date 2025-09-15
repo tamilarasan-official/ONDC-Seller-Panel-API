@@ -31,7 +31,7 @@ export class UsersService {
     private readonly mailService: MailService,
     private readonly configService: ConfigService,
     private readonly otpService: OtpService,
-  ) {}
+  ) { }
 
   async create(createUserDto: CreateUserDto) {
     // const plainPassword = 'Store@Valar2025'
@@ -335,11 +335,13 @@ export class UsersService {
     }
 
     if (stores && Array.isArray(stores)) {
+      await this.userStoreRepository.delete({ user });
+
       for (const storeId of stores) {
         const store = await this.storeRepository.findOne({
           where: { id: storeId },
         });
-        if (!store) {stores
+        if (!store) {
           return new ResponseDto(false, 'Store not found', 404);
         }
 
