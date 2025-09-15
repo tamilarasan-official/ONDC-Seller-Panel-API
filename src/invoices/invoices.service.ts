@@ -69,7 +69,7 @@ export class InvoicesService {
     private readonly productAddonRepository: Repository<ProductAddon>,
 
     private readonly configService: ConfigService,
-  ) {}
+  ) { }
 
   async generate(generateInvoiceDto: GenerateInvoiceDto) {
     const { order_id, items, cancel_reason_id, type } = generateInvoiceDto;
@@ -523,11 +523,12 @@ export class InvoicesService {
   }
 
   async findAll(
-    page: number = 1,
-    limit: number = 10,
+    page?: number,
+    limit?: number,
     filters?: FilterDto,
     type?: string,
     store_id?: number,
+    group?: string,
   ) {
     const query = this.invoiceRepository
       .createQueryBuilder('invoice')
@@ -555,6 +556,8 @@ export class InvoicesService {
         break;
     }
 
+    const shouldPaginate = page !== undefined && limit !== undefined && (!group || group !== 'all');
+
     if (store_id) {
       query.andWhere('store.id = :storeId', { storeId: store_id });
     }
@@ -572,7 +575,9 @@ export class InvoicesService {
       });
     }
 
-    query.skip((page - 1) * limit).take(limit);
+    if (shouldPaginate && (!group || group !== 'all')) {
+      query.skip((page - 1) * limit).take(limit);
+    }
 
     query.orderBy('invoice.id', 'DESC');
     const [invoices, total] = await query.getManyAndCount();
@@ -583,12 +588,14 @@ export class InvoicesService {
 
     const result = await DtoFactory.invoiceListDtoArray(invoices);
 
-    return new ResponseDto(true, 'Invoices retrieved successfully', 200, {
+    return new ResponseDto(true, 'Orders retrieved successfully', 200, {
       invoice: result,
       total,
-      page,
-      limit,
-      totalPages: Math.ceil(total / limit),
+      ...(shouldPaginate && {
+        page,
+        limit,
+        totalPages: Math.ceil(total / limit),
+      }),
     });
   }
 
