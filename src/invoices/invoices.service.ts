@@ -69,7 +69,7 @@ export class InvoicesService {
     private readonly productAddonRepository: Repository<ProductAddon>,
 
     private readonly configService: ConfigService,
-  ) {}
+  ) { }
 
   async generate(generateInvoiceDto: GenerateInvoiceDto) {
     const { order_id, items, cancel_reason_id, type } = generateInvoiceDto;
@@ -570,6 +570,18 @@ export class InvoicesService {
         from_date: filters.from_date,
         to_date: filters.to_date,
       });
+    }
+
+    if (filters?.search) {
+      const search = `%${filters.search.toLowerCase()}%`;
+      query.andWhere(
+        `(LOWER(CAST("order"."order_code" AS TEXT)) LIKE :search OR
+      LOWER(CAST("invoice"."code" AS TEXT)) LIKE :search OR
+      LOWER("customer"."name") LIKE :search OR
+      LOWER("order"."payment_method") LIKE :search OR
+      LOWER("invoice"."status") LIKE :search)`,
+        { search },
+      );
     }
 
     query.skip((page - 1) * limit).take(limit);

@@ -45,4 +45,8 @@ export class FilterDto {
   @IsOptional()
   @IsDateString()
   to_date?: string;
+
+  @IsOptional()
+  @IsString()
+  search?: string;
 }

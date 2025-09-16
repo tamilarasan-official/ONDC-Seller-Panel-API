@@ -22,12 +22,12 @@ import { StoreKYCDocument } from './entities/store-kyc-document.entity';
 import { StoreTiming } from './entities/store-timing.entity';
 import { StoreAvailableDay } from './entities/store-available-day.entity';
 import { StoreHoliday } from './entities/store-holiday.entity';
-import { 
-  DAYS, 
-  DELIVERY_TYPES, 
+import {
+  DAYS,
+  DELIVERY_TYPES,
   DELIVERY_CHARGE_TYPE,
   DELIVERY_CHARGE_ACQUIRED_BY,
-  UserRole 
+  UserRole
 } from 'src/config/constants';
 import { StoreConfig } from './entities/store-config.entity';
 import { StoreConfigPincode } from './entities/store-config-pincode.entity';
@@ -98,7 +98,7 @@ export class StoresService {
     private readonly userStoreRepository: Repository<UserStore>,
     @InjectRepository(ProductCategory)
     private readonly productCategoryRepository: Repository<ProductCategory>,
-  ) {}
+  ) { }
 
   async create(
     createStoreDto: CreateStoreDto,
@@ -695,6 +695,17 @@ export class StoresService {
           from_date: filters.from_date,
           to_date: filters.to_date,
         },
+      );
+    }
+
+    if (filters?.search) {
+      const search = `%${filters.search.toLowerCase()}%`;
+      queryBuilder.andWhere(
+        `(LOWER(store.name) LIKE :search OR 
+      LOWER(store.status::text) LIKE :search OR 
+      LOWER(category.name) LIKE :search OR 
+      LOWER(address.city) LIKE :search)`,
+        { search },
       );
     }
 
