@@ -50,6 +50,9 @@ export class OrderItemResponseDto {
   billed_quantity: number;
   cancelled_quantity: number;
   returned_quantity: number;
+  return_window: number;
+  is_returnable: boolean;
+  is_cancellable: boolean;
 }
 
 export class OrderResponseDto {

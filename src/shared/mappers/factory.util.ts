@@ -255,6 +255,9 @@ export class DtoFactory {
       billed_quantity: orderItem.billed_quantity,
       cancelled_quantity: orderItem.cancelled_quantity,
       returned_quantity: orderItem.returned_quantity,
+      return_window: orderItem.return_window,
+      is_returnable: orderItem.is_returnable,
+      is_cancellable: orderItem.is_cancellable,
     };
   }
 
