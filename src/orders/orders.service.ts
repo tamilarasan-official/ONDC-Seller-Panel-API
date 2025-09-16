@@ -499,6 +499,17 @@ export class OrdersService {
       });
     }
 
+    if (filters?.search) {
+      const search = `%${filters.search.toLowerCase()}%`;
+      query.andWhere(
+        `(LOWER(CAST(order.order_code AS TEXT)) LIKE :search OR
+        LOWER(customer.name) LIKE :search OR
+        LOWER(order.payment_method) LIKE :search OR
+        LOWER(order.status) LIKE :search)`,
+        { search },
+      );
+    }
+
     if (shouldPaginate && (!group || group !== 'all')) {
       query.skip((page - 1) * limit).take(limit);
     }
@@ -1032,6 +1043,20 @@ export class OrdersService {
         `Order with id ${returnInvoiceDto.order_id} not found`,
         404,
       );
+    }
+
+    for (const item of returnInvoiceDto.items) {
+      const orderItem = order.order_items.find(
+        (detail) => detail.id === item.product_id,
+      );
+
+      if (!orderItem) {
+        throw new ResponseDto(false, `Order item not found`, 404);
+      }
+
+      if (orderItem.is_returnable === false) {
+        throw new ResponseDto(false, `Product with id ${item.product_id} is not returnable`, 400);
+      }
     }
 
     const invoice = await this.invoiceService.returnInvoice(returnInvoiceDto);

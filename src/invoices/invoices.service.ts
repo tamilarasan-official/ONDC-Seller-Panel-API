@@ -101,7 +101,7 @@ export class InvoicesService {
       );
 
       if (type === 'cancel') {
-        if (product.is_cancellable === true) {
+        if (!orderItem.is_cancellable) {
           throw new ResponseDto(
             false,
             `Product with id ${item.product_id} is not cancellable`,
@@ -575,10 +575,22 @@ export class InvoicesService {
       });
     }
 
+    if (filters?.search) {
+      const search = `%${filters.search.toLowerCase()}%`;
+      query.andWhere(
+        `(LOWER(CAST("order"."order_code" AS TEXT)) LIKE :search OR
+        LOWER(CAST("invoice"."code" AS TEXT)) LIKE :search OR
+        LOWER("customer"."name") LIKE :search OR
+        LOWER("order"."payment_method") LIKE :search OR
+        LOWER("invoice"."status") LIKE :search)`,
+        { search },
+      );
+    }
+
     if (shouldPaginate && (!group || group !== 'all')) {
       query.skip((page - 1) * limit).take(limit);
     }
-
+    
     query.orderBy('invoice.id', 'DESC');
     const [invoices, total] = await query.getManyAndCount();
 
