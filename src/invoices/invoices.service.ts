@@ -101,7 +101,7 @@ export class InvoicesService {
       );
 
       if (type === 'cancel') {
-        if (product.is_cancellable === true) {
+        if (orderItem.is_cancellable === false) {
           throw new ResponseDto(
             false,
             `Product with id ${item.product_id} is not cancellable`,

@@ -1027,6 +1027,20 @@ export class OrdersService {
       );
     }
 
+    for (const item of returnInvoiceDto.items) {
+      const orderItem = order.order_items.find(
+        (detail) => detail.id === item.product_id,
+      );
+
+      if (!orderItem) {
+        throw new ResponseDto(false, `Order item not found`, 404);
+      }
+
+      if (orderItem.is_returnable === false) {
+        throw new ResponseDto(false, `Product with id ${item.product_id} is not returnable`, 400);
+      }
+    }
+
     const invoice = await this.invoiceService.returnInvoice(returnInvoiceDto);
 
     if (!invoice) {
