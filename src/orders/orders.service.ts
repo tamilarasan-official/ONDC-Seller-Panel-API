@@ -467,10 +467,11 @@ export class OrdersService {
   }
 
   async findAll(
-    page: number = 1,
-    limit: number = 10,
+    page?: number,
+    limit?: number,
     filters?: FilterDto,
     storeId?: number,
+    group?: string,
   ) {
     const query = this.orderRepository
       .createQueryBuilder('order')
@@ -478,6 +479,8 @@ export class OrdersService {
       .leftJoinAndSelect('customer.billing_address', 'billing_address')
       .leftJoinAndSelect('order.order_items', 'order_items')
       .leftJoinAndSelect('order_items.product', 'order_product');
+
+    const shouldPaginate = page !== undefined && limit !== undefined && (!group || group !== 'all');
 
     if (storeId) {
       query.andWhere('order.storeId = :storeId', { storeId: storeId });
@@ -500,14 +503,16 @@ export class OrdersService {
       const search = `%${filters.search.toLowerCase()}%`;
       query.andWhere(
         `(LOWER(CAST(order.order_code AS TEXT)) LIKE :search OR
-      LOWER(customer.name) LIKE :search OR
-      LOWER(order.payment_method) LIKE :search OR
-      LOWER(order.status) LIKE :search)`,
+        LOWER(customer.name) LIKE :search OR
+        LOWER(order.payment_method) LIKE :search OR
+        LOWER(order.status) LIKE :search)`,
         { search },
       );
     }
 
-    query.skip((page - 1) * limit).take(limit);
+    if (shouldPaginate && (!group || group !== 'all')) {
+      query.skip((page - 1) * limit).take(limit);
+    }
 
     query.orderBy('order.id', 'DESC');
 
@@ -522,9 +527,11 @@ export class OrdersService {
     return new ResponseDto(true, 'Orders retrieved successfully', 200, {
       orders: orderList,
       total,
-      page,
-      limit,
-      totalPages: Math.ceil(total / limit),
+      ...(shouldPaginate && {
+        page,
+        limit,
+        totalPages: Math.ceil(total / limit),
+      }),
     });
   }
 
