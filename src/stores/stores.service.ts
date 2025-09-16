@@ -292,6 +292,17 @@ export class StoresService {
 
       const createdStore = await this.findOne(store.id);
 
+      const users = await this.userRepository.findOne({
+        where: { id: user.id },
+      });
+
+      if (!users) {
+        return new ResponseDto(false, 'User not found', 404);
+      }
+
+      const userStore = this.userStoreRepository.create({ user: users, store: store });
+      await this.userStoreRepository.save(userStore);
+
       const baseUrl = `${process.env.FRONTEND_URL}`;
       setImmediate(() => {
         this.mailService
@@ -590,28 +601,25 @@ export class StoresService {
       await queryRunner.commitTransaction();
 
       const createdStore = await this.findOne(store.id);
-      const user = await this.userRepository.findOne({
-        where: { id: createStoreDto.user_id },
-      });
 
-      if (!user) {
-        return new ResponseDto(false, 'User not found', 404);
-      }
-      
-      const userStore = this.userStoreRepository.create({ user, store });
-      await this.userStoreRepository.save(userStore);
+      const userData = {
+        stores: [store.id],
+      };
+
+      await this.userService.update(createStoreDto.user_id, userData);
+      const user: any = await this.userService.findOne(createStoreDto.user_id);
 
       const baseUrl = `${process.env.FRONTEND_URL}`;
 
       setImmediate(() => {
         this.mailService
-          .storeCreation(user.email, {
+          .storeCreation(user.data.email, {
             id: store.id,
             name: createStoreDto.name,
             city: createStoreDto.address.city,
             state: createStoreDto.address.state,
             logo: store.logo,
-            email: user.email,
+            email: user.data.email,
             category: store.category.name,
             created_at: store.created_at.toLocaleDateString('en-GB'),
             password: createStoreDto.password,
