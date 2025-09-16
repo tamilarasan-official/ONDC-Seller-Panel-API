@@ -31,7 +31,7 @@ export class UsersService {
     private readonly mailService: MailService,
     private readonly configService: ConfigService,
     private readonly otpService: OtpService,
-  ) {}
+  ) { }
 
   async create(createUserDto: CreateUserDto) {
     // const plainPassword = 'Store@Valar2025'
