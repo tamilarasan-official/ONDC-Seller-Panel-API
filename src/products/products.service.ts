@@ -117,7 +117,7 @@ export class ProductsService {
     private readonly attributeRepository: Repository<Attribute>,
 
     private dataSource: DataSource,
-  ) {}
+  ) { }
 
   async create(
     createProductDto: CreateProductDto,
@@ -376,6 +376,17 @@ export class ProductsService {
           from_date: filters.from_date,
           to_date: filters.to_date,
         },
+      );
+    }
+
+    if (filters?.search) {
+      const search = `%${filters.search.toLowerCase()}%`;
+      queryBuilder.andWhere(
+        `(LOWER(product.name) LIKE :search OR 
+      LOWER(category.name) LIKE :search OR 
+      CAST(product.stock_quantity AS TEXT) LIKE :search OR 
+      CAST(product.status AS TEXT) LIKE :search)`,
+        { search },
       );
     }
 
@@ -1101,8 +1112,8 @@ export class ProductsService {
           const isPrePacked =
             typeof isPrePackedRaw === 'string'
               ? ['yes', 'true', '1'].includes(
-                  isPrePackedRaw.trim().toLowerCase(),
-                )
+                isPrePackedRaw.trim().toLowerCase(),
+              )
               : Boolean(isPrePackedRaw);
 
           const conditionallyOptionalFields = [
@@ -1364,9 +1375,9 @@ export class ProductsService {
         const imageUrls =
           typeof imageString === 'string'
             ? imageString
-                .split(',')
-                .map((url: string) => url.trim())
-                .filter(Boolean)
+              .split(',')
+              .map((url: string) => url.trim())
+              .filter(Boolean)
             : [];
 
         if (imageUrls.length > 0) {
