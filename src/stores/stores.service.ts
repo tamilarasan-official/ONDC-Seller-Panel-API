@@ -292,16 +292,20 @@ export class StoresService {
 
       const createdStore = await this.findOne(store.id);
 
-      const users = await this.userRepository.findOne({
-        where: { id: user.id },
-      });
 
-      if (!users) {
-        return new ResponseDto(false, 'User not found', 404);
+
+      if (!user.roles.includes(3)) {
+        const users = await this.userRepository.findOne({
+          where: { id: user.id },
+        });
+
+        if (!users) {
+          return new ResponseDto(false, 'User not found', 404);
+        }
+        
+        const userStore = this.userStoreRepository.create({ user: users, store: store });
+        await this.userStoreRepository.save(userStore);
       }
-
-      const userStore = this.userStoreRepository.create({ user: users, store: store });
-      await this.userStoreRepository.save(userStore);
 
       const baseUrl = `${process.env.FRONTEND_URL}`;
       setImmediate(() => {
