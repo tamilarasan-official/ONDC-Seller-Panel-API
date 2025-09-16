@@ -16,7 +16,7 @@ import { FilterDto } from './dto/create-filter.dto';
 
 @Controller('filters')
 export class FiltersController {
-  constructor(private readonly filtersService: FiltersService) {}
+  constructor(private readonly filtersService: FiltersService) { }
 
   @UseGuards(JwtAuthGuard)
   @Post()
@@ -26,7 +26,8 @@ export class FiltersController {
 
   @UseGuards(JwtAuthGuard)
   @Get()
-  getFilters(@Query('entity') entity: string, @Req() req) {
-    return this.filtersService.getFilters(entity, req.user);
+  getFilters(@Query('entity') entity: string, @Query('store_id') store_id: number,
+  ) {
+    return this.filtersService.getFilters(entity, store_id);
   }
 }
