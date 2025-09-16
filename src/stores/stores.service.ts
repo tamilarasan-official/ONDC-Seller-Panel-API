@@ -294,7 +294,7 @@ export class StoresService {
 
 
 
-      if (!user.roles.includes(3)) {
+      if (user.roles.includes(3)) {
         const users = await this.userRepository.findOne({
           where: { id: user.id },
         });
