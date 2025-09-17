@@ -31,6 +31,7 @@ export class DashboardService {
     startDate?: Date,
     endDate?: Date,
     groupBy: 'day' | 'week' | 'month' | 'year' = 'day',
+    orgCode?: string,
   ): Promise<{
     dataset: {
       summary: {
@@ -57,12 +58,28 @@ export class DashboardService {
 
     const [total_sellers, total_orders, total_customers, new_seller] =
       await Promise.all([
+
         this.storeRepository.count({
-          where: { status: In(['active', 'inactive']) },
+          where: { status: In(['active', 'inactive']), organization_code: orgCode },
         }),
-        this.orderRepository.count(),
-        this.customerRepository.count(),
-        this.storeRepository.count({ where: { status: 'pending' } }),
+
+        this.orderRepository
+          .createQueryBuilder('order')
+          .leftJoin('order.store', 'store')
+          .where('store.organization_code = :orgCode', { orgCode })
+          .getCount(),
+        
+        this.customerRepository.createQueryBuilder('customer')
+        .select(['customer.name', 'customer.email', 'customer.phone'])
+        .leftJoin('customer.orders', 'order')
+        .leftJoin('order.store', 'store')
+        .where('store.organization_code = :orgCode', { orgCode })
+        .groupBy('customer.name')
+        .addGroupBy('customer.phone')
+        .addGroupBy('customer.email')
+        .getRawMany().then(res => res.length),
+
+        this.storeRepository.count({ where: { status: 'pending', organization_code: orgCode } }),
       ]);
 
     const formatDateKey = (date: Date, groupBy: string): string => {
@@ -162,25 +179,34 @@ export class DashboardService {
       const [newCount, totalCount, orderCount, salesRaw] = await Promise.all([
         this.storeRepository.count({
           where: {
+            organization_code: orgCode,
             status: 'pending',
             created_at: Between(rangeStart, rangeEnd),
           },
         }),
         this.storeRepository.count({
           where: {
+            organization_code: orgCode,
             status: In(['active', 'inactive']),
-            created_at: Between(rangeStart, rangeEnd),
-          },
-        }),
-        this.orderRepository.count({
-          where: {
             created_at: Between(rangeStart, rangeEnd),
           },
         }),
         this.orderRepository
           .createQueryBuilder('order')
+          .leftJoin('order.store', 'store')
+          .where('store.organization_code = :orgCode', { orgCode })
+          .andWhere('order.created_at BETWEEN :rangeStart AND :rangeEnd', {
+            rangeStart,
+            rangeEnd,
+          })
+          .getCount(),
+        
+        this.orderRepository
+          .createQueryBuilder('order')
           .select('SUM(order.total_amount)', 'sum')
-          .where('order.created_at BETWEEN :start AND :end', {
+          .leftJoin('order.store', 'store')
+          .where('store.organization_code = :orgCode', { orgCode })
+          .andWhere('order.created_at BETWEEN :start AND :end', {
             start: rangeStart,
             end: rangeEnd,
           })
@@ -737,6 +763,7 @@ export class DashboardService {
   async getDashboardOverview(
     user: any,
     params: CreateDashboardDto,
+    orgCode: string,
   ): Promise<any> {
     const { start, end, groupBy } = params;
 
@@ -756,7 +783,7 @@ export class DashboardService {
     const endDate = end && !isNaN(Date.parse(end)) ? new Date(end) : undefined;
 
     if (isSuperAdmin) {
-      return this.getSuperAdminOverview(startDate, endDate, groupBy);
+      return this.getSuperAdminOverview(startDate, endDate, groupBy, orgCode);
     }
 
     if (isSeller) {
