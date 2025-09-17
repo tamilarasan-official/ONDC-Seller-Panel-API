@@ -163,7 +163,7 @@ export class StoresService {
         );
       }
 
-      if(orgCode !== store.organization_code) {
+      if (orgCode !== store.organization_code) {
         throw new BadRequestException(
           new ResponseDto(
             false,
@@ -323,7 +323,7 @@ export class StoresService {
         if (!users) {
           return new ResponseDto(false, 'User not found', 404);
         }
-        
+
         const userStore = this.userStoreRepository.create({ user: users, store: store });
         await this.userStoreRepository.save(userStore);
       }
@@ -425,6 +425,8 @@ export class StoresService {
     try {
 
       if (!orgCode || orgCode.length === 0) {
+        console.log('orgCode.length: ', orgCode?.length);
+        console.log('orgCode: ', orgCode);
         throw new BadRequestException(
           new ResponseDto(
             false,
@@ -439,7 +441,6 @@ export class StoresService {
         bankDetail,
         timing,
         deliveryType,
-        password,
         config,
         user_id,
         ...restDto
@@ -639,8 +640,13 @@ export class StoresService {
 
       const createdStore = await this.findOne(store.id);
 
+      const plainPassword = Math.random().toString(36).slice(-8);
+      const hashedPassword = await bcrypt.hash(plainPassword, 10);
+
       const userData = {
+        password: hashedPassword,
         stores: [store.id],
+        status: 'active'
       };
 
       await this.userService.update(createStoreDto.user_id, userData);
@@ -659,7 +665,7 @@ export class StoresService {
             email: user.data.email,
             category: store.category.name,
             created_at: store.created_at.toLocaleDateString('en-GB'),
-            password: createStoreDto.password,
+            password: plainPassword,
             baseUrl: baseUrl,
           })
           .catch((err) => {

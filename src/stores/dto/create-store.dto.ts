@@ -611,7 +611,4 @@ export class RegisterStoreDto {
   @IsNumber()
   @Type(() => Number)
   user_id: number;
-
-  @IsNotEmpty()
-  password: string;
 }
