@@ -799,21 +799,34 @@ export class StoresService {
   }
 
   async findOne(id: number, orgCode?: string): Promise<ResponseDto<any>> {
-    const store = await this.storeRepository.findOne({
-      where: { id },
-      relations: [
-        'address',
-        'bankDetail',
-        'availableDays',
-        'kycDocument',
-        'holidays',
-        'timing',
-        'deliveryType',
-        'deliveryType.deliveryCharges',
-        'config',
-        // 'category',
-      ],
-    });
+    const store = await this.storeRepository.createQueryBuilder('store').
+    leftJoinAndSelect('store.address', 'address').
+    leftJoinAndSelect('store.bankDetail', 'bankDetail').
+    leftJoinAndSelect('store.availableDays', 'availableDays').
+    leftJoinAndSelect('store.kycDocument', 'kycDocument').
+    leftJoinAndSelect('store.holidays', 'holidays').
+    leftJoinAndSelect('store.timing', 'timing').
+    leftJoinAndSelect('store.deliveryType', 'deliveryType').
+    leftJoinAndSelect('deliveryType.deliveryCharges', 'deliveryCharges').
+    leftJoinAndSelect('store.config', 'config').
+    leftJoinAndSelect('store.category', 'category').
+    where('store.id = :id', { id }).getOne();
+
+    // const store = await this.storeRepository.findOne({
+    //   where: { id },
+    //   relations: [
+    //     'address',
+    //     'bankDetail',
+    //     'availableDays',
+    //     'kycDocument',
+    //     'holidays',
+    //     'timing',
+    //     'deliveryType',
+    //     'deliveryType.deliveryCharges',
+    //     'config',
+    //     'category',
+    //   ],
+    // });
 
     if (!store) {
       throw new NotFoundException(
