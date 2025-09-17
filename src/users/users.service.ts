@@ -116,13 +116,13 @@ export class UsersService {
       purpose: OtpPurpose.REGISTRATION,
     });
 
-    // if (!otpVerificationResult.success || !otpVerificationResult.data?.verified) {
-    //   throw new ResponseDto(
-    //     false,
-    //     otpVerificationResult.message || 'OTP verification failed',
-    //     400,
-    //   );
-    // }
+    if (!otpVerificationResult.success || !otpVerificationResult.data?.verified) {
+      throw new ResponseDto(
+        false,
+        otpVerificationResult.message || 'OTP verification failed',
+        400,
+      );
+    }
 
     // STEP 2: Continue with existing user creation logic
     const queryRunner = this.dataSource.createQueryRunner();
