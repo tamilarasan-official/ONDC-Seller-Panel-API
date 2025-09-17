@@ -116,13 +116,13 @@ export class UsersService {
       purpose: OtpPurpose.REGISTRATION,
     });
 
-    if (!otpVerificationResult.success || !otpVerificationResult.data?.verified) {
-      throw new ResponseDto(
-        false,
-        otpVerificationResult.message || 'OTP verification failed',
-        400,
-      );
-    }
+    // if (!otpVerificationResult.success || !otpVerificationResult.data?.verified) {
+    //   throw new ResponseDto(
+    //     false,
+    //     otpVerificationResult.message || 'OTP verification failed',
+    //     400,
+    //   );
+    // }
 
     // STEP 2: Continue with existing user creation logic
     const queryRunner = this.dataSource.createQueryRunner();
@@ -131,9 +131,6 @@ export class UsersService {
     await queryRunner.startTransaction();
 
     try {
-      const plainPassword = Math.random().toString(36).slice(-8);
-      const hashedPassword = await bcrypt.hash(plainPassword, 10);
-
       const existingUser: any = await queryRunner.manager.findOne(
         this.userRepository.target,
         {
@@ -160,14 +157,6 @@ export class UsersService {
           );
         }
 
-        await queryRunner.manager.update(
-          this.userRepository.target,
-          existingUser.id,
-          {
-            password: hashedPassword,
-          },
-        );
-
         await queryRunner.commitTransaction();
 
         return new ResponseDto(
@@ -176,7 +165,6 @@ export class UsersService {
           200,
           {
             user_id: existingUser.id,
-            password: plainPassword,
           },
         );
       }
@@ -196,9 +184,7 @@ export class UsersService {
         name: UserRole[3],
         email: createUserDto.email,
         phone_number: createUserDto.phone_number,
-        password: hashedPassword,
         roles: [role],
-        status: 'active',
       });
 
       const savedUser = await queryRunner.manager.save(user);
@@ -236,7 +222,6 @@ export class UsersService {
 
       return new ResponseDto(true, 'User created successfully', 200, {
         user_id: savedUser.id,
-        password: plainPassword,
       });
     } catch (error) {
       if (queryRunner.isTransactionActive) {
