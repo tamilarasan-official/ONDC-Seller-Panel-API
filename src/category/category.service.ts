@@ -116,6 +116,27 @@ export class CategoryService {
     );
   }
 
+  async findAllMinimal() {
+    // Only fetch essential fields
+    const categories = await this.categoryRepository
+      .createQueryBuilder('category')
+      .select([
+        'category.id',
+        'category.name',
+        'category.description',
+        'category.icon'
+      ])
+      .orderBy('category.name', 'ASC')
+      .getMany();
+    
+    return new ResponseDto(
+      true,
+      'Categories retrieved successfully',
+      200,
+      categories
+    );
+  }
+
   async findOne(id: number) {
     const category = await this.categoryRepository.findOne({
       where: { id },
