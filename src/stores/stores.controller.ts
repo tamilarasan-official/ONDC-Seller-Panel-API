@@ -31,7 +31,8 @@ export class StoresController {
     @UploadedFiles() files: Express.Multer.File[],
     @Req() req,
   ) {
-    return this.storesService.create(createStoreDto, files, req.user);
+    const orgCode = req.headers['org-code'] || '';
+    return this.storesService.create(createStoreDto, files, req.user,orgCode);
   }
 
   @Post('registration')
@@ -39,8 +40,10 @@ export class StoresController {
   createStore(
     @Body() createStoreDto: RegisterStoreDto,
     @UploadedFiles() files: Express.Multer.File[],
+    @Req() req,
   ) {
-    return this.storesService.registration(createStoreDto, files);
+    const orgCode = req.headers['org-code'] || '';
+    return this.storesService.registration(createStoreDto, files, orgCode);
   }
 
   @UseGuards(JwtAuthGuard)
@@ -52,12 +55,14 @@ export class StoresController {
     @Query('group') group,
     @Req() req,
   ) {
-    return this.storesService.findAll(page, limit, filters, group, req.user);
+    const orgCode = req.headers['org-code'] || '';
+    return this.storesService.findAll(page, limit, filters, group, req.user, orgCode);
   }
 
   @Get(':id')
-  findOne(@Param('id', ParseIntPipe) id: number) {
-    return this.storesService.findOne(id);
+  findOne(@Param('id', ParseIntPipe) id: number, @Req() req) {
+    const orgCode = req.headers['org-code'] || '';
+    return this.storesService.findOne(id, orgCode);
   }
 
   @UseGuards(JwtAuthGuard)
@@ -69,7 +74,8 @@ export class StoresController {
     @UploadedFiles() files: Express.Multer.File[],
     @Req() req,
   ) {
-    return this.storesService.updateStore(id, updateStoreDto, files, req.user);
+    const orgCode = req.headers['org-code'] || '';
+    return this.storesService.updateStore(id, updateStoreDto, files, req.user, orgCode);
   }
 
   @Delete(':id/delete-image')

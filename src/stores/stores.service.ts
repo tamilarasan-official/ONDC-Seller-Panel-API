@@ -104,6 +104,7 @@ export class StoresService {
     createStoreDto: CreateStoreDto,
     files: Express.Multer.File[],
     user?: any,
+    orgCode?: string,
   ) {
     const queryRunner = this.dataSource.createQueryRunner();
     await queryRunner.connect();
@@ -152,7 +153,27 @@ export class StoresService {
         store.category = category;
       }
 
-      store.organization_code = 'valar';
+      if (!store.organization_code || store.organization_code.length === 0) {
+        throw new BadRequestException(
+          new ResponseDto(
+            false,
+            'Organization code required',
+            400,
+          ),
+        );
+      }
+
+      if(orgCode !== store.organization_code) {
+        throw new BadRequestException(
+          new ResponseDto(
+            false,
+            'Organization code does not match with header information',
+            400,
+          ),
+        );
+      }
+
+      // store.organization_code = 'valar';
       store.created_by = user.id;
       await queryRunner.manager.save(store);
 
@@ -395,12 +416,24 @@ export class StoresService {
   async registration(
     createStoreDto: RegisterStoreDto,
     files: Express.Multer.File[],
+    orgCode?: string,
   ) {
     const queryRunner = this.dataSource.createQueryRunner();
     await queryRunner.connect();
     await queryRunner.startTransaction();
 
     try {
+
+      if (!orgCode || orgCode.length === 0) {
+        throw new BadRequestException(
+          new ResponseDto(
+            false,
+            'Missing Header - Organization code required',
+            401,
+          ),
+        );
+      }
+
       const {
         address,
         bankDetail,
@@ -430,7 +463,7 @@ export class StoresService {
       }
 
       store.display_name = createStoreDto.name;
-      store.organization_code = 'valar';
+      store.organization_code = orgCode || 'valar';
 
       store.created_by = user_id;
       await queryRunner.manager.save(store);
@@ -672,6 +705,7 @@ export class StoresService {
     filters?: FilterDto,
     group?: string,
     user?: any,
+    orgCode?: string,
   ): Promise<ResponseDto<any>> {
     const queryBuilder = this.storeRepository.createQueryBuilder('store');
 
@@ -689,6 +723,12 @@ export class StoresService {
     ) {
       queryBuilder.where('store.id IN (:...storeIds)', {
         storeIds: user.stores,
+      });
+    }
+
+    if (orgCode) {
+      queryBuilder.andWhere('store.organization_code = :orgCode', {
+        orgCode,
       });
     }
 
@@ -752,7 +792,7 @@ export class StoresService {
     });
   }
 
-  async findOne(id: number): Promise<ResponseDto<any>> {
+  async findOne(id: number, orgCode?: string): Promise<ResponseDto<any>> {
     const store = await this.storeRepository.findOne({
       where: { id },
       relations: [
@@ -773,6 +813,10 @@ export class StoresService {
       throw new NotFoundException(
         new ResponseDto(false, `Store with ID ${id} not found`, 404),
       );
+    }
+
+    if (orgCode) {
+      store.organization_code = orgCode;
     }
 
     if (store.config?.id) {
@@ -861,6 +905,7 @@ export class StoresService {
     updateStoreDto: UpdateStoreDto,
     files: Express.Multer.File[],
     user?: any,
+    orgCode?: string,
   ) {
     try {
       const store = await this.storeRepository.findOne({
@@ -884,6 +929,12 @@ export class StoresService {
       if (!store) {
         throw new BadRequestException(
           new ResponseDto(false, `Store with ID ${storeId} not found`, 404),
+        );
+      }
+
+      if (store.organization_code !== orgCode) {
+        throw new BadRequestException(
+          new ResponseDto(false, 'Organization code does not match with header information', 400),
         );
       }
 

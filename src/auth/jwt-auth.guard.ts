@@ -51,6 +51,10 @@ export class JwtAuthGuard implements CanActivate {
     const token = authHeader && authHeader.split(' ')[1];
     if (!token)
       throw new ResponseDto(false, 'Authentication token required', 401);
+    const orgCode = request.headers['org-code'] || '';
+    if (!orgCode) {
+      throw new ResponseDto(false, 'Missing Header - Organization code required', 401);
+    }
 
     try {
       const user = verifyAccessToken(token);
