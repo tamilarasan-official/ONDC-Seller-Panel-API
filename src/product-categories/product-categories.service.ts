@@ -152,6 +152,7 @@ export class ProductCategoriesService {
         'additional_information',
       )
       .leftJoinAndSelect('products.images', 'product_images')
+      .leftJoinAndSelect('products.productConfigTimings', 'product_timings')
       .leftJoinAndSelect('productCategory.children', 'children')
       .leftJoinAndSelect('children.products', 'child_products')
       .leftJoinAndSelect(
@@ -159,6 +160,7 @@ export class ProductCategoriesService {
         'child_additional_information',
       )
       .leftJoinAndSelect('child_products.images', 'child_product_images')
+      .leftJoinAndSelect('child_products.productConfigTimings', 'child_product_timings')
       .leftJoinAndSelect('productCategory.store', 'store')
       .where('productCategory.parentCategoryId IS NULL');
 
@@ -182,8 +184,12 @@ export class ProductCategoriesService {
       relations: [
         'parentCategory',
         'children',
+        'children.products',
+        'children.products.productConfigTimings',
         'attributes',
         'attributes.attribute',
+        'products',
+        'products.productConfigTimings',
       ],
     });
     if (!productCategory) {
