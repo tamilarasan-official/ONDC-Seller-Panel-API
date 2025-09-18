@@ -1,12 +1,9 @@
 import { IsEmail, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 
 export class ForgotPasswordDto {
+  @IsNotEmpty()
   @IsString()
-  @IsEmail()
-  @IsOptional()
-  email: string;
-
-  @IsString()
-  @IsOptional()
-  phone_number: string;
+  value: string; // Accepts either email or phone number
 }
+
+

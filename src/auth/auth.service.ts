@@ -112,12 +112,17 @@ export class AuthService {
     }
   }
 
-  async forgotPassword(forgotPasswordDto: ForgotPasswordDto) {
-    const { email, phone_number } = forgotPasswordDto;
+  private isEmail(value: string): boolean {
+    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+  }
 
-    if (!email && !phone_number) {
-      throw new ResponseDto(false, 'Email or phone number is required', 400);
-    }
+  async forgotPassword(forgotPasswordDto: ForgotPasswordDto) {
+
+    const { value } = forgotPasswordDto;
+
+    const isEmail = this.isEmail(value);
+    const email = isEmail ? value : undefined;
+    const phone_number = isEmail ? undefined : value;
 
     const user = await this.usersService.findByEmailOrMobile(email, phone_number);
 
@@ -130,7 +135,7 @@ export class AuthService {
 
     await this.usersService.update(user.id, { reset_token: resetToken });
 
-    const otp = await this.otpService.sendOtp({email, phone_number: user.phone_number});
+    const otp = await this.otpService.sendOtp({ email, phone_number: user.phone_number });
 
     if (email) {
       setImmediate(() => {

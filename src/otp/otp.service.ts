@@ -44,7 +44,7 @@ export class OtpService {
       const otp = this.generate4DigitOtp();
 
       // Calculate expiry time (10 minutes from now)
-      const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+      const expiresAt = new Date(Date.now() + 1 * 60 * 1000);
 
       // Create OTP message
       const message = this.createOtpMessage(otp, purpose);
