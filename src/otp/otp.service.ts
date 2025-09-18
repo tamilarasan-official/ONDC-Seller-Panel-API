@@ -43,7 +43,7 @@ export class OtpService {
       // Generate 4-digit OTP
       const otp = this.generate4DigitOtp();
 
-      // Calculate expiry time (10 minutes from now)
+      // Calculate expiry time (1 minutes from now)
       const expiresAt = new Date(Date.now() + 1 * 60 * 1000);
 
       // Create OTP message
@@ -70,7 +70,7 @@ export class OtpService {
             success: true,
             message: 'OTP sent successfully',
             phone_number: phone_number,
-            expires_in_minutes: 10,
+            expires_in_minutes: 1,
             messageRequestId: smsResponse.messageRequestId,
             timestamp: new Date(),
             // Include OTP only in development mode
