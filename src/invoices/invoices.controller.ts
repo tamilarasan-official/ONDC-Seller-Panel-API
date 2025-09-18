@@ -21,6 +21,7 @@ import {
 import { createReadStream, existsSync, unlink } from 'fs';
 import { Readable } from 'typeorm/platform/PlatformTools';
 import { promisify } from 'util';
+import { ResponseDto } from 'src/shared/response.dto';
 
 const unlinkAsync = promisify(unlink);
 
@@ -94,7 +95,12 @@ export class InvoicesController {
 
   @Get(':id')
   findOne(@Param('id') id: number) {
-    return this.invoicesService.findOne(+id);
+    // return this.invoicesService.findOne(+id);
+    return new ResponseDto(
+      false,
+      'Unable to fetch invoice details',
+      400,
+    );
   }
 
   @Patch(':id')
