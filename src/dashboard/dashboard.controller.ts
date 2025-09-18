@@ -25,6 +25,7 @@ export class DashboardController {
     @Req() req: any,
     @Body() body: CreateDashboardDto,
   ) {
-    return this.dashboardService.getDashboardOverview(req.user, body);
+    const orgCode = req.headers['org-code'] || '';
+    return this.dashboardService.getDashboardOverview(req.user, body,orgCode);
   }
 }

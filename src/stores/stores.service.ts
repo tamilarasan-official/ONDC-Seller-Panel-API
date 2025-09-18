@@ -665,7 +665,7 @@ export class StoresService {
             email: user.data.email,
             category: store.category.name,
             created_at: store.created_at.toLocaleDateString('en-GB'),
-            password: userData.password,
+            password: plainPassword,
             baseUrl: baseUrl,
           })
           .catch((err) => {
@@ -799,21 +799,34 @@ export class StoresService {
   }
 
   async findOne(id: number, orgCode?: string): Promise<ResponseDto<any>> {
-    const store = await this.storeRepository.findOne({
-      where: { id },
-      relations: [
-        'address',
-        'bankDetail',
-        'availableDays',
-        'kycDocument',
-        'holidays',
-        'timing',
-        'deliveryType',
-        'deliveryType.deliveryCharges',
-        'config',
-        'category',
-      ],
-    });
+    const store = await this.storeRepository.createQueryBuilder('store').
+    leftJoinAndSelect('store.address', 'address').
+    leftJoinAndSelect('store.bankDetail', 'bankDetail').
+    leftJoinAndSelect('store.availableDays', 'availableDays').
+    leftJoinAndSelect('store.kycDocument', 'kycDocument').
+    leftJoinAndSelect('store.holidays', 'holidays').
+    leftJoinAndSelect('store.timing', 'timing').
+    leftJoinAndSelect('store.deliveryType', 'deliveryType').
+    leftJoinAndSelect('deliveryType.deliveryCharges', 'deliveryCharges').
+    leftJoinAndSelect('store.config', 'config').
+    leftJoinAndSelect('store.category', 'category').
+    where('store.id = :id', { id }).getOne();
+
+    // const store = await this.storeRepository.findOne({
+    //   where: { id },
+    //   relations: [
+    //     'address',
+    //     'bankDetail',
+    //     'availableDays',
+    //     'kycDocument',
+    //     'holidays',
+    //     'timing',
+    //     'deliveryType',
+    //     'deliveryType.deliveryCharges',
+    //     'config',
+    //     'category',
+    //   ],
+    // });
 
     if (!store) {
       throw new NotFoundException(
@@ -829,67 +842,42 @@ export class StoresService {
       const config = await this.storeConfigRepository.findOne({
         where: { id: store.config.id },
         relations: ['pincodes', 'zones', 'productTimings', 'zones.cities'],
-      });
-
-      if (config) {
-        config.delivery_type = DELIVERY_TYPES.find(
-          (type) => type.id === config.delivery_type,
-        )?.name as unknown as number;
-
-        config.delivery_charge_type = DELIVERY_CHARGE_TYPE.find(
-          (type) => type.id === config.delivery_charge_type,
-        )?.name as unknown as number;
-
-        config.delivery_charges_acquired_by = DELIVERY_CHARGE_ACQUIRED_BY.find(
-          (type) => type.id === config.delivery_charges_acquired_by,
-        )?.name as unknown as number;
-
-        // Apply conditional logic for zones and cities
-        if (config.zones) {
-          config.zones = config.zones.map(zone => ({
-            ...zone,
-            cities: zone.cities && zone.cities.map(city => ({
-              ...city
-            }))
-          }));
-        }
-
-        store.config = config;
-      }
+      }) as StoreConfig;
+      store.config = config;
     }
 
-    if (store.category?.id) {
-      const category = await this.categoryRepository.findOne({
-        where: { id: store.category.id },
-        relations: [
-          'productCategories',
-          'attributes',
-          'attributes.attribute',
-          'attributes.attribute.variants',
-        ],
-      });
+    // if (store.category?.id) {
+    //   const category = await this.categoryRepository.findOne({
+    //     where: { id: store.category.id },
+    //     relations: [
+    //       'productCategories',
+    //       'attributes',
+    //       'attributes.attribute',
+    //       'attributes.attribute.variants',
+    //     ],
+    //   });
 
-      if (category?.productCategories?.length) {
-        for (const productCategory of category.productCategories) {
-          const detailedCategory = await this.productCategoryRepository.findOne(
-            {
-              where: { id: productCategory.id },
-              relations: [
-                'attributes',
-                'attributes.attribute',
-                'attributes.attribute.variants',
-              ],
-            },
-          );
+    //   if (category?.productCategories?.length) {
+    //     for (const productCategory of category.productCategories) {
+    //       const detailedCategory = await this.productCategoryRepository.findOne(
+    //         {
+    //           where: { id: productCategory.id },
+    //           relations: [
+    //             'attributes',
+    //             'attributes.attribute',
+    //             'attributes.attribute.variants',
+    //           ],
+    //         },
+    //       );
 
-          Object.assign(productCategory, detailedCategory);
-        }
-      }
+    //       Object.assign(productCategory, detailedCategory);
+    //     }
+    //   }
 
-      if (category) {
-        store.category = category;
-      }
-    }
+    //   if (category) {
+    //     store.category = category;
+    //   }
+    // }
 
     store.availableDays = store.availableDays.map((availableDay) => ({
       ...availableDay,
@@ -1281,7 +1269,22 @@ export class StoresService {
         await this.storeRepository.save(store);
       }
 
-      return this.findOne(store.id);
+      // return this.findOne(store.id);
+      return await this.storeRepository.findOne({
+        where: { id:store.id },
+        relations: [
+          'address',
+          'bankDetail',
+          'availableDays',
+          'kycDocument',
+          'holidays',
+          'timing',
+          'deliveryType',
+          'deliveryType.deliveryCharges',
+          'config',
+          // 'category',
+        ],
+      });
     } catch (error) {
       console.error('Store update failed:', error);
       throw new BadRequestException(error.message || 'Store update failed.');
