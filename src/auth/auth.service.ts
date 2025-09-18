@@ -20,16 +20,18 @@ import { ResetPasswordDto } from './dto/reset-password.dto';
 import { InjectRepository } from '@nestjs/typeorm';
 import { User } from 'src/users/entities/user.entity';
 import { Repository } from 'typeorm';
+import { OtpService } from '../otp/otp.service';
 
 @Injectable()
 export class AuthService {
   constructor(
     private readonly usersService: UsersService,
     private readonly mailService: MailService,
+    private readonly otpService: OtpService,
 
     @InjectRepository(User)
     private readonly userRepository: Repository<User>,
-  ) {}
+  ) { }
 
   async login(loginDto: LoginDto) {
     const user = await this.usersService.findByEmail(loginDto.email);
@@ -110,36 +112,52 @@ export class AuthService {
     }
   }
 
+  private isEmail(value: string): boolean {
+    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+  }
+
   async forgotPassword(forgotPasswordDto: ForgotPasswordDto) {
-    const user = await this.usersService.findByEmail(forgotPasswordDto.email);
+
+    const { value } = forgotPasswordDto;
+
+    const isEmail = this.isEmail(value);
+    const email = isEmail ? value : undefined;
+    const phone_number = isEmail ? undefined : value;
+
+    const user = await this.usersService.findByEmailOrMobile(email, phone_number);
 
     if (!user) {
       throw new ResponseDto(false, 'User not found', 404);
     }
 
+    if (user?.status !== 'active')
+      return new ResponseDto(
+        false,
+        'Access denied.User account is inactive.Please contact the administrator.',
+        400,
+      );
+
     const resetToken = Math.random().toString(36).substring(2, 15);
 
-    const resetPasswordLink = `${process.env.FRONTEND_URL}/reset-password?token=${resetToken}`;
-
-    setImmediate(() => {
-      this.mailService
-        .forgotPassword(forgotPasswordDto.email, {
-          resetLink: resetPasswordLink,
-          userName: user.name,
-        })
-        .catch((err) => {
-          console.error('Error sending email:', err.message);
-        });
-    });
 
     await this.usersService.update(user.id, { reset_token: resetToken });
 
-    Logger.log(
-      `Password reset requested for user: ${user.email}`,
-      'AuthService',
-    );
+    const otp = await this.otpService.sendOtp({ email, phone_number: user.phone_number });
 
-    return new ResponseDto(true, 'Password reset link sent', 200);
+    if (email) {
+      setImmediate(() => {
+        this.mailService
+          .forgotPassword(email, {
+            otp: otp,
+            userName: user.name,
+          })
+          .catch((err) => {
+            console.error('Error sending email:', err.message);
+          });
+      });
+    }
+
+    return new ResponseDto(true, 'Password reset otp sent', 200);
   }
 
   async validateToken(token: string) {

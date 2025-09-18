@@ -363,7 +363,7 @@ export class UsersService {
     };
   }
 
-  async findByEmailOrMobile(email: string, phone_number: string) {
+  async findByEmailOrMobile(email?: string, phone_number?: string) {
     const user = await this.userRepository.findOne({
       where: [{ email: email }, { phone_number: phone_number }],
       loadRelationIds: { relations: ['roles'] },

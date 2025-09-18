@@ -27,7 +27,7 @@ export class OtpController {
   })
   async sendOtp(
     @Body() sendOtpDto: SendOtpDto,
-  ): Promise<ResponseDto<OtpResponseDto>> {
+  ) {
     return this.otpService.sendOtp(sendOtpDto);
   }
 
