@@ -130,6 +130,13 @@ export class AuthService {
       throw new ResponseDto(false, 'User not found', 404);
     }
 
+    if (user?.status !== 'active')
+      return new ResponseDto(
+        false,
+        'Access denied.User account is inactive.Please contact the administrator.',
+        400,
+      );
+
     const resetToken = Math.random().toString(36).substring(2, 15);
 
 
