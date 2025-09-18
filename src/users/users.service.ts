@@ -381,11 +381,15 @@ export class UsersService {
     };
   }
 
-  async profile(user: any) {
-    const profile = await this.userRepository.findOne({
-      where: { id: user.id },
-      relations: ['roles', 'stores', 'stores.store'],
-    });
+  async profile(user: any, orgCode: string) {
+    // Get user with all relations first
+    const profile = await this.userRepository
+      .createQueryBuilder('user')
+      .leftJoinAndSelect('user.roles', 'roles')
+      .leftJoinAndSelect('user.stores', 'userStores')
+      .leftJoinAndSelect('userStores.store', 'store', 'store.organization_code = :orgCode', { orgCode })
+      .where('user.id = :userId', { userId: user.id })
+      .getOne();
 
     if (!profile) {
       return new ResponseDto(false, 'User not found', 404);
