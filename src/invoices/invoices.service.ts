@@ -639,6 +639,41 @@ export class InvoicesService {
     return new ResponseDto(true, 'Invoice retrieved successfully', 200, result);
   }
 
+  // Optimized lightweight version for better performance
+  async findOneLightweight(id: number): Promise<ResponseDto<any>> {
+    try {
+      // Get invoice with selective data loading for better performance
+      const invoice = await this.invoiceRepository
+        .createQueryBuilder('invoice')
+        .leftJoinAndSelect('invoice.order', 'order')
+        .leftJoinAndSelect('order.customer', 'customer')
+        .leftJoinAndSelect('customer.billing_address', 'billing_address')
+        .leftJoinAndSelect('order.shipping_address', 'shipping_address')
+        .leftJoinAndSelect('invoice.cancel_reason', 'cancel_reason')
+        .leftJoinAndSelect('order.store', 'store')
+        .leftJoinAndSelect('invoice.invoice_items', 'invoice_items')
+        .leftJoinAndSelect('invoice_items.order_item', 'order_item')
+        .leftJoinAndSelect('order_item.product', 'product')
+        .leftJoinAndSelect('invoice_items.return_reason', 'return_reason')
+        .leftJoinAndSelect('order.timeline', 'timeline')
+        .where('invoice.id = :id', { id })
+        .getOne();
+
+      if (!invoice) {
+        return new ResponseDto(false, 'Invoice not found', 404);
+      }
+
+      // Transform using existing factory method
+      const result = await DtoFactory.invoiceDto(invoice);
+
+      return new ResponseDto(true, 'Invoice retrieved successfully', 200, result);
+
+    } catch (error) {
+      console.error('Error fetching invoice (lightweight):', error);
+      return new ResponseDto(false, 'Failed to fetch invoice details', 500);
+    }
+  }
+
   async updateStatus(
     id: number,
     updateInvoiceStatusDto: UpdateInvoiceStatusDto,
