@@ -28,9 +28,9 @@ export class OrganizationService {
     );
   }
 
-  async findOne(id: number) {
+  async findByCode(orgCode: string) {
     const organization = await this.organizationRepository.findOne({
-      where: { id },
+      where: { organization_code: orgCode },
     });
 
     if (!organization) {

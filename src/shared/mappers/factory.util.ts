@@ -85,7 +85,9 @@ export class DtoFactory {
   }
 
   static storeBasicDtoArray(stores: Store[]): StoreBasicResponseDto[] {
-    return stores.map((store) => this.storeBasicDto(store));
+    return stores
+      .filter((store) => store !== null && store !== undefined)
+      .map((store) => this.storeBasicDto(store));
   }
 
   static productListDto(product: Product): ProductListResponseDto {
@@ -594,7 +596,7 @@ export class DtoFactory {
       stores: this.storeBasicDtoArray(
         (user.stores ?? [])
           .map((userStore) => userStore.store)
-          .filter((store) => store !== undefined),
+          .filter((store) => store !== undefined && store !== null),
       ),
       status: user.status,
     };

@@ -57,7 +57,8 @@ export class UsersController {
   @UseGuards(JwtAuthGuard)
   @Get('auth/profile')
   getProfile(@Req() req) {
-    return this.usersService.profile(req.user);
+    const orgCode = req.headers['org-code'];
+    return this.usersService.profile(req.user, orgCode);
   }
 
   @UseGuards(JwtAuthGuard)
