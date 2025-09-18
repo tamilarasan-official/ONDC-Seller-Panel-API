@@ -25,14 +25,14 @@ export class OtpService {
     private readonly otpRepository: Repository<OtpVerification>,
     private readonly airtelSmsProvider: AirtelSmsProvider,
     private readonly configService: ConfigService,
-  ) {}
+  ) { }
 
   /**
    * Send OTP for phone number verification
    */
-  async sendOtp(sendOtpDto: SendOtpDto): Promise<ResponseDto<OtpResponseDto>> {
+  async sendOtp(sendOtpDto: SendOtpDto) {
     try {
-      const { phone_number, purpose = OtpPurpose.REGISTRATION } = sendOtpDto;
+      const { phone_number, email, purpose = OtpPurpose.REGISTRATION } = sendOtpDto;
 
       // Clean phone number
       const cleanPhoneNumber = this.cleanPhoneNumber(phone_number);
@@ -49,38 +49,41 @@ export class OtpService {
       // Create OTP message
       const message = this.createOtpMessage(otp, purpose);
 
-      // Send SMS via Airtel
-      const smsResponse = await this.airtelSmsProvider.sendSms(
-        cleanPhoneNumber,
-        message,
-      );
+      // Store OTP in database
+      await this.storeOtp(cleanPhoneNumber, otp, purpose, expiresAt);
 
-      if (smsResponse.messageRequestId) {
-
-
-        // Store OTP in database
-        await this.storeOtp(cleanPhoneNumber, otp, purpose, expiresAt);
-
-        this.logger.log(
-          `OTP sent successfully to ${cleanPhoneNumber} for ${purpose}`,
+      let smsResponse;
+      if (!email) {
+        // Send SMS via Airtel
+        smsResponse = await this.airtelSmsProvider.sendSms(
+          cleanPhoneNumber,
+          message,
         );
+        
+        if (smsResponse.messageRequestId) {
 
-        const response: OtpResponseDto = {
-          success: true,
-          message: 'OTP sent successfully',
-          phone_number: phone_number,
-          expires_in_minutes: 10,
-          messageRequestId: smsResponse.messageRequestId,
-          timestamp: new Date(),
-          // Include OTP only in development mode
-          ...(process.env.NODE_ENV === 'development' && { otp: otp }),
-        };
+          this.logger.log(
+            `OTP sent successfully to ${cleanPhoneNumber} for ${purpose}`,
+          );
 
-        return new ResponseDto(true, 'OTP sent successfully', 200, response);
-      } else {
+          const response: OtpResponseDto = {
+            success: true,
+            message: 'OTP sent successfully',
+            phone_number: phone_number,
+            expires_in_minutes: 10,
+            messageRequestId: smsResponse.messageRequestId,
+            timestamp: new Date(),
+            // Include OTP only in development mode
+            ...(process.env.NODE_ENV === 'development' && { otp: otp }),
+          };
+
+          return new ResponseDto(true, 'OTP sent successfully', 200, response);
+        } else {
           throw new BadRequestException('Failed to send SMS');
+        }
+      } else {
+        return otp;
       }
-     
     } catch (error) {
       this.logger.error(
         `Failed to send OTP to ${sendOtpDto.phone_number}:`,

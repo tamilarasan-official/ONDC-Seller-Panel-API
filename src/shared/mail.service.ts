@@ -29,7 +29,7 @@ export class MailService {
         subject: 'Password reset requested',
         template: 'forgot-password',
         context: {
-          resetLink: userDetails.resetLink,
+          otp: userDetails.otp,
           userName: userDetails.userName,
         },
       });

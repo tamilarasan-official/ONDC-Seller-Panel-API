@@ -4,6 +4,7 @@ import {
   IsPhoneNumber,
   IsEnum,
   IsOptional,
+  IsEmail,
 } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 import { OtpPurpose } from '../entities/otp-verification.entity';
@@ -18,6 +19,10 @@ export class SendOtpDto {
   @IsPhoneNumber('IN')
   phone_number: string;
 
+  @IsOptional()
+  @IsEmail()
+  email?: string;
+  
   @ApiProperty({
     description: 'Purpose of OTP',
     enum: OtpPurpose,
