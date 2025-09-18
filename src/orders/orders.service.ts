@@ -94,7 +94,7 @@ export class OrdersService {
         where: { id: createOrderDto.store_id },
         relations: ['config', 'address', 'category'],
       });
-      
+
       if (!store) {
         throw new ResponseDto(
           false,
@@ -102,14 +102,14 @@ export class OrdersService {
           404,
         );
       }
-      
+
       const isFoodStore = store?.category?.name.toLowerCase().includes('f&b');
 
       // Handle customer creation/retrieval
       let customer = await queryRunner.manager.findOne(Customer, {
         where: { phone: createOrderDto.contact_number },
       });
-      
+
       if (!customer) {
         customer = queryRunner.manager.create(Customer, {
           name: createOrderDto.billing.name,
@@ -175,7 +175,7 @@ export class OrdersService {
           let product: Product | null = null;
           let variant: ProductVariant | null = null;
           let addon: ProductAddon | null = null;
-          
+
           if (
             typeof item.product_id === 'string' &&
             item.product_id.startsWith('v-')
@@ -242,82 +242,82 @@ export class OrdersService {
             }
           }
 
-        if (store.config.is_stock_check) {
-          let stockQuantity: number;
+          if (store.config.is_stock_check) {
+            let stockQuantity: number;
+            if (variant) {
+              stockQuantity = variant.stock_quantity;
+            } else if (addon) {
+              stockQuantity = addon.addon.stock_quantity;
+            } else {
+              stockQuantity = product.stock_quantity;
+            }
+            if (stockQuantity < item.quantity) {
+              throw new ResponseDto(
+                false,
+                `Product${variant ? ' variant' : addon ? ' addon' : ''} with id ${item.product_id} has insufficient stock`,
+                400,
+              );
+            }
+          }
+
+          let originalPrice: number,
+            basePrice: number,
+            discountType: string,
+            discountValue: number,
+            gstPercentage: number;
+
           if (variant) {
-            stockQuantity = variant.stock_quantity;
+            originalPrice = Number(variant.original_price);
+            basePrice = Number(variant.price);
+            discountType = variant.discount_type;
+            discountValue = Number(variant.discount_value);
+            gstPercentage = Number(variant.gst_percentage);
           } else if (addon) {
-            stockQuantity = addon.addon.stock_quantity;
+            originalPrice = Number(addon.addon.price);
+            basePrice = Number(addon.addon.price);
+            discountType = addon.addon.discount_type;
+            discountValue = Number(addon.addon.discount_value);
+            gstPercentage = Number(addon.addon.gst_percentage);
           } else {
-            stockQuantity = product.stock_quantity;
+            originalPrice = Number(product.original_price);
+            basePrice = Number(product.price);
+            discountType = product.discount_type;
+            discountValue = Number(product.discount_value);
+            gstPercentage = Number(product.gst_percentage);
           }
-          if (stockQuantity < item.quantity) {
-            throw new ResponseDto(
-              false,
-              `Product${variant ? ' variant' : addon ? ' addon' : ''} with id ${item.product_id} has insufficient stock`,
-              400,
-            );
+
+          let discountAmountPerUnit = discountValue;
+          if (discountType == 'percentage') {
+            discountAmountPerUnit = (discountValue / 100) * originalPrice;
           }
-        }
 
-        let originalPrice: number,
-          basePrice: number,
-          discountType: string,
-          discountValue: number,
-          gstPercentage: number;
+          let totalPrice: number;
+          let gstPrice = 0;
+          let priceExcludingGst = 0;
 
-        if (variant) {
-          originalPrice = Number(variant.original_price);
-          basePrice = Number(variant.price);
-          discountType = variant.discount_type;
-          discountValue = Number(variant.discount_value);
-          gstPercentage = Number(variant.gst_percentage);
-        } else if (addon) {
-          originalPrice = Number(addon.addon.price);
-          basePrice = Number(addon.addon.price);
-          discountType = addon.addon.discount_type;
-          discountValue = Number(addon.addon.discount_value);
-          gstPercentage = Number(addon.addon.gst_percentage);
-        } else {
-          originalPrice = Number(product.original_price);
-          basePrice = Number(product.price);
-          discountType = product.discount_type;
-          discountValue = Number(product.discount_value);
-          gstPercentage = Number(product.gst_percentage);
-        }
+          if (store.config.is_gst_inclusive) {
+            // For GST inclusive: Calculate precise GST amount using proper rounding
+            const gstMultiplier = (gstPercentage / 100);
+            const divisor = (1 + gstMultiplier);
 
-        let discountAmountPerUnit = discountValue;
-        if (discountType == 'percentage') {
-          discountAmountPerUnit = (discountValue / 100) * originalPrice;
-        }
+            // Calculate price excluding GST with precise rounding
+            priceExcludingGst = Math.round((basePrice / divisor) * 100) / 100;
 
-        let totalPrice: number;
-        let gstPrice = 0;
-        let priceExcludingGst = 0;
-        
-        if (store.config.is_gst_inclusive) {
-          // For GST inclusive: Calculate precise GST amount using proper rounding
-          const gstMultiplier = (gstPercentage / 100);
-          const divisor = (1 + gstMultiplier);
-          
-          // Calculate price excluding GST with precise rounding
-          priceExcludingGst = Math.round((basePrice / divisor) * 100) / 100;
-          
-          // Calculate GST as the difference, ensuring precise total
-          gstPrice = Math.round((basePrice - priceExcludingGst) * 100) / 100;
-          
-          // Use the calculated price excluding GST as base price for further calculations
-          basePrice = priceExcludingGst;
-          totalPrice = Math.round((basePrice * item.quantity) * 100) / 100;
-        } else {
-          // For GST exclusive: Calculate GST on base price
-          gstPrice = Math.round((gstPercentage / 100) * basePrice * 100) / 100;
-          totalPrice = Math.round((basePrice * item.quantity) * 100) / 100;
-        }
-        
-        const additional_information = product?.additional_information as any;
-        const product_type = isFoodStore ? additional_information?.food_type || '' : '';
-        
+            // Calculate GST as the difference, ensuring precise total
+            gstPrice = Math.round((basePrice - priceExcludingGst) * 100) / 100;
+
+            // Use the calculated price excluding GST as base price for further calculations
+            basePrice = priceExcludingGst;
+            totalPrice = Math.round((basePrice * item.quantity) * 100) / 100;
+          } else {
+            // For GST exclusive: Calculate GST on base price
+            gstPrice = Math.round((gstPercentage / 100) * basePrice * 100) / 100;
+            totalPrice = Math.round((basePrice * item.quantity) * 100) / 100;
+          }
+
+          const additional_information = product?.additional_information as any;
+          const product_type = isFoodStore ? additional_information?.food_type || '' : '';
+
 
           const orderItem = queryRunner.manager.create(OrderItem, {
             product,
@@ -349,53 +349,53 @@ export class OrdersService {
         }),
       );
 
-    const shippingCharge = createOrderDto.delivery_charge || 0;
-    const summary = orderItems.reduce(
-      (acc, item) => {
-        const {
-          quantity,
-          original_price,
-          price,
-          discount_type,
-          discount_value,
-          gst_percentage,
-          gst_price,
-        } = item;
+      const shippingCharge = createOrderDto.delivery_charge || 0;
+      const summary = orderItems.reduce(
+        (acc, item) => {
+          const {
+            quantity,
+            original_price,
+            price,
+            discount_type,
+            discount_value,
+            gst_percentage,
+            gst_price,
+          } = item;
 
-        let discountAmount = discount_value;
-        if (discount_type == 'percentage') {
-          discountAmount = (discount_value / 100) * original_price;
-        }
+          let discountAmount = discount_value;
+          if (discount_type == 'percentage') {
+            discountAmount = (discount_value / 100) * original_price;
+          }
 
-        const gstRate = gst_percentage / 100;
-        const cgstRate = gstRate / 2;
-        const sgstRate = gstRate / 2;
+          const gstRate = gst_percentage / 100;
+          const cgstRate = gstRate / 2;
+          const sgstRate = gstRate / 2;
 
-        // Use precise rounding for all calculations
-        const itemSubTotal = Math.round((price * quantity) * 100) / 100;
-        const itemDiscountAmount = Math.round((discountAmount * quantity) * 100) / 100;
-        const itemTaxAmount = Math.round((gst_price * quantity) * 100) / 100;
-        const itemCgst = Math.round((price * cgstRate * quantity) * 100) / 100;
-        const itemSgst = Math.round((price * sgstRate * quantity) * 100) / 100;
+          // Use precise rounding for all calculations
+          const itemSubTotal = Math.round((price * quantity) * 100) / 100;
+          const itemDiscountAmount = Math.round((discountAmount * quantity) * 100) / 100;
+          const itemTaxAmount = Math.round((gst_price * quantity) * 100) / 100;
+          const itemCgst = Math.round((price * cgstRate * quantity) * 100) / 100;
+          const itemSgst = Math.round((price * sgstRate * quantity) * 100) / 100;
 
-        acc.sub_total = Math.round((acc.sub_total + itemSubTotal) * 100) / 100;
-        acc.discount_amount = Math.round((acc.discount_amount + itemDiscountAmount) * 100) / 100;
-        acc.tax_amount = Math.round((acc.tax_amount + itemTaxAmount) * 100) / 100;
-        acc.cgst = Math.round((acc.cgst + itemCgst) * 100) / 100;
-        acc.sgst = Math.round((acc.sgst + itemSgst) * 100) / 100;
-        acc.total_amount = Math.round((acc.total_amount + itemSubTotal + itemTaxAmount) * 100) / 100;
+          acc.sub_total = Math.round((acc.sub_total + itemSubTotal) * 100) / 100;
+          acc.discount_amount = Math.round((acc.discount_amount + itemDiscountAmount) * 100) / 100;
+          acc.tax_amount = Math.round((acc.tax_amount + itemTaxAmount) * 100) / 100;
+          acc.cgst = Math.round((acc.cgst + itemCgst) * 100) / 100;
+          acc.sgst = Math.round((acc.sgst + itemSgst) * 100) / 100;
+          acc.total_amount = Math.round((acc.total_amount + itemSubTotal + itemTaxAmount) * 100) / 100;
 
-        return acc;
-      },
-      {
-        sub_total: 0,
-        discount_amount: 0,
-        tax_amount: 0,
-        cgst: 0,
-        sgst: 0,
-        total_amount: 0,
-      },
-    );
+          return acc;
+        },
+        {
+          sub_total: 0,
+          discount_amount: 0,
+          tax_amount: 0,
+          cgst: 0,
+          sgst: 0,
+          total_amount: 0,
+        },
+      );
       summary.total_amount = Math.round((summary.total_amount + shippingCharge) * 100) / 100;
 
       // Update order with calculated totals
@@ -471,14 +471,14 @@ export class OrdersService {
       if (queryRunner.isTransactionActive) {
         await queryRunner.rollbackTransaction();
       }
-      
+
       console.error('Order creation failed:', error);
-      
+
       // Handle specific error types
       if (error instanceof ResponseDto) {
         throw error; // Re-throw ResponseDto errors as-is
       }
-      
+
       throw new BadRequestException(
         new ResponseDto(
           false,
@@ -522,6 +522,17 @@ export class OrdersService {
       });
     }
 
+    if (filters?.search) {
+      const search = `%${filters.search.toLowerCase()}%`;
+      query.andWhere(
+        `(LOWER(CAST(order.order_code AS TEXT)) LIKE :search OR
+      LOWER(customer.name) LIKE :search OR
+      LOWER(order.payment_method) LIKE :search OR
+      LOWER(order.status) LIKE :search)`,
+        { search },
+      );
+    }
+    
     query.skip((page - 1) * limit).take(limit);
 
     query.orderBy('order.id', 'DESC');
@@ -766,7 +777,7 @@ export class OrdersService {
         const itemSubTotal = Math.round((item.prices.price * item.quantity) * 100) / 100;
         const itemTax = Math.round(item.gst_amount * 100) / 100;
         const itemDiscount = Math.round(item.discount_amount * 100) / 100;
-        
+
         products.sub_total = Math.round((products.sub_total + itemSubTotal) * 100) / 100;
         products.total_tax = Math.round((products.total_tax + itemTax) * 100) / 100;
         products.discount_total = Math.round((products.discount_total + itemDiscount) * 100) / 100;
