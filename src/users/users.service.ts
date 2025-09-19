@@ -366,11 +366,15 @@ export class UsersService {
     
     if (!user) return null;
 
+    const role_ids =
+      user.roles?.map((role) => role.id).filter(id => id !== undefined) || [];
+
     const store_ids =
       user.stores?.map((userStore) => userStore.store?.id).filter(id => id !== undefined) || [];
 
     return {
       ...user,
+      roles: role_ids,
       store_ids,
     };
   }
@@ -387,11 +391,15 @@ export class UsersService {
 
     if (!user) return null;
 
+    const role_ids =
+      user.roles?.map((role) => role.id).filter(id => id !== undefined) || [];
+
     const store_ids =
     user.stores?.map((userStore) => userStore.store?.id).filter(id => id !== undefined) || [];
 
     return {
       ...user,
+      roles: role_ids,
       store_ids,
     };
   }
