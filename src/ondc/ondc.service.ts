@@ -2,7 +2,9 @@ import {
   Injectable,
   BadRequestException,
   NotFoundException,
+  Controller, Post, Body, HttpStatus, Get, Param, Query, Res
 } from '@nestjs/common';
+import { Response } from 'express';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Store } from 'src/stores/entities/store.entity';
 import { Brackets, In, Repository } from 'typeorm';
@@ -18,6 +20,12 @@ import { Product } from 'src/products/entities/product.entity';
 import { DeliveryChargesDto } from './dto/delivery.charges.dto';
 import { postToLogistics } from 'src/shared/utils/util';
 import { ResponseDto } from 'src/shared/response.dto';
+import { TransactionSearchDto } from './dto/transaction.search.dto';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model } from 'mongoose';
+import { OndcTransactionLog } from './schemas/ondc-transaction-log.schema';
+import { City } from './schemas/city.schema';
+import { Parser as Json2csvParser } from 'json2csv';
 
 @Injectable()
 export class OndcService {
@@ -27,7 +35,13 @@ export class OndcService {
 
     @InjectRepository(Product)
     private readonly productRepository: Repository<Product>,
-  ) {}
+
+    @InjectModel(OndcTransactionLog.name)
+    private ondcTransactionLogModel: Model<OndcTransactionLog>,
+
+    @InjectModel(City.name)
+    private cityModel: Model<City>,
+  ) { }
 
   async fetchStores(storeSearchDto: StoreSearchDto) {
     const { city, id, pincode, domain, partner_code, last_updated_at } =
@@ -244,11 +258,11 @@ export class OndcService {
               ...category,
               addons: category.addons
                 ? category.addons.map((addon) => ({
-                    ...addon.addon,
-                    fid: addon.fid,
-                    is_default: addon.is_default,
-                    is_deleted: addon.is_deleted,
-                  }))
+                  ...addon.addon,
+                  fid: addon.fid,
+                  is_default: addon.is_default,
+                  is_deleted: addon.is_deleted,
+                }))
                 : [],
               config: category.config,
             };
@@ -331,5 +345,94 @@ export class OndcService {
         amount: deliveryCharge,
       },
     );
+  }
+
+  async fetchTransactions(transactionSearchDto: TransactionSearchDto, download: boolean = false, req?: Request) {
+    const { transaction_id, action, city, page, page_size, start_date, end_date } = transactionSearchDto;
+
+    if (!transaction_id && !action && !city && !start_date && !end_date) {
+      throw new BadRequestException('Either transaction_id or action or city or start_date or end_date is required');
+    }
+
+    if (!page || !page_size) {
+      throw new BadRequestException('Page and page_size are required');
+    }
+
+    const iso_start_date = new Date(`${start_date}T00:00:00.000Z`).toISOString();
+    const iso_end_date = new Date(`${end_date}T23:59:59.999Z`).toISOString();
+
+    let query: any = {};
+    if (transaction_id) query.transaction_id = transaction_id;
+    if (action) query.action = action;
+    if (city) {
+      const cityData = await this.cityModel.findOne({ city: { $regex: new RegExp(city, 'i') } });
+      if (cityData) {
+        query['payload.context.city'] = `std:${cityData.std_code}`
+      } else {
+        return new ResponseDto(false, 'City not found', 404);
+      }
+    }
+
+    if (start_date && end_date) query.createdAt = { $gte: iso_start_date, $lte: iso_end_date };
+    if (start_date && !end_date) query.createdAt = { $gte: iso_start_date };
+    if (!start_date && end_date) query.createdAt = { $lte: iso_end_date };
+
+    const options: any = {
+      page: page,
+      limit: page_size,
+      sort: { createdAt: -1 },
+    };
+
+    const log = await (this.ondcTransactionLogModel as any).paginate(query, options);
+    if (!log.docs.length) {
+      return new ResponseDto(false, 'Log not found', 404);
+    }
+
+    const pagination = {
+      total: log.totalDocs,
+      total_pages: log.totalPages,
+      page_size: log.limit,
+      current_page: log.page,
+      prev_page: log.prevPage ? log.prevPage : null,
+      // next_page_url: `${req?.protocol}://${req?.get('host')}${req?.originalUrl}?page=${log.page + 1}&page_size=${log.limit}`, // log.page + 1
+      // prev_page_url: log.prevPage ? `${req?.protocol}://${req?.get('host')}${req?.originalUrl}?page=${log.page - 1}&page_size=${log.limit}` : ''  //log.page - 1,
+    };
+
+
+    const docs = log.docs.map((doc) => {
+      return {
+        transaction_id: doc.transaction_id,
+        action: doc.action,
+        buyer_id: doc.bap_id,
+        city,
+        status: doc.status,
+        created_at: doc.createdAt,
+        payload: doc.payload,
+      };
+    }) || [];
+
+    if (docs.length === 0) {
+      return new ResponseDto(false, 'No data found', 404);
+    }
+
+    if (download) {
+      const fields = ['transaction_id', 'action', 'buyer_id', 'city', 'status', 'created_at', 'payload'];
+      const headers = ['Transaction ID', 'Action', 'Buyer ID', 'City', 'Status', 'Created At', 'Payload'];
+      docs.unshift(headers);
+      const json2csvParser = new Json2csvParser({ fields });
+      const csv = json2csvParser.parse(docs);
+      return new ResponseDto(true, 'CSV generated successfully', 200, { 
+        csv,
+        filename: 'transactions.csv',
+        contentType: 'text/csv'
+      });
+    } else {
+      return new ResponseDto(true, 'Transactions retrieved successfully', 200, { transactions: docs, pagination });
+    }
+
+  }
+
+  async getTransactionLogs(page: number = 1, limit: number = 10) {
+    return await (this.ondcTransactionLogModel as any).paginate({}, { page, limit });
   }
 }

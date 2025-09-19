@@ -33,8 +33,8 @@ export class AuthService {
     private readonly userRepository: Repository<User>,
   ) { }
 
-  async login(loginDto: LoginDto) {
-    const user = await this.usersService.findByEmail(loginDto.email);
+  async login(loginDto: LoginDto, orgCode: string) {
+    const user = await this.usersService.findByEmail(loginDto.email, orgCode);
     if (!user) {
       throw new ResponseDto(false, 'Invalid email', 400);
     }
@@ -59,8 +59,9 @@ export class AuthService {
     });
   }
 
-  async userLogin(userLoginDto: UserLoginDto) {
+  async userLogin(userLoginDto: UserLoginDto, orgCode: string) {
     const user = await this.usersService.findByEmailOrMobile(
+      orgCode,
       userLoginDto.email,
       userLoginDto.phone_number,
     );
@@ -116,7 +117,7 @@ export class AuthService {
     return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
   }
 
-  async forgotPassword(forgotPasswordDto: ForgotPasswordDto) {
+  async forgotPassword(forgotPasswordDto: ForgotPasswordDto, orgCode: string) {
 
     const { value } = forgotPasswordDto;
 
@@ -124,7 +125,7 @@ export class AuthService {
     const email = isEmail ? value : undefined;
     const phone_number = isEmail ? undefined : value;
 
-    const user = await this.usersService.findByEmailOrMobile(email, phone_number);
+    const user = await this.usersService.findByEmailOrMobile(orgCode, email, phone_number);
 
     if (!user) {
       throw new ResponseDto(false, 'User not found', 404);
