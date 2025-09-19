@@ -238,13 +238,13 @@ export class UsersService {
     }
   }
 
-  async findAll(page: number = 1, limit: number = 10, user: any) {
+  async findAll(page: number = 1, limit: number = 10, user: any, orgCode: string) {
     const query = this.userRepository
       .createQueryBuilder('user')
       .leftJoinAndSelect('user.roles', 'roles')
       .leftJoinAndSelect('user.stores', 'stores')
       .leftJoinAndSelect('stores.store', 'store')
-
+      .where('store.organization_code = :orgCode', { orgCode })
       .orderBy('user.id', 'DESC')
       .skip((page - 1) * limit)
       .take(limit);
@@ -280,16 +280,26 @@ export class UsersService {
     });
   }
 
-  async findOne(id: number) {
-    const user = await this.userRepository.findOne({
-      where: { id },
-      relations: ['roles', 'stores', 'stores.store'],
-    });
+  async findOne(id: number, orgCode: string) {
+    const user = await this.userRepository
+      .createQueryBuilder('user')
+      .leftJoinAndSelect('user.roles', 'roles')
+      .leftJoinAndSelect('user.stores', 'userStores')
+      .leftJoinAndSelect('userStores.store', 'store', 'store.organization_code = :orgCode', { orgCode })
+      .where('user.id = :id', { id })
+      .getOne();
+
     if (!user) {
       return new ResponseDto(false, 'User not found', 404);
     }
 
-    const result = DtoFactory.userDto(user);
+    const store_ids =
+      user.stores?.map((userStore) => userStore.store?.id).filter(id => id !== undefined) || [];
+
+    const result = DtoFactory.userDto({
+      ...user,
+      stores: store_ids.map(id => ({ id, user, store: { id } as Store })),
+    } as User);
 
     return new ResponseDto(true, 'User retrieved successfully', 200, result);
   }
@@ -345,17 +355,19 @@ export class UsersService {
     return `This action removes a #${id} user`;
   }
 
-  async findByEmail(email: string) {
-    const user = await this.userRepository.findOne({
-      where: { email },
-      loadRelationIds: { relations: ['roles'] },
-      relations: ['stores', 'stores.store'],
-    });
-
+  async findByEmail(email: string, orgCode: string) {
+    const user = await this.userRepository
+      .createQueryBuilder('user')
+      .leftJoinAndSelect('user.roles', 'roles')
+      .leftJoinAndSelect('user.stores', 'userStores')
+      .leftJoinAndSelect('userStores.store', 'store', 'store.organization_code = :orgCode', { orgCode })
+      .where('user.email = :email', { email })
+      .getOne();
+    
     if (!user) return null;
 
     const store_ids =
-      user.stores?.map((userStore) => userStore.store?.id) || [];
+      user.stores?.map((userStore) => userStore.store?.id).filter(id => id !== undefined) || [];
 
     return {
       ...user,
@@ -363,17 +375,20 @@ export class UsersService {
     };
   }
 
-  async findByEmailOrMobile(email?: string, phone_number?: string) {
-    const user = await this.userRepository.findOne({
-      where: [{ email: email }, { phone_number: phone_number }],
-      loadRelationIds: { relations: ['roles'] },
-      relations: ['stores', 'stores.store'],
-    });
+  async findByEmailOrMobile(orgCode: string, email?: string, phone_number?: string) {
+    const user = await this.userRepository
+    .createQueryBuilder('user')
+    .leftJoinAndSelect('user.roles', 'roles')
+    .leftJoinAndSelect('user.stores', 'userStores')
+    .leftJoinAndSelect('userStores.store', 'store', 'store.organization_code = :orgCode', { orgCode })
+    .where('user.email = :email', { email })
+    .orWhere('user.phone_number = :phone_number', { phone_number })
+    .getOne();
 
     if (!user) return null;
 
     const store_ids =
-      user.stores?.map((userStore) => userStore.store?.id) || [];
+    user.stores?.map((userStore) => userStore.store?.id).filter(id => id !== undefined) || [];
 
     return {
       ...user,

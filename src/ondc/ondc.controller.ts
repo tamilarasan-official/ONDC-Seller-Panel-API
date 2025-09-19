@@ -1,8 +1,9 @@
-import { Controller, Post, Body, HttpStatus } from '@nestjs/common';
+import { Controller, Post, Body, HttpStatus, Get, Param, Query, Res, Req } from '@nestjs/common';
+import { Response } from 'express';
 import { OndcService } from './ondc.service';
-import { InjectRepository } from '@nestjs/typeorm';
 import { StoreSearchDto, ProductSearchDto } from './dto/search.dto';
 import { DeliveryChargesDto } from './dto/delivery.charges.dto';
+import { TransactionSearchDto } from './dto/transaction.search.dto';
 
 @Controller('ondc')
 export class OndcController {
@@ -21,5 +22,27 @@ export class OndcController {
   @Post('delivery_charges')
   async fetchDeliveryCharges(@Body() deliveryChargesDto: DeliveryChargesDto) {
     return this.ondcService.fetchDeliveryCharges(deliveryChargesDto);
+  }
+
+  @Get('transactions')
+  async fetchTransactions(@Query() transactionSearchDto: TransactionSearchDto,@Req() req: Request,) {
+    return this.ondcService.fetchTransactions(transactionSearchDto,false,req);
+  }
+
+  @Get('transactions/download')
+  async downloadTransactions(@Query() transactionSearchDto: TransactionSearchDto, @Res() res: Response) {
+    try{
+      const result = await this.ondcService.fetchTransactions(transactionSearchDto,true);
+    
+      if (result.success && result.data && (result.data as any).csv) {
+        res.setHeader('Content-Type', 'text/csv');
+        res.setHeader('Content-Disposition', 'attachment; filename="transactions.csv"');
+        return res.send((result.data as any).csv);
+      }
+      
+      return res.status(400).json({ success: false, message: 'No CSV data available' });
+    }catch(error){
+      return res.status(400).json({ success: false, message: error.message });
+    }
   }
 }

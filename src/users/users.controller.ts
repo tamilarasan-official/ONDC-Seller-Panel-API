@@ -36,12 +36,15 @@ export class UsersController {
     @Query('limit') limit: number,
     @Req() req,
   ) {
-    return this.usersService.findAll(page, limit, req.user);
+    const orgCode = req.headers['org-code'];
+    return this.usersService.findAll(page, limit, req.user, orgCode);
   }
 
+  @UseGuards(JwtAuthGuard)
   @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.usersService.findOne(+id);
+  findOne(@Param('id') id: string, @Req() req) {
+    const orgCode = req.headers['org-code'];
+    return this.usersService.findOne(+id, orgCode);
   }
 
   @Patch(':id')

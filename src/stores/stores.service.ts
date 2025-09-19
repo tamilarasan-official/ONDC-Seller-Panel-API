@@ -650,7 +650,7 @@ export class StoresService {
       };
 
       await this.userService.update(createStoreDto.user_id, userData);
-      const user: any = await this.userService.findOne(createStoreDto.user_id);
+      const user: any = await this.userService.findOne(createStoreDto.user_id, orgCode);
 
       const baseUrl = `${process.env.FRONTEND_URL}`;
 
