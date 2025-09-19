@@ -590,7 +590,7 @@ export class InvoicesService {
     if (shouldPaginate && (!group || group !== 'all')) {
       query.skip((page - 1) * limit).take(limit);
     }
-    
+
     query.orderBy('invoice.id', 'DESC');
     const [invoices, total] = await query.getManyAndCount();
 
@@ -938,5 +938,17 @@ export class InvoicesService {
     }
 
     return { product, variant, addon };
+  }
+
+  async findByOrderId(orderId: number): Promise<Invoice[]> {
+    return await this.invoiceRepository.find({
+      where: {
+        order: { id: orderId },
+      },
+      relations: ['order', 'invoice_items', 'cancel_reason'],
+      order: {
+        created_at: 'DESC',
+      },
+    });
   }
 }

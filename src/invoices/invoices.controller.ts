@@ -105,4 +105,10 @@ export class InvoicesController {
   ) {
     return this.invoicesService.updateStatus(+id, updateInvoiceStatusDto);
   }
+
+  @Get('order/:orderid')
+  async getInvoicesByOrderId(@Param('orderid') orderId: number) {
+    console.log('orderId: ', orderId);
+    return this.invoicesService.findByOrderId(orderId);
+  }
 }
