@@ -4,6 +4,9 @@ export class StoreListResponseDto {
   id: number;
   name: string;
   logo: string;
+  address1: string;
+  address2: string;
+  address3: string;
   city: string;
   phone_number: string;
   email: string;

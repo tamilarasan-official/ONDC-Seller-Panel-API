@@ -63,6 +63,9 @@ export class DtoFactory {
     dto.id = store.id;
     dto.name = store.name;
     dto.logo = store.logo;
+    dto.address1 = store.address?.address1;
+    dto.address2 = store.address?.address2;
+    dto.address3 = store.address?.address3;
     dto.city = store.address?.city;
     dto.phone_number = store.address?.phone_number;
     dto.email = store.address?.email;
