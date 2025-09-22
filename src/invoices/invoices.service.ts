@@ -536,7 +536,6 @@ export class InvoicesService {
       .leftJoinAndSelect('invoice.invoice_items', 'invoice_items')
       .leftJoinAndSelect('invoice_items.order_item', 'order_item')
       .leftJoinAndSelect('order_item.product', 'product')
-      .leftJoinAndSelect('product.additional_information', 'additional_information')
       .leftJoinAndSelect('order.customer', 'customer')
       .leftJoinAndSelect('customer.billing_address', 'billing_address')
       .leftJoinAndSelect('order.shipping_address', 'shipping_address')
