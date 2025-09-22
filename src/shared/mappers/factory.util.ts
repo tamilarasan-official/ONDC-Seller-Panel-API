@@ -474,6 +474,7 @@ export class DtoFactory {
       id: invoiceItem.id,
       invoice_id: invoiceItem.invoice?.id,
       order_item_id: orderItemDto.id,
+      product_type: orderItemDto.product_type,
       product_id: orderItemDto.product_id,
       product_name: orderItemDto.product_name,
       quantity: priceData.quantity,
