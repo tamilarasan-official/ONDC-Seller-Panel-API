@@ -447,6 +447,10 @@ export class ProductsService {
         'product.additional_information',
         'additionalInformation',
       )
+      .leftJoinAndSelect(
+        'product.productConfigTimings',
+        'productConfigTimings',
+      )
       .where('product.id = :id', { id })
       .getOne();
 
@@ -2139,7 +2143,14 @@ export class ProductsService {
 
       if (additional_information) {
         if (menu.additional_information) {
-          Object.assign(menu.additional_information, additional_information);
+          // Object.assign(menu.additional_information, additional_information);
+          Object.assign(menu.additional_information, {
+            ...additional_information,
+            food_type,
+            serving_info,
+          });
+
+          await queryRunner.manager.save(ProductAdditionalInformation, menu.additional_information);
         } else {
           const additionalInfo = queryRunner.manager.create(
             ProductAdditionalInformation,
