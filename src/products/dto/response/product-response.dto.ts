@@ -40,7 +40,6 @@ export class ProductVariantResponseDto {
 
 export class ProductIdResponseDto {
   id: number;
-  additional_information: any
 }
 
 export class productPriceResponseDto {
