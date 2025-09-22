@@ -34,6 +34,7 @@ export class InvoiceItemResponseDto {
   order_item_id: number;
   product_id: number | string;
   product_name: string;
+  additional_information: string;
   quantity: number;
   original_price: number;
   price: number;

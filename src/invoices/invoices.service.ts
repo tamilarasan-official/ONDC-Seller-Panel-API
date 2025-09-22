@@ -536,6 +536,7 @@ export class InvoicesService {
       .leftJoinAndSelect('invoice.invoice_items', 'invoice_items')
       .leftJoinAndSelect('invoice_items.order_item', 'order_item')
       .leftJoinAndSelect('order_item.product', 'product')
+      .leftJoinAndSelect('product.additional_information', 'additional_information')
       .leftJoinAndSelect('order.customer', 'customer')
       .leftJoinAndSelect('customer.billing_address', 'billing_address')
       .leftJoinAndSelect('order.shipping_address', 'shipping_address')
@@ -940,15 +941,34 @@ export class InvoicesService {
     return { product, variant, addon };
   }
 
-  async findByOrderId(orderId: number): Promise<Invoice[]> {
-    return await this.invoiceRepository.find({
-      where: {
-        order: { id: orderId },
-      },
-      relations: ['order', 'invoice_items', 'cancel_reason'],
-      order: {
-        created_at: 'DESC',
-      },
-    });
+  async findByOrderId(orderId: number) {
+    const invoice = await this.invoiceRepository
+      .createQueryBuilder('invoice')
+      .leftJoinAndSelect('invoice.order', 'order')
+      .leftJoinAndSelect('invoice.invoice_items', 'invoice_items')
+      .leftJoinAndSelect('invoice_items.order_item', 'order_item')
+      .leftJoinAndSelect('order_item.product', 'product')
+      .leftJoinAndSelect('product.additional_information', 'additional_information')
+      .leftJoinAndSelect('invoice.cancel_reason', 'cancel_reason')
+      .leftJoinAndSelect('invoice_items.return_reason', 'return_reason')
+      .leftJoinAndSelect('order.customer', 'customer')
+      .leftJoinAndSelect('customer.billing_address', 'billing_address')
+      .leftJoinAndSelect('order.shipping_address', 'shipping_address')
+      .leftJoinAndSelect('order.timeline', 'timeline')
+      .leftJoinAndSelect('timeline.store', 'store')
+      .leftJoinAndSelect('timeline.invoice', 'timeline_invoice')
+      .leftJoinAndSelect('timeline.order', 'timeline_order')
+      .where('order.id = :orderId', { orderId })
+      .orderBy('invoice.created_at', 'DESC')
+      .getMany();
+
+    if (!invoice) {
+      return new ResponseDto(false, 'Invoice not found', 404);
+    }
+
+    const result = await DtoFactory.invoiceDtoArray(invoice);
+
+    return new ResponseDto(true, 'Invoice retrieved successfully', 200, result);
   }
 }
+

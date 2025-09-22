@@ -148,6 +148,7 @@ export class DtoFactory {
   static productIdDto(product: Product): ProductIdResponseDto {
     return {
       id: product.id,
+      additional_information: product.additional_information
     };
   }
 
@@ -476,6 +477,7 @@ export class DtoFactory {
       order_item_id: orderItemDto.id,
       product_id: orderItemDto.product_id,
       product_name: orderItemDto.product_name,
+      additional_information: productIdDto.additional_information,
       quantity: priceData.quantity,
       original_price: priceData.prices.original_price,
       price: priceData.prices.price,
