@@ -2362,11 +2362,11 @@ export class ProductsService {
           'customization_categories.config',
           'addons',
           'addons.addon',
-          'attributes',
-          'attributes.attribute',
-          'inventory',
+          'productAttributes',
+          'productAttributes.attribute',
+          'inventories',
           'manufacturer',
-          'timing',
+          'productConfigTimings',
         ],
       });
 
