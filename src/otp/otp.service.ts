@@ -283,13 +283,9 @@ export class OtpService {
 
         this.logger.log(`OTP verified successfully for ${cleanPhoneNumber}`);
 
-        if (phone_number || email) {
-
+        if (phone_number) {
           const user = await this.userRepository.findOne({
-            where: [
-              { phone_number: phone_number },
-              { email: email }
-            ],
+            where: { phone_number: cleanPhoneNumber },
           });
 
           const reset_token = user?.reset_token;
@@ -299,6 +295,48 @@ export class OtpService {
               message: 'OTP verified successfully',
               verified: true,
               phone_number: phone_number,
+              reset_token: reset_token,
+              timestamp: new Date(),
+            };
+
+            return new ResponseDto(
+              true,
+              'OTP verified successfully',
+              200,
+              response,
+            );
+          } else {
+            const attemptsRemaining = otpRecord.max_attempts - otpRecord.attempts;
+
+            const response: VerifyOtpResponseDto = {
+              success: false,
+              message: `OTP verification failed, User not found`,
+              verified: false,
+              phone_number: phone_number,
+              attempts_remaining: attemptsRemaining,
+              timestamp: new Date(),
+            };
+
+            return new ResponseDto(
+              false,
+              `OTP verification failed, User not found`,
+              400,
+              response,
+            );
+          }
+        }
+        else if (email) {
+          const user = await this.userRepository.findOne({
+            where: { email: email },
+          });
+
+          const reset_token = user?.reset_token;
+
+          if (reset_token) {
+            const response: VerifyOtpResponseDto = {
+              success: true,
+              message: 'OTP verified successfully',
+              verified: true,
               email: email,
               reset_token: reset_token,
               timestamp: new Date(),
@@ -311,14 +349,12 @@ export class OtpService {
               response,
             );
           } else {
-
             const attemptsRemaining = otpRecord.max_attempts - otpRecord.attempts;
 
             const response: VerifyOtpResponseDto = {
               success: false,
-              message: `OTP verification failed, User token invalid`,
+              message: `OTP verification failed, User not found`,
               verified: false,
-              phone_number: phone_number,
               email: email,
               attempts_remaining: attemptsRemaining,
               timestamp: new Date(),
@@ -326,34 +362,18 @@ export class OtpService {
 
             return new ResponseDto(
               false,
-              `OTP verification failed, User token invalid`,
+              `OTP verification failed, User not found`,
               400,
               response,
             );
           }
-
-        } else {
-          const attemptsRemaining = otpRecord.max_attempts - otpRecord.attempts;
-
-          const response: VerifyOtpResponseDto = {
-            success: false,
-            message: `OTP verification failed, User not found`,
-            verified: false,
-            phone_number: phone_number,
-            email: email,
-            attempts_remaining: attemptsRemaining,
-            timestamp: new Date(),
-          };
-
-          return new ResponseDto(
-            false,
-            `OTP verification failed, User not found`,
-            400,
-            response,
+        }
+        else {
+          throw new BadRequestException(
+            `Please provide a phone number or email`,
           );
         }
-
-
+        
       } else {
         const attemptsRemaining = otpRecord.max_attempts - otpRecord.attempts;
 
