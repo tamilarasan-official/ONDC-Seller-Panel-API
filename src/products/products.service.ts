@@ -2344,35 +2344,35 @@ export class ProductsService {
       await queryRunner.commitTransaction();
 
       // Reload the menu with all relations to ensure we return complete updated data
-      const updatedMenu = await queryRunner.manager.findOne(Product, {
-        where: { id: menu.id },
-        relations: [
-          'store',
-          'category',
-          'variants',
-          'variants.combinations',
-          'variants.combinations.variant',
-          'variants.combinations.attribute',
-          'images',
-          'tags',
-          'additional_information',
-          'customization_categories',
-          'customization_categories.addons',
-          'customization_categories.addons.addon',
-          'customization_categories.config',
-          'addons',
-          'addons.addon',
-          'productAttributes',
-          'productAttributes.attribute',
-          'inventories',
-          'manufacturer',
-          'productConfigTimings',
-        ],
-      });
+      // const updatedMenu = await queryRunner.manager.findOne(Product, {
+      //   where: { id: menu.id },
+      //   relations: [
+      //     'store',
+      //     'category',
+      //     'variants',
+      //     'variants.combinations',
+      //     'variants.combinations.variant',
+      //     'variants.combinations.attribute',
+      //     'images',
+      //     'tags',
+      //     'additional_information',
+      //     'customization_categories',
+      //     'customization_categories.addons',
+      //     'customization_categories.addons.addon',
+      //     'customization_categories.config',
+      //     'addons',
+      //     'addons.addon',
+      //     'productAttributes',
+      //     'productAttributes.attribute',
+      //     'inventories',
+      //     'manufacturer',
+      //     'productConfigTimings',
+      //   ],
+      // });
 
-      const plainMenu = instanceToPlain(updatedMenu, { enableCircularCheck: true });
+      // const plainMenu = instanceToPlain(updatedMenu, { enableCircularCheck: true });
 
-      return new ResponseDto(true, 'Menu updated successfully', 200, plainMenu);
+      return new ResponseDto(true, 'Menu updated successfully', 200);
     } catch (err) {
       if (queryRunner.isTransactionActive) {
         await queryRunner.rollbackTransaction();
