@@ -5,7 +5,7 @@ import {
   ConflictException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, LessThan } from 'typeorm';
+import { Repository, LessThan, In, MoreThan } from 'typeorm';
 import { ConfigService } from '@nestjs/config';
 import {
   OtpVerification,
@@ -15,6 +15,7 @@ import { AirtelSmsProvider } from './providers/airtel-sms.provider';
 import { SendOtpDto, VerifyOtpDto } from './dto/send-otp.dto';
 import { OtpResponseDto, VerifyOtpResponseDto } from './dto/otp-response.dto';
 import { ResponseDto } from '../shared/response.dto';
+import { User } from 'src/users/entities/user.entity';
 
 @Injectable()
 export class OtpService {
@@ -25,20 +26,86 @@ export class OtpService {
     private readonly otpRepository: Repository<OtpVerification>,
     private readonly airtelSmsProvider: AirtelSmsProvider,
     private readonly configService: ConfigService,
+    @InjectRepository(User)
+    private readonly userRepository: Repository<User>,
   ) { }
 
   /**
    * Send OTP for phone number verification
    */
-  async sendOtp(sendOtpDto: SendOtpDto) {
+  async sendOtp(sendOtpDto: SendOtpDto): Promise<OtpResponseDto> {
     try {
-      const { phone_number, email, purpose = OtpPurpose.REGISTRATION } = sendOtpDto;
+      const { phone_number = undefined, email = undefined, purpose = OtpPurpose.REGISTRATION } = sendOtpDto;
 
       // Clean phone number
-      const cleanPhoneNumber = this.cleanPhoneNumber(phone_number);
+      const cleanPhoneNumber = phone_number ? this.cleanPhoneNumber(phone_number) : undefined;
+
+      if (purpose === OtpPurpose.REGISTRATION) {
+
+        if (!email) {
+          const existingUser = await this.userRepository.findOne({
+            where: [
+              { phone_number: phone_number, status: In(['active', 'inactive']) },
+            ],
+          });
+
+          if (existingUser) {
+            throw new BadRequestException('User account already exists with this phone number');
+          }
+        } else {
+          const existingUser = await this.userRepository.findOne({
+            where: [
+              { email: email },
+              { phone_number: phone_number },
+              { status: In(['active', 'inactive']) }
+            ],
+          });
+
+          if (existingUser) {
+            throw new BadRequestException('User account already exists with this email or phone number');
+          }
+
+        }
+
+      }
+      else if (purpose === OtpPurpose.PASSWORD_RESET) {
+        let query: any = {
+          purpose: purpose,
+          // is_verified: false,
+          expires_at: MoreThan(new Date(Date.now() - 5 * 60 * 1000)),
+        }
+        if (cleanPhoneNumber) {
+          query.phone_number = cleanPhoneNumber;
+        }
+        if (email) {
+          query.email = email;
+        }
+
+        const otpRecord = await this.otpRepository.find({
+          where: query,
+          order: {
+            created_at: 'DESC',
+          },
+        });
+        console.log('otpRecord count : ', otpRecord.length);
+        if (otpRecord.length >= 5) {
+          // if(otpRecord.attempts >= otpRecord.max_attempts && otpRecord.updated_at < new Date(Date.now() - 5 * 60 * 1000)){
+          console.log('OTP multiple retries exceeded');
+          const response: OtpResponseDto = {
+            success: false,
+            message: 'OTP multiple retries exceeded',
+            phone_number: cleanPhoneNumber,
+            email: email,
+            timestamp: new Date(),
+            expires_in_minutes: 0,
+          };
+          return response;
+        }
+
+      }
 
       // Check for rate limiting (optional)
-      await this.checkRateLimit(cleanPhoneNumber, purpose);
+      // await this.checkRateLimit(purpose, email, cleanPhoneNumber);
 
       // Generate 4-digit OTP
       const otp = this.generate4DigitOtp();
@@ -50,16 +117,24 @@ export class OtpService {
       const message = this.createOtpMessage(otp, purpose);
 
       // Store OTP in database
-      await this.storeOtp(cleanPhoneNumber, otp, purpose, expiresAt);
+      if (cleanPhoneNumber) {
+        await this.storeOtp(cleanPhoneNumber, '', otp, purpose, expiresAt);
+      } else if (email) {
+        await this.storeOtp('', email, otp, purpose, expiresAt);
+      } else {
+        throw new BadRequestException(
+          `Please provide a phone number or email`,
+        );
+      }
 
       let smsResponse;
-      if (!email) {
+      if (cleanPhoneNumber) {
         // Send SMS via Airtel
         smsResponse = await this.airtelSmsProvider.sendSms(
           cleanPhoneNumber,
           message,
         );
-        
+
         if (smsResponse.messageRequestId) {
 
           this.logger.log(
@@ -77,19 +152,27 @@ export class OtpService {
             ...(process.env.NODE_ENV === 'development' && { otp: otp }),
           };
 
-          return new ResponseDto(true, 'OTP sent successfully', 200, response);
+          return response;
         } else {
           throw new BadRequestException('Failed to send SMS');
         }
       } else {
-        return otp;
+        const response: OtpResponseDto = {
+          success: true,
+          message: 'OTP sent successfully',
+          email: email,
+          expires_in_minutes: 1,
+          timestamp: new Date(),
+          otp: otp,
+        };
+        return response;
       }
     } catch (error) {
       this.logger.error(
         `Failed to send OTP to ${sendOtpDto.phone_number}:`,
         error.message,
       );
-      return new ResponseDto(false, error.message, 400);
+      throw new BadRequestException('Failed to send SMS');
     }
   }
 
@@ -101,25 +184,45 @@ export class OtpService {
   ): Promise<ResponseDto<VerifyOtpResponseDto>> {
     try {
       const {
-        phone_number,
+        phone_number = undefined,
+        email = undefined,
         otp,
         purpose = OtpPurpose.REGISTRATION,
       } = verifyOtpDto;
 
       // Clean phone number
-      const cleanPhoneNumber = this.cleanPhoneNumber(phone_number);
+      const cleanPhoneNumber = phone_number ? this.cleanPhoneNumber(phone_number) : undefined;
 
       // Find the latest OTP for this phone number and purpose
-      const otpRecord = await this.otpRepository.findOne({
-        where: {
-          phone_number: cleanPhoneNumber,
-          purpose: purpose,
-          is_verified: false,
-        },
-        order: {
-          created_at: 'DESC',
-        },
-      });
+      let otpRecord;
+      if (phone_number) {
+        otpRecord = await this.otpRepository.findOne({
+          where: {
+            phone_number: cleanPhoneNumber,
+            purpose: purpose,
+            is_verified: false,
+          },
+          order: {
+            created_at: 'DESC',
+          },
+        });
+      } else if (email) {
+        otpRecord = await this.otpRepository.findOne({
+          where: {
+            email: email,
+            purpose: purpose,
+            is_verified: false,
+          },
+          order: {
+            created_at: 'DESC',
+          },
+        });
+      }
+      else {
+        throw new BadRequestException(
+          `Please provide a phone number or email`,
+        );
+      }
 
       if (!otpRecord) {
         return new ResponseDto(
@@ -131,6 +234,7 @@ export class OtpService {
             message: 'OTP not found or already verified',
             verified: false,
             phone_number: phone_number,
+            email: email,
             timestamp: new Date(),
           },
         );
@@ -143,6 +247,7 @@ export class OtpService {
           message: 'OTP has expired',
           verified: false,
           phone_number: phone_number,
+          email: email,
           timestamp: new Date(),
         });
       }
@@ -158,6 +263,7 @@ export class OtpService {
             message: 'Maximum verification attempts exceeded',
             verified: false,
             phone_number: phone_number,
+            email: email,
             attempts_remaining: 0,
             timestamp: new Date(),
           },
@@ -177,20 +283,77 @@ export class OtpService {
 
         this.logger.log(`OTP verified successfully for ${cleanPhoneNumber}`);
 
-        const response: VerifyOtpResponseDto = {
-          success: true,
-          message: 'OTP verified successfully',
-          verified: true,
-          phone_number: phone_number,
-          timestamp: new Date(),
-        };
+        if (phone_number || email) {
 
-        return new ResponseDto(
-          true,
-          'OTP verified successfully',
-          200,
-          response,
-        );
+          const user = await this.userRepository.findOne({
+            where: [
+              { phone_number: phone_number },
+              { email: email }
+            ],
+          });
+
+          const reset_token = user?.reset_token;
+          if (reset_token) {
+            const response: VerifyOtpResponseDto = {
+              success: true,
+              message: 'OTP verified successfully',
+              verified: true,
+              phone_number: phone_number,
+              email: email,
+              reset_token: reset_token,
+              timestamp: new Date(),
+            };
+
+            return new ResponseDto(
+              true,
+              'OTP verified successfully',
+              200,
+              response,
+            );
+          } else {
+
+            const attemptsRemaining = otpRecord.max_attempts - otpRecord.attempts;
+
+            const response: VerifyOtpResponseDto = {
+              success: false,
+              message: `OTP verification failed, User token invalid`,
+              verified: false,
+              phone_number: phone_number,
+              email: email,
+              attempts_remaining: attemptsRemaining,
+              timestamp: new Date(),
+            };
+
+            return new ResponseDto(
+              false,
+              `OTP verification failed, User token invalid`,
+              400,
+              response,
+            );
+          }
+
+        } else {
+          const attemptsRemaining = otpRecord.max_attempts - otpRecord.attempts;
+
+          const response: VerifyOtpResponseDto = {
+            success: false,
+            message: `OTP verification failed, User not found`,
+            verified: false,
+            phone_number: phone_number,
+            email: email,
+            attempts_remaining: attemptsRemaining,
+            timestamp: new Date(),
+          };
+
+          return new ResponseDto(
+            false,
+            `OTP verification failed, User not found`,
+            400,
+            response,
+          );
+        }
+
+
       } else {
         const attemptsRemaining = otpRecord.max_attempts - otpRecord.attempts;
 
@@ -203,6 +366,7 @@ export class OtpService {
           message: `Invalid OTP. ${attemptsRemaining} attempts remaining`,
           verified: false,
           phone_number: phone_number,
+          email: email,
           attempts_remaining: attemptsRemaining,
           timestamp: new Date(),
         };
@@ -272,51 +436,98 @@ export class OtpService {
 
   private async storeOtp(
     phoneNumber: string,
+    email: string,
     otp: string,
     purpose: OtpPurpose,
     expiresAt: Date,
   ): Promise<void> {
     // Invalidate any existing unverified OTPs for this phone number and purpose
-    await this.otpRepository.update(
-      {
+    if (phoneNumber) {
+      // await this.otpRepository.update(
+      //   {
+      //     phone_number: phoneNumber,
+      //     purpose: purpose,
+      //     is_verified: false,
+      //   },
+      //   {
+      //     is_verified: true, // Mark as "used" so they can't be verified
+      //   },
+      // );
+
+      // Create new OTP record
+      const otpRecord = this.otpRepository.create({
         phone_number: phoneNumber,
+        otp: otp,
         purpose: purpose,
-        is_verified: false,
-      },
-      {
-        is_verified: true, // Mark as "used" so they can't be verified
-      },
-    );
+        expires_at: expiresAt,
+      });
 
-    // Create new OTP record
-    const otpRecord = this.otpRepository.create({
-      phone_number: phoneNumber,
-      otp: otp,
-      purpose: purpose,
-      expires_at: expiresAt,
-    });
+      await this.otpRepository.save(otpRecord);
 
-    await this.otpRepository.save(otpRecord);
+    } else if (email) {
+
+      // await this.otpRepository.update(
+      //   {
+      //     email: email,
+      //     purpose: purpose,
+      //     is_verified: false,
+      //   },
+      //   {
+      //     is_verified: true, // Mark as "used" so they can't be verified
+      //   },
+      // );
+
+      // Create new OTP record
+      const otpRecord = this.otpRepository.create({
+        email: email,
+        otp: otp,
+        purpose: purpose,
+        expires_at: expiresAt,
+      });
+
+      await this.otpRepository.save(otpRecord);
+
+    } else {
+      throw new BadRequestException(
+        `Please provide a phone number or email`,
+      );
+    }
+
   }
 
   private async checkRateLimit(
-    phoneNumber: string,
     purpose: OtpPurpose,
+    email?: string,
+    phoneNumber?: string,
   ): Promise<void> {
-    // Check if an OTP was sent in the last 2 minutes
-    const recentOtp = await this.otpRepository.findOne({
-      where: {
-        phone_number: phoneNumber,
-        purpose: purpose,
-      },
-      order: {
-        created_at: 'DESC',
-      },
-    });
+    // Check if an OTP was sent in the last 5 minutes
+    let recentOtp;
+    if (phoneNumber) {
+      recentOtp = await this.otpRepository.findOne({
+        where: {
+          phone_number: phoneNumber,
+          purpose: purpose,
+        },
+        order: {
+          created_at: 'DESC',
+        },
+      });
+    }
+    else if (email) {
+      recentOtp = await this.otpRepository.findOne({
+        where: {
+          email: email,
+          purpose: purpose,
+        },
+        order: {
+          created_at: 'DESC',
+        },
+      });
+    }
 
     if (recentOtp) {
       const timeSinceLastOtp = Date.now() - recentOtp.created_at.getTime();
-      const rateLimitMinutes = 2;
+      const rateLimitMinutes = 5;
 
       if (timeSinceLastOtp < rateLimitMinutes * 60 * 1000) {
         const waitTime = Math.ceil(
@@ -335,9 +546,9 @@ export class OtpService {
 
     // Handle Indian phone numbers
     if (cleaned.startsWith('91') && cleaned.length === 12) {
-      return cleaned;
+      return cleaned.slice(2);
     } else if (cleaned.length === 10 && /^[6-9]/.test(cleaned)) {
-      return `91${cleaned}`;
+      return cleaned;
     }
 
     throw new BadRequestException(

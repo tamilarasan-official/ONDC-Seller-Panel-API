@@ -14,10 +14,11 @@ export class SendOtpDto {
     description: 'Phone number with country code',
     example: '+919876543210',
   })
+  @IsOptional()
   @IsString()
   @IsNotEmpty()
   @IsPhoneNumber('IN')
-  phone_number: string;
+  phone_number?: string;
 
   @IsOptional()
   @IsEmail()
@@ -38,10 +39,16 @@ export class VerifyOtpDto {
     description: 'Phone number with country code',
     example: '+919876543210',
   })
+  @IsOptional()
   @IsString()
   @IsNotEmpty()
   @IsPhoneNumber('IN')
-  phone_number: string;
+  phone_number?: string;
+
+  @IsOptional()
+  @IsEmail()
+  @IsNotEmpty()
+  email?: string;
 
   @ApiProperty({
     description: '4-digit OTP',
