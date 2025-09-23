@@ -41,13 +41,11 @@ export class VerifyOtpDto {
   })
   @IsOptional()
   @IsString()
-  @IsNotEmpty()
   @IsPhoneNumber('IN')
   phone_number?: string;
 
   @IsOptional()
   @IsEmail()
-  @IsNotEmpty()
   email?: string;
 
   @ApiProperty({
