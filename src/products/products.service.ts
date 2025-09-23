@@ -2244,6 +2244,7 @@ export class ProductsService {
             } else {
               variant = queryRunner.manager.create(ProductVariant, {
                 ...restVariant,
+                name: restVariant.name,
                 uom: 'unit',
                 uom_value: 1,
                 stock_quantity: menu.stock_quantity,
@@ -2342,7 +2343,34 @@ export class ProductsService {
 
       await queryRunner.commitTransaction();
 
-      const plainMenu = instanceToPlain(menu, { enableCircularCheck: true });
+      // Reload the menu with all relations to ensure we return complete updated data
+      const updatedMenu = await queryRunner.manager.findOne(Product, {
+        where: { id: menu.id },
+        relations: [
+          'store',
+          'category',
+          'variants',
+          'variants.combinations',
+          'variants.combinations.variant',
+          'variants.combinations.attribute',
+          'images',
+          'tags',
+          'additional_information',
+          'customization_categories',
+          'customization_categories.addons',
+          'customization_categories.addons.addon',
+          'customization_categories.config',
+          'addons',
+          'addons.addon',
+          'attributes',
+          'attributes.attribute',
+          'inventory',
+          'manufacturer',
+          'timing',
+        ],
+      });
+
+      const plainMenu = instanceToPlain(updatedMenu, { enableCircularCheck: true });
 
       return new ResponseDto(true, 'Menu updated successfully', 200, plainMenu);
     } catch (err) {
