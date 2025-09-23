@@ -8,7 +8,10 @@ export class OtpResponseDto {
   message: string;
 
   @ApiProperty()
-  phone_number: string;
+  phone_number?: string;
+
+  @ApiProperty()
+  email?: string;
 
   @ApiProperty()
   expires_in_minutes: number;
@@ -37,7 +40,13 @@ export class VerifyOtpResponseDto {
   verified: boolean;
 
   @ApiProperty()
-  phone_number: string;
+  phone_number?: string;
+
+  @ApiProperty()
+  email?: string;
+
+  @ApiProperty()
+  reset_token?: string;
 
   @ApiProperty()
   attempts_remaining?: number;

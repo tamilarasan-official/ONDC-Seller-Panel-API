@@ -28,7 +28,8 @@ export class OtpController {
   async sendOtp(
     @Body() sendOtpDto: SendOtpDto,
   ) {
-    return this.otpService.sendOtp(sendOtpDto);
+    const otpResponse: OtpResponseDto = await this.otpService.sendOtp(sendOtpDto);
+    return new ResponseDto(true, 'OTP sent successfully', 200, otpResponse);
   }
 
   @Post('verify')

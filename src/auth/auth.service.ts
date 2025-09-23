@@ -21,6 +21,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { User } from 'src/users/entities/user.entity';
 import { Repository } from 'typeorm';
 import { OtpService } from '../otp/otp.service';
+import { OtpPurpose } from 'src/otp/entities/otp-verification.entity';
 
 @Injectable()
 export class AuthService {
@@ -134,7 +135,7 @@ export class AuthService {
     if (user?.status !== 'active')
       return new ResponseDto(
         false,
-        'Access denied.User account is inactive.Please contact the administrator.',
+        'Access denied.User account is inactive. Please contact the administrator.',
         400,
       );
 
@@ -143,22 +144,37 @@ export class AuthService {
 
     await this.usersService.update(user.id, { reset_token: resetToken });
 
-    const otp = await this.otpService.sendOtp({ email, phone_number: user.phone_number });
+    const otpResponse = await this.otpService.sendOtp({ email, phone_number: phone_number?.toString(), purpose: OtpPurpose.PASSWORD_RESET });
 
-    if (email) {
-      setImmediate(() => {
-        this.mailService
-          .forgotPassword(email, {
-            otp: otp,
-            userName: user.name,
-          })
-          .catch((err) => {
-            console.error('Error sending email:', err.message);
-          });
-      });
+    if (otpResponse && otpResponse.email) {
+      try {
+        await this.mailService.forgotPassword(otpResponse.email || '', {
+          otp: otpResponse.otp,
+          userName: user.name,
+        });
+        delete otpResponse.otp;
+        if(otpResponse.success) {
+          return new ResponseDto(true, 'Forgot Password OTP sent successfully via email', 200, otpResponse);
+        }else{
+          return new ResponseDto(false, otpResponse.message, 400, otpResponse);
+        }
+      } catch (error) {
+        console.error('Error sending email:', error.message);
+        return new ResponseDto(true, `Forgot Password OTP failed to send to email - ${email}`, 200, {
+          ...otpResponse,
+          email_sent: false,
+          note: 'Email delivery failed'
+        });
+      }
+    }else if (otpResponse && otpResponse.phone_number) {
+      if(otpResponse.success) { 
+        return new ResponseDto(true, 'Forgot Password OTP sent successfully', 200, otpResponse);
+      }else{
+        return new ResponseDto(false, otpResponse.message, 400, otpResponse);
+      }
+    }else{
+      throw new BadRequestException(new ResponseDto(false, 'Forgot Password OTP failed to send', 400));
     }
-
-    return new ResponseDto(true, 'Password reset otp sent', 200);
   }
 
   async validateToken(token: string) {

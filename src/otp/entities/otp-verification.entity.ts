@@ -14,13 +14,16 @@ export enum OtpPurpose {
 }
 
 @Entity('otp_verifications')
-@Index(['phone_number', 'purpose'])
+@Index(['purpose'])
 export class OtpVerification {
   @PrimaryGeneratedColumn()
   id: number;
 
-  @Column({ type: 'varchar', length: 15 })
+  @Column({ type: 'varchar', length: 15, nullable: true })
   phone_number: string;
+
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  email: string;
 
   @Column({ type: 'varchar', length: 4 })
   otp: string;
