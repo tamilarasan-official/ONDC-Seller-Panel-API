@@ -116,7 +116,7 @@ export class UsersService {
       purpose: OtpPurpose.REGISTRATION,
     });
 
-    if (!otpVerificationResult.success || !otpVerificationResult.data?.verified) {
+    if (!otpVerificationResult.success || !otpVerificationResult.verified) {
       throw new ResponseDto(
         false,
         otpVerificationResult.message || 'OTP verification failed',

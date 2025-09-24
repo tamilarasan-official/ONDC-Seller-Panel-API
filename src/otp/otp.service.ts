@@ -181,7 +181,7 @@ export class OtpService {
    */
   async verifyOtp(
     verifyOtpDto: VerifyOtpDto,
-  ): Promise<ResponseDto<VerifyOtpResponseDto>> {
+  ): Promise<VerifyOtpResponseDto> {
     try {
       const {
         phone_number = undefined,
@@ -225,49 +225,39 @@ export class OtpService {
       }
 
       if (!otpRecord) {
-        return new ResponseDto(
-          false,
-          'OTP not found or already verified',
-          400,
-          {
-            success: false,
-            message: 'OTP not found or already verified',
-            verified: false,
-            phone_number: phone_number,
-            email: email,
-            timestamp: new Date(),
-          },
-        );
+        return {
+          success: false,
+          message: 'OTP not found or already verified',
+          verified: false,
+          phone_number: phone_number,
+          email: email,
+          timestamp: new Date(),
+        };
       }
 
       // Check if OTP is expired
       if (otpRecord.expires_at < new Date()) {
-        return new ResponseDto(false, 'OTP has expired', 400, {
+        return {
           success: false,
           message: 'OTP has expired',
           verified: false,
           phone_number: phone_number,
           email: email,
           timestamp: new Date(),
-        });
+        };
       }
 
       // Check if max attempts exceeded
       if (otpRecord.attempts >= otpRecord.max_attempts) {
-        return new ResponseDto(
-          false,
-          'Maximum verification attempts exceeded',
-          400,
-          {
-            success: false,
-            message: 'Maximum verification attempts exceeded',
-            verified: false,
-            phone_number: phone_number,
-            email: email,
-            attempts_remaining: 0,
-            timestamp: new Date(),
-          },
-        );
+        return {
+          success: false,
+          message: 'Maximum verification attempts exceeded',
+          verified: false,
+          phone_number: phone_number,
+          email: email,
+          attempts_remaining: 0,
+          timestamp: new Date(),
+        };
       }
 
       // Increment attempts
@@ -283,7 +273,18 @@ export class OtpService {
 
         this.logger.log(`OTP verified successfully for ${cleanPhoneNumber}`);
 
-        if (phone_number) {
+        if (purpose === OtpPurpose.REGISTRATION) {
+          const response: VerifyOtpResponseDto = {
+            success: true,
+            message: 'OTP verified successfully',
+            verified: true,
+            phone_number: phone_number,
+            timestamp: new Date(),
+          };
+
+          return response;
+        }
+        else if ((purpose === OtpPurpose.LOGIN || purpose === OtpPurpose.PASSWORD_RESET) && phone_number) {
           const user = await this.userRepository.findOne({
             where: { phone_number: cleanPhoneNumber },
           });
@@ -299,12 +300,7 @@ export class OtpService {
               timestamp: new Date(),
             };
 
-            return new ResponseDto(
-              true,
-              'OTP verified successfully',
-              200,
-              response,
-            );
+            return response;
           } else {
             const attemptsRemaining = otpRecord.max_attempts - otpRecord.attempts;
 
@@ -317,15 +313,10 @@ export class OtpService {
               timestamp: new Date(),
             };
 
-            return new ResponseDto(
-              false,
-              `OTP verification failed, User not found`,
-              400,
-              response,
-            );
+            return response;
           }
         }
-        else if (email) {
+        else if ((purpose === OtpPurpose.LOGIN || purpose === OtpPurpose.PASSWORD_RESET) && email) {
           const user = await this.userRepository.findOne({
             where: { email: email },
           });
@@ -342,12 +333,7 @@ export class OtpService {
               timestamp: new Date(),
             };
 
-            return new ResponseDto(
-              true,
-              'OTP verified successfully',
-              200,
-              response,
-            );
+            return response;
           } else {
             const attemptsRemaining = otpRecord.max_attempts - otpRecord.attempts;
 
@@ -360,12 +346,7 @@ export class OtpService {
               timestamp: new Date(),
             };
 
-            return new ResponseDto(
-              false,
-              `OTP verification failed, User not found`,
-              400,
-              response,
-            );
+            return response;
           }
         }
         else {
@@ -391,19 +372,19 @@ export class OtpService {
           timestamp: new Date(),
         };
 
-        return new ResponseDto(
-          false,
-          `Invalid OTP. ${attemptsRemaining} attempts remaining`,
-          400,
-          response,
-        );
+        return response;
       }
     } catch (error) {
       this.logger.error(
         `Failed to verify OTP for ${verifyOtpDto.phone_number}:`,
         error.message,
       );
-      return new ResponseDto(false, error.message, 400);
+      return {
+        success: false,
+        message: error.message,
+        verified: false,
+        timestamp: new Date(),
+      };
     }
   }
 

@@ -49,6 +49,12 @@ export class OtpController {
   async verifyOtp(
     @Body() verifyOtpDto: VerifyOtpDto,
   ): Promise<ResponseDto<VerifyOtpResponseDto>> {
-    return this.otpService.verifyOtp(verifyOtpDto);
+    const otpResponse: VerifyOtpResponseDto = await this.otpService.verifyOtp(verifyOtpDto);
+    return new ResponseDto(
+      otpResponse.success,
+      otpResponse.message,
+      otpResponse.success ? 200 : 400,
+      otpResponse
+    );
   }
 }
