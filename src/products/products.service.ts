@@ -2116,7 +2116,9 @@ export class ProductsService {
 
       const menu = await queryRunner.manager.findOne(Product, {
         where: { id },
-        relations: ['store', 'category', 'variants', 'additional_information'],
+        relations: ['store', 
+          // 'category', 
+          'variants', 'additional_information'],
       });
 
       if (!menu) {
@@ -2166,7 +2168,12 @@ export class ProductsService {
         }
       }
 
-      await queryRunner.manager.save(menu);
+      await queryRunner.manager.update(Product, menu.id, {
+        ...restMenuDto,
+        original_price: restMenuDto?.price ?? menu.original_price,
+        ...(sub_category_id && { category: { id: sub_category_id } }),
+        ...(menu.additional_information && { additional_information: menu.additional_information })
+      });
 
       const productDir = `stores/${menu.store.id}/products/${menu.id}`;
 
@@ -2193,98 +2200,124 @@ export class ProductsService {
         await queryRunner.manager.save(menuTags);
       }
 
-      if (variants) {
-        if (variants !== undefined && variants.length === 0) {
-          await queryRunner.manager.delete(ProductVariant, {
-            product: { id: menu.id },
-          });
-          menu.have_variant = false;
-          await queryRunner.manager.save(menu);
-        } else {
-          const existingVariantIds = menu.variants.map((v) => v.id);
-          const incomingVariantIds = variants
-            .filter((v) => v.id !== undefined)
-            .map((v) => v.id);
-
-          const variantsToDelete = existingVariantIds.filter(
-            (id) => !incomingVariantIds.includes(id),
+      if (updateMenuDto.have_variant === true) {
+        if (variants && variants.length === 0) {
+          throw new BadRequestException(
+            'Variants are required when have_variant is enabled',
           );
-          if (variantsToDelete.length) {
-            await queryRunner.manager.delete(ProductVariant, variantsToDelete);
-          }
+        }
 
-          for (let i = 0; i < variants.length; i++) {
-            const variantDto = variants[i];
-            const { combinations, id: variantId, ...restVariant } = variantDto;
+        if (variants && variants.length > 0) {
+          
+          await Promise.all(
+            variants.map(async (variantData) => {
+              let variant: ProductVariant | undefined;
 
-            let variant: ProductVariant;
-            if (variantId) {
-              const variantData = await queryRunner.manager.findOne(
-                ProductVariant,
-                {
-                  where: { id: variantId },
-                  relations: ['combinations'],
-                },
-              );
-              if (!variantData) {
-                throw new NotFoundException(
-                  new ResponseDto(false, `Variant ${variantId} not found`, 404),
+              const { combinations, id, image, ...restVariant } = variantData;
+              if (variantData.id) {
+                const existingVariant =
+                  await this.productVariantRepository.findOne({
+                    where: { id: variantData.id },
+                    relations: ['combinations'],
+                  });
+
+                if (!existingVariant) {
+                  throw new ResponseDto(
+                    false,
+                    `Variant with ID ${variantData.id} not found`,
+                    404,
+                  );
+                }
+
+                variant = existingVariant;
+
+                Object.assign(variant, restVariant);
+                variant.original_price = restVariant.price;
+                variant.price = restVariant.price;
+                variant.gst_percentage = restVariant.gst_percentage ?? 0;
+                variant.discount_type = 'flat';
+                variant.discount_value = 0;
+
+                const imageFile = files.find(
+                  (f) =>
+                    f.fieldname ===
+                    `variants[${variants.indexOf(variantData)}][image]`,
                 );
+                if (imageFile) {
+                  const productDir = `stores/${menu.store.id}/products/${menu.id}`;
+                  variant.image = await this.uploadFile(
+                    imageFile,
+                    productDir,
+                    'variant',
+                  );
+                }
+
+                await this.productVariantCombinationRepository.delete({
+                  productVariant: { id: variant.id },
+                });
+              }
+              if (!variantData.id) {
+                variant = this.productVariantRepository.create({
+                  ...restVariant,
+                  original_price: restVariant.price,
+                  discount_type: 'flat',
+                  discount_value: 0,
+                  price: restVariant.price,
+                  gst_percentage: restVariant.gst_percentage ?? 0,
+                  product: { id: menu.id },
+                });
+
+                const imageFile = files.find(
+                  (f) =>
+                    f.fieldname ===
+                    `variants[${variants.indexOf(variantData)}][image]`,
+                );
+                if (imageFile) {
+                  const productDir = `stores/${menu.store.id}/products/${menu.id}/variants`;
+                  variant.image = await this.uploadFile(
+                    imageFile,
+                    productDir,
+                    'variant',
+                  );
+                }
               }
 
-              variant = variantData;
+              if (variant && (!variant.fid || variant.fid !== `v-${menu.id}-${variant.id}`)) {
+                variant.fid = `v-${menu.id}-${variant.id}`;
+                variant = await this.productVariantRepository.save(variant);
+              }
 
-              Object.assign(variant, restVariant);
+              if (
+                variant &&
+                variantData.combinations &&
+                variantData.combinations.length > 0
+              ) {
+                const combinations = await Promise.all(
+                  variantData.combinations.map(async (combo) => {
+                    const combination =
+                      this.productVariantCombinationRepository.create({
+                        productVariant: variant!,
+                        attribute: { id: combo.attribute_id },
+                        variant: { id: combo.variant_id },
+                      });
+                    return await this.productVariantCombinationRepository.save(
+                      combination,
+                    );
+                  }),
+                );
 
-              variant.original_price = restVariant.price;
-
-              variant = await queryRunner.manager.save(variant);
-
-              await this.productVariantCombinationRepository.delete({
-                productVariant: { id: variant.id },
-              });
-            } else {
-              variant = queryRunner.manager.create(ProductVariant, {
-                ...restVariant,
-                name: restVariant.name,
-                uom: 'unit',
-                uom_value: 1,
-                stock_quantity: menu.stock_quantity,
-                original_price: restVariant.price,
-                discount_type: 'flat',
-                discount_value: 0,
-                price: restVariant.price,
-                image: '',
-                product: menu,
-                gst_percentage: restVariant.gst_percentage ?? 0,
-              });
-
-              variant = await queryRunner.manager.save(variant);
-
-              variant.fid = `v-${menu.id}-${variant.id}`;
-              await queryRunner.manager.save(variant);
-            }
-
-            if (combinations && combinations.length) {
-              const comboEntities = combinations.map((combo) =>
-                queryRunner.manager.create(ProductVariantCombination, {
-                  productVariant: variant,
-                  attribute: { id: combo.attribute_id },
-                  variant: { id: combo.variant_id },
-                }),
-              );
-              await queryRunner.manager.save(comboEntities);
-            }
-          }
-          menu.have_variant = true;
-          await queryRunner.manager.save(menu);
+                variant.combinations = combinations;
+                await this.productVariantRepository.save(variant);
+              }
+            }),
+          );
         }
-      }else {
-        menu.have_variant = false;
-        await queryRunner.manager.delete(ProductVariant, {
+      }
+
+      if (updateMenuDto.have_variant === false) {
+        await this.productVariantRepository.delete({
           product: { id: menu.id },
         });
-        await queryRunner.manager.save(menu);
       }
 
       if (addon_groups) {
