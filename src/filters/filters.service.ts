@@ -35,7 +35,7 @@ export class FiltersService {
     private readonly storeRepository: Repository<Store>,
   ) { }
 
-  async applyFilters(filter: FilterDto, user?: any): Promise<ResponseDto<any>> {
+  async applyFilters(filter: FilterDto, user?: any, orgCode?: string): Promise<ResponseDto<any>> {
 
     switch (filter.entity) {
       case 'store': {
@@ -44,7 +44,8 @@ export class FiltersService {
           filter.limit,
           filter,
           filter.group,
-          user
+          user,
+          orgCode
         );
 
         return new ResponseDto(true, 'Fetched successfully', 200, {
@@ -94,7 +95,7 @@ export class FiltersService {
     }
   }
 
-  async getFilters(entity: string, storeId?: number): Promise<ResponseDto<any>> {
+  async getFilters(entity: string, storeId?: number, orgCode?: any): Promise<ResponseDto<any>> {
     const categoryOptions = await this.categoryRepository
       .createQueryBuilder('category')
       .select(['category.id AS id', 'category.name AS name'])
@@ -114,6 +115,7 @@ export class FiltersService {
       .leftJoin('store.category', 'category')
       .select('DISTINCT category.id', 'id')
       .where('store.id = :storeId', { storeId })
+      .andWhere('store.organization_code = :orgCode', { orgCode })
       .getRawMany();
 
     const categoryIdList = categoryIds.map((c) => c.id);

@@ -54,10 +54,14 @@ export class AuthService {
 
     Logger.log(`User ${user.email} logged in successfully`, 'AuthService');
 
-    return new ResponseDto(true, 'Authenticated successfully', 200, {
-      access_token: generateAccessToken(payload),
-      refresh_token: generateRefreshToken(payload),
-    });
+    if (user.store_ids.length === 0 && [3, 4].includes(user.roles[0])) {
+      throw new ResponseDto(false, 'Access denied. User does not belong to any store. Please contact the support team.', 400);
+    } else {
+      return new ResponseDto(true, 'Authenticated successfully', 200, {
+        access_token: generateAccessToken(payload),
+        refresh_token: generateRefreshToken(payload),
+      });
+    }
   }
 
   async userLogin(userLoginDto: UserLoginDto, orgCode: string) {
@@ -91,24 +95,31 @@ export class AuthService {
     };
 
     Logger.log(`User ${user.email} logged in successfully`, 'AuthService');
-
-    return new ResponseDto(true, 'Authenticated successfully', 200, {
-      access_token: generateAccessToken(payload),
-      refresh_token: generateRefreshToken(payload),
-    });
+    if (user.store_ids.length === 0 && [3, 4].includes(user.roles[0])) {
+      throw new ResponseDto(false, 'Access denied. User does not belong to any store. Please contact the support team.', 400);
+    } else {
+      return new ResponseDto(true, 'Authenticated successfully', 200, {
+        access_token: generateAccessToken(payload),
+        refresh_token: generateRefreshToken(payload),
+      });
+    }
   }
 
   async refreshToken(refreshTokenDto: RefreshTokenDto) {
     try {
       const user = verifyRefreshToken(refreshTokenDto.refresh_token) as any;
-      return new ResponseDto(true, 'Token updated', 200, {
-        accessToken: generateAccessToken({
-          id: user.id,
-          email: user.email,
-          roles: user.roles,
-          stores: user.stores,
-        }),
-      });
+      if (user.stores.length === 0 && [3, 4].includes(user.roles[0])) {
+        throw new ResponseDto(false, 'Access denied. User does not belong to any store. Please contact the support team.', 400);
+      }else{
+        return new ResponseDto(true, 'Token updated', 200, {
+          accessToken: generateAccessToken({
+            id: user.id,
+            email: user.email,
+            roles: user.roles,
+            stores: user.stores,
+          }),
+        });
+      }
     } catch {
       throw new ResponseDto(false, 'Invalid refresh token', 400);
     }
@@ -153,9 +164,9 @@ export class AuthService {
           userName: user.name,
         });
         delete otpResponse.otp;
-        if(otpResponse.success) {
+        if (otpResponse.success) {
           return new ResponseDto(true, 'Forgot Password OTP sent successfully via email', 200, otpResponse);
-        }else{
+        } else {
           return new ResponseDto(false, otpResponse.message, 400, otpResponse);
         }
       } catch (error) {
@@ -166,13 +177,13 @@ export class AuthService {
           note: 'Email delivery failed'
         });
       }
-    }else if (otpResponse && otpResponse.phone_number) {
-      if(otpResponse.success) { 
+    } else if (otpResponse && otpResponse.phone_number) {
+      if (otpResponse.success) {
         return new ResponseDto(true, 'Forgot Password OTP sent successfully', 200, otpResponse);
-      }else{
+      } else {
         return new ResponseDto(false, otpResponse.message, 400, otpResponse);
       }
-    }else{
+    } else {
       throw new BadRequestException(new ResponseDto(false, 'Forgot Password OTP failed to send', 400));
     }
   }

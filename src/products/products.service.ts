@@ -2198,6 +2198,8 @@ export class ProductsService {
           await queryRunner.manager.delete(ProductVariant, {
             product: { id: menu.id },
           });
+          menu.have_variant = false;
+          await queryRunner.manager.save(menu);
         } else {
           const existingVariantIds = menu.variants.map((v) => v.id);
           const incomingVariantIds = variants
@@ -2274,7 +2276,15 @@ export class ProductsService {
               await queryRunner.manager.save(comboEntities);
             }
           }
+          menu.have_variant = true;
+          await queryRunner.manager.save(menu);
         }
+      }else {
+        menu.have_variant = false;
+        await queryRunner.manager.delete(ProductVariant, {
+          product: { id: menu.id },
+        });
+        await queryRunner.manager.save(menu);
       }
 
       if (addon_groups) {

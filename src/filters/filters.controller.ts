@@ -21,13 +21,14 @@ export class FiltersController {
   @UseGuards(JwtAuthGuard)
   @Post()
   applyFilters(@Body() filter: FilterDto, @Req() req) {
-    return this.filtersService.applyFilters(filter, req.user);
+    return this.filtersService.applyFilters(filter, req.user,req.headers['org-code']);
   }
 
   @UseGuards(JwtAuthGuard)
   @Get()
   getFilters(@Query('entity') entity: string, @Query('store_id') store_id: number,
+  @Req() req
   ) {
-    return this.filtersService.getFilters(entity, store_id);
+    return this.filtersService.getFilters(entity, store_id, req.headers['org-code']);
   }
 }
