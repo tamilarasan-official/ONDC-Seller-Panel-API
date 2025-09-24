@@ -42,6 +42,10 @@ class MenuVariantDto {
   @Type(() => Number)
   gst_percentage: number;
 
+  @IsOptional()
+  @IsString()
+  image?: string;
+
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => MenuVariantCombinationDto)
