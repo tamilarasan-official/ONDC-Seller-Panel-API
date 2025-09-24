@@ -905,7 +905,7 @@ export class StoresService {
       const store = await this.storeRepository.findOne({
         where: { id: storeId },
         relations: [
-          'category',
+          // 'category',
           'address',
           'config',
           'bankDetail',
