@@ -2255,8 +2255,10 @@ export class ProductsService {
                 await this.productVariantCombinationRepository.delete({
                   productVariant: { id: variant.id },
                 });
+                variant = await this.productVariantRepository.save(variant);
               }
               if (!variantData.id) {
+                
                 variant = this.productVariantRepository.create({
                   ...restVariant,
                   original_price: restVariant.price,
@@ -2280,6 +2282,7 @@ export class ProductsService {
                     'variant',
                   );
                 }
+                variant = await this.productVariantRepository.save(variant);
               }
 
               if (variant && (!variant.fid || variant.fid !== `v-${menu.id}-${variant.id}`)) {
