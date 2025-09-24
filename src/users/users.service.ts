@@ -298,57 +298,77 @@ export class UsersService {
 
     const result = DtoFactory.userDto({
       ...user,
-      stores: store_ids.map(id => ({ id, user, store: { id } as Store })),
+      stores: user.stores?.map((userStore) => ({
+        id: userStore.store?.id,
+        user,
+        store: { 
+          id: userStore.store?.id,
+          name: userStore.store?.name
+        } as Store
+      })).filter(store => store.id !== undefined) || [],
     } as User);
 
     return new ResponseDto(true, 'User retrieved successfully', 200, result);
   }
 
-  async update(id: number, updateUserDto: UpdateUserDto) {
+  async update(id: number, updateUserDto: UpdateUserDto, orgCode?: string) {
     const { stores, role, ...restDto } = updateUserDto;
 
-    const user = await this.userRepository.findOne({
-      where: { id },
-    });
-    if (!user) {
-      return new ResponseDto(false, 'User not found', 404);
-    }
-
-    Object.assign(user, restDto);
-    await this.userRepository.save(user);
-
-    if (role) {
-      const userRole = await this.roleRepository.findOne({
-        where: { id: role },
+    // Use transaction for atomicity
+    return await this.dataSource.transaction(async (manager) => {
+      const user = await manager.findOne(User, {
+        where: { id },
       });
-      if (!userRole) {
-        return new ResponseDto(false, 'Role not found', 404);
+      if (!user) {
+        return new ResponseDto(false, 'User not found', 404);
       }
-      user.roles = [userRole];
 
-      this.userRepository.save(user);
-    }
+      // Update basic user fields
+      Object.assign(user, restDto);
+      await manager.save(User, user);
 
-    if (stores && Array.isArray(stores)) {
-      await this.userStoreRepository.delete({ user });
-
-      for (const storeId of stores) {
-        const store = await this.storeRepository.findOne({
-          where: { id: storeId },
+      // Update role if provided
+      if (role) {
+        const userRole = await manager.findOne(Role, {
+          where: { id: role },
         });
-        if (!store) {
-          return new ResponseDto(false, 'Store not found', 404);
+        if (!userRole) {
+          return new ResponseDto(false, 'Role not found', 404);
         }
-
-        const userStore = this.userStoreRepository.create({
-          user,
-          store,
-        });
-        await this.userStoreRepository.save(userStore);
+        user.roles = [userRole];
+        await manager.save(User, user);
       }
-    }
 
-    return new ResponseDto(true, 'User updated successfully', 200);
+      // Update store associations if provided
+      if (stores && Array.isArray(stores)) {
+        // Delete existing user-store associations
+        await manager.delete(UserStore, { user });
+
+        // Create new associations
+        for (const storeId of stores) {
+          const store = await manager.findOne(Store, {
+            where: { id: storeId },
+          });
+
+          if (!store) {
+            return new ResponseDto(false, 'Store not found', 404);
+          }
+
+          // Validate store ownership by organization
+          if (orgCode && store.organization_code !== orgCode) {
+            return new ResponseDto(false, 'Store does not belong to the specified organization', 403);
+          }
+
+          const userStore = manager.create(UserStore, {
+            user,
+            store,
+          });
+          await manager.save(UserStore, userStore);
+        }
+      }
+
+      return new ResponseDto(true, 'User updated successfully', 200);
+    });
   }
 
   remove(id: number) {

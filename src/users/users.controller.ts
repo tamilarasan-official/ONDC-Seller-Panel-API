@@ -47,9 +47,11 @@ export class UsersController {
     return this.usersService.findOne(+id, orgCode);
   }
 
+  @UseGuards(JwtAuthGuard)
   @Patch(':id')
-  update(@Param('id') id: string, @Body() updateUserDto: UpdateUserDto) {
-    return this.usersService.update(+id, updateUserDto);
+  update(@Param('id') id: string, @Body() updateUserDto: UpdateUserDto, @Req() req) {
+    const orgCode = req.headers['org-code'];
+    return this.usersService.update(+id, updateUserDto, orgCode);
   }
 
   @Delete(':id')
