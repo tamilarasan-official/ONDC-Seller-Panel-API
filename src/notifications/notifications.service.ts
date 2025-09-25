@@ -1,0 +1,530 @@
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository, In } from 'typeorm';
+import { StoreFcmToken } from './entities/store-fcm-token.entity';
+import { StoreNotification } from './entities/store-notification.entity';
+import { UserStoreNotificationStatus } from './entities/user-store-notification-status.entity';
+import { FirebaseService } from '../firebase/firebase.service';
+import { RegisterStoreTokenDto } from './dto/register-store-token.dto';
+import { SendStoreNotificationDto } from './dto/send-store-notification.dto';
+import { ResponseDto } from '../shared/response.dto';
+import { User } from '../users/entities/user.entity';
+import { Store } from '../stores/entities/store.entity';
+
+@Injectable()
+export class NotificationsService {
+  private readonly logger = new Logger(NotificationsService.name);
+
+  constructor(
+    @InjectRepository(StoreFcmToken)
+    private storeFcmTokenRepository: Repository<StoreFcmToken>,
+
+    @InjectRepository(StoreNotification)
+    private storeNotificationRepository: Repository<StoreNotification>,
+
+    @InjectRepository(UserStoreNotificationStatus)
+    private userNotificationStatusRepository: Repository<UserStoreNotificationStatus>,
+
+    @InjectRepository(User)
+    private userRepository: Repository<User>,
+
+    @InjectRepository(Store)
+    private storeRepository: Repository<Store>,
+
+    private firebaseService: FirebaseService,
+  ) {}
+
+  async registerStoreToken(
+    userId: number,
+    registerStoreTokenDto: RegisterStoreTokenDto,
+  ): Promise<ResponseDto<any>> {
+    try {
+      const user = await this.userRepository.findOne({
+        where: { id: userId },
+      });
+      if (!user) {
+        throw new NotFoundException('User not found');
+      }
+
+      const store = await this.storeRepository.findOne({
+        where: { id: registerStoreTokenDto.store_id },
+      });
+      if (!store) {
+        throw new NotFoundException('Store not found');
+      }
+
+      // Check if token already exists for this user and store
+      let storeFcmToken = await this.storeFcmTokenRepository.findOne({
+        where: {
+          user: { id: userId },
+          store: { id: registerStoreTokenDto.store_id },
+          token: registerStoreTokenDto.token,
+        },
+      });
+
+      if (storeFcmToken) {
+        // Update existing token
+        if (registerStoreTokenDto.device_id !== undefined) {
+          storeFcmToken.device_id = registerStoreTokenDto.device_id;
+        }
+        if (registerStoreTokenDto.browser !== undefined) {
+          storeFcmToken.browser = registerStoreTokenDto.browser;
+        }
+
+        if (registerStoreTokenDto.device_type !== undefined) {
+          storeFcmToken.device_type = registerStoreTokenDto.device_type;
+        }
+
+        storeFcmToken.is_active = true;
+        storeFcmToken.last_active = new Date();
+        storeFcmToken.updated_at = new Date();
+      } else {
+        // Deactivate old tokens for same user/store/device
+        await this.storeFcmTokenRepository.update(
+          {
+            user: { id: userId },
+            store: { id: registerStoreTokenDto.store_id },
+            device_id: registerStoreTokenDto.device_id,
+          },
+          { is_active: false },
+        );
+
+        // Create new token
+        storeFcmToken = this.storeFcmTokenRepository.create({
+          user,
+          store,
+          token: registerStoreTokenDto.token,
+          device_type: registerStoreTokenDto.device_type || 'web',
+          device_id: registerStoreTokenDto.device_id,
+          browser: registerStoreTokenDto.browser,
+          is_active: true,
+          last_active: new Date(),
+        });
+      }
+
+      await this.storeFcmTokenRepository.save(storeFcmToken);
+
+      return new ResponseDto(
+        true,
+        'Store FCM token registered successfully',
+        201,
+      );
+    } catch (error) {
+      this.logger.error('Failed to register store FCM token:', error);
+      return new ResponseDto(false, 'Failed to register store FCM token', 500);
+    }
+  }
+
+  async unregisterStoreToken(
+    userId: number,
+    storeId: number,
+    token?: string,
+  ): Promise<ResponseDto<any>> {
+    try {
+      const whereCondition: any = {
+        user: { id: userId },
+        store: { id: storeId },
+      };
+
+      if (token) {
+        whereCondition.token = token;
+      }
+
+      await this.storeFcmTokenRepository.update(whereCondition, {
+        is_active: false,
+      });
+
+      return new ResponseDto(
+        true,
+        'Store FCM token unregistered successfully',
+        200,
+      );
+    } catch (error) {
+      this.logger.error('Failed to unregister store FCM token:', error);
+      return new ResponseDto(
+        false,
+        'Failed to unregister store FCM token',
+        500,
+      );
+    }
+  }
+
+  async sendStoreNotification(
+    sendStoreNotificationDto: SendStoreNotificationDto,
+  ): Promise<ResponseDto<any>> {
+    try {
+      let storeIds: number[] = [];
+
+      if (sendStoreNotificationDto.store_id) {
+        storeIds = [sendStoreNotificationDto.store_id];
+      } else if (sendStoreNotificationDto.store_ids) {
+        storeIds = sendStoreNotificationDto.store_ids;
+      }
+
+      if (storeIds.length === 0) {
+        return new ResponseDto(false, 'No stores specified', 400);
+      }
+
+      // Create notification records for each store
+      const storeNotifications = await Promise.all(
+        storeIds.map(async (storeId) => {
+          const store = await this.storeRepository.findOne({
+            where: { id: storeId },
+          });
+          if (!store) {
+            throw new NotFoundException(`Store with ID ${storeId} not found`);
+          }
+
+          return this.storeNotificationRepository.create({
+            store,
+            title: sendStoreNotificationDto.title,
+            body: sendStoreNotificationDto.body,
+            type: sendStoreNotificationDto.type,
+            icon: sendStoreNotificationDto.icon,
+            click_action: sendStoreNotificationDto.click_action,
+            data: sendStoreNotificationDto.data,
+          });
+        }),
+      );
+
+      const savedNotifications = await this.storeNotificationRepository.save(
+        storeNotifications,
+      );
+
+      // Get all active FCM tokens for these stores
+      const activeFcmTokens = await this.storeFcmTokenRepository.find({
+        where: {
+          store: { id: In(storeIds) },
+          is_active: true,
+        },
+        relations: ['user', 'store'],
+      });
+
+      if (activeFcmTokens.length === 0) {
+        return new ResponseDto(
+          false,
+          'No active FCM tokens found for specified stores',
+          404,
+        );
+      }
+
+      // Group tokens by store for tracking
+      const tokensByStore = activeFcmTokens.reduce((acc, token) => {
+        const storeId = token.store.id;
+        if (!acc[storeId]) acc[storeId] = [];
+        acc[storeId].push(token);
+        return acc;
+      }, {} as Record<number, StoreFcmToken[]>);
+
+      let totalSent = 0;
+      let totalFailed = 0;
+
+      // Send notifications for each store
+      for (const notification of savedNotifications) {
+        const storeTokens = tokensByStore[notification.store.id] || [];
+
+        if (storeTokens.length > 0) {
+          const tokens = storeTokens.map((token) => token.token);
+          const payload = {
+            title: sendStoreNotificationDto.title,
+            body: sendStoreNotificationDto.body,
+            icon: sendStoreNotificationDto.icon,
+            clickAction: sendStoreNotificationDto.click_action,
+            data: sendStoreNotificationDto.data
+              ? Object.fromEntries(
+                  Object.entries(sendStoreNotificationDto.data).map(
+                    ([k, v]) => [k, String(v)],
+                  ),
+                )
+              : {},
+          };
+
+          const result =
+            await this.firebaseService.sendNotificationToMultipleTokens(
+              tokens,
+              payload,
+            );
+
+          totalSent += result.successCount;
+          totalFailed += result.failureCount;
+
+          // Update notification status
+          await this.storeNotificationRepository.update(
+            { id: notification.id },
+            {
+              is_sent: true,
+              sent_at: new Date(),
+              sent_count: result.successCount,
+            },
+          );
+
+          // Create user notification status records for tracking read/unread
+          const userStatusRecords = storeTokens.map((token) =>
+            this.userNotificationStatusRepository.create({
+              user: token.user,
+              notification,
+              is_received: true,
+            }),
+          );
+
+          await this.userNotificationStatusRepository.save(userStatusRecords);
+        }
+      }
+
+      return new ResponseDto(
+        true,
+        'Store notifications sent successfully',
+        200,
+        {
+          stores_notified: storeIds.length,
+          users_sent: totalSent,
+          users_failed: totalFailed,
+          total_tokens: activeFcmTokens.length,
+        },
+      );
+    } catch (error) {
+      this.logger.error('Failed to send store notification:', error);
+      return new ResponseDto(false, 'Failed to send store notification', 500);
+    }
+  }
+
+  async getStoreNotifications(
+    userId: number,
+    storeId: number,
+    page: number = 1,
+    limit: number = 20,
+  ): Promise<ResponseDto<any>> {
+    try {
+      // Get notifications for the store with user's read status
+      const query = this.storeNotificationRepository
+        .createQueryBuilder('notification')
+        .leftJoinAndSelect('notification.store', 'store')
+        .leftJoin(
+          'notification.userNotificationStatuses',
+          'status',
+          'status.user_id = :userId',
+          { userId },
+        )
+        .addSelect(['status.is_read', 'status.is_received', 'status.read_at'])
+        .where('store.id = :storeId', { storeId })
+        .orderBy('notification.created_at', 'DESC')
+        .skip((page - 1) * limit)
+        .take(limit);
+
+      const [notifications, total] = await query.getManyAndCount();
+
+      // Transform notifications to include read status
+      const transformedNotifications = notifications.map((notification) => ({
+        id: notification.id,
+        title: notification.title,
+        body: notification.body,
+        type: notification.type,
+        icon: notification.icon,
+        click_action: notification.click_action,
+        data: notification.data,
+        created_at: notification.created_at,
+        is_read:
+          notification.userNotificationStatuses?.[0]?.is_read || false,
+        read_at: notification.userNotificationStatuses?.[0]?.read_at || null,
+      }));
+
+      return new ResponseDto(
+        true,
+        'Store notifications retrieved successfully',
+        200,
+        {
+          notifications: transformedNotifications,
+          total,
+          page,
+          limit,
+          totalPages: Math.ceil(total / limit),
+        },
+      );
+    } catch (error) {
+      this.logger.error('Failed to get store notifications:', error);
+      return new ResponseDto(false, 'Failed to get store notifications', 500);
+    }
+  }
+
+  async markStoreNotificationAsRead(
+    userId: number,
+    notificationId: number,
+  ): Promise<ResponseDto<any>> {
+    try {
+      let status = await this.userNotificationStatusRepository.findOne({
+        where: {
+          user: { id: userId },
+          notification: { id: notificationId },
+        },
+      });
+
+      if (!status) {
+        // Create status record if it doesn't exist
+        const user = await this.userRepository.findOne({
+          where: { id: userId },
+        });
+        const notification = await this.storeNotificationRepository.findOne({
+          where: { id: notificationId },
+        });
+
+        if (!user || !notification) {
+          return new ResponseDto(
+            false,
+            'User or notification not found',
+            404,
+          );
+        }
+
+        status = this.userNotificationStatusRepository.create({
+          user,
+          notification,
+          is_read: true,
+          read_at: new Date(),
+        });
+      } else {
+        status.is_read = true;
+        status.read_at = new Date();
+      }
+
+      await this.userNotificationStatusRepository.save(status);
+
+      return new ResponseDto(true, 'Notification marked as read', 200);
+    } catch (error) {
+      this.logger.error('Failed to mark notification as read:', error);
+      return new ResponseDto(
+        false,
+        'Failed to mark notification as read',
+        500,
+      );
+    }
+  }
+
+  async getUnreadNotificationCount(
+    userId: number,
+    storeId: number,
+  ): Promise<ResponseDto<any>> {
+    try {
+      const count = await this.storeNotificationRepository
+        .createQueryBuilder('notification')
+        .leftJoin(
+          'notification.userNotificationStatuses',
+          'status',
+          'status.user_id = :userId AND status.is_read = false',
+          { userId },
+        )
+        .where('notification.store_id = :storeId', { storeId })
+        .andWhere('(status.id IS NULL OR status.is_read = false)')
+        .getCount();
+
+      return new ResponseDto(
+        true,
+        'Unread notification count retrieved',
+        200,
+        { count },
+      );
+    } catch (error) {
+      this.logger.error('Failed to get unread notification count:', error);
+      return new ResponseDto(
+        false,
+        'Failed to get unread notification count',
+        500,
+      );
+    }
+  }
+
+  async updateUserActivity(userId: number, storeId: number): Promise<void> {
+    try {
+      await this.storeFcmTokenRepository.update(
+        {
+          user: { id: userId },
+          store: { id: storeId },
+          is_active: true,
+        },
+        { last_active: new Date() },
+      );
+    } catch (error) {
+      this.logger.error('Failed to update user activity:', error);
+    }
+  }
+
+  // Helper methods for specific notification types
+  async sendOrderNotificationToStore(
+    storeId: number,
+    orderId: number,
+    status: string,
+  ): Promise<void> {
+    await this.sendStoreNotification({
+      store_id: storeId,
+      title: 'Order Update',
+      body: `Order #${orderId} status changed to ${status}`,
+      type: 'order',
+      icon: '/order-icon.png',
+      click_action: `/orders/${orderId}`,
+      data: {
+        order_id: orderId.toString(),
+        status,
+        type: 'order_update',
+      },
+    });
+  }
+
+  async sendInvoiceNotificationToStore(
+    storeId: number,
+    invoiceId: number,
+    invoiceCode: string,
+  ): Promise<void> {
+    await this.sendStoreNotification({
+      store_id: storeId,
+      title: 'New Invoice Generated',
+      body: `Invoice ${invoiceCode} has been generated`,
+      type: 'invoice',
+      icon: '/invoice-icon.png',
+      click_action: `/invoices/${invoiceId}`,
+      data: {
+        invoice_id: invoiceId.toString(),
+        invoice_code: invoiceCode,
+        type: 'new_invoice',
+      },
+    });
+  }
+
+  async sendPromotionNotificationToStore(
+    storeId: number,
+    title: string,
+    message: string,
+    promotionData?: any,
+  ): Promise<void> {
+    await this.sendStoreNotification({
+      store_id: storeId,
+      title: title,
+      body: message,
+      type: 'promotion',
+      icon: '/promotion-icon.png',
+      click_action: '/promotions',
+      data: {
+        type: 'promotion',
+        ...promotionData,
+      },
+    });
+  }
+
+  async sendSystemNotificationToStore(
+    storeId: number,
+    title: string,
+    message: string,
+    systemData?: any,
+  ): Promise<void> {
+    await this.sendStoreNotification({
+      store_id: storeId,
+      title: title,
+      body: message,
+      type: 'system',
+      icon: '/system-icon.png',
+      click_action: '/dashboard',
+      data: {
+        type: 'system_alert',
+        ...systemData,
+      },
+    });
+  }
+}

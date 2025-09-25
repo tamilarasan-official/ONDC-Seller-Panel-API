@@ -3,6 +3,7 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  forwardRef,
 } from '@nestjs/common';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { UpdateOrderDto } from './dto/update-order.dto';
@@ -32,6 +33,7 @@ import { ProductVariant } from 'src/products/entities/product-variants.entity';
 import { ProductAddon } from 'src/products/entities/product-addon.entity';
 import { FilterDto } from 'src/filters/dto/create-filter.dto';
 import { MailService } from 'src/shared/mail.service';
+import { NotificationsService } from 'src/notifications/notifications.service';
 @Injectable()
 export class OrdersService {
   constructor(
@@ -79,6 +81,9 @@ export class OrdersService {
     private readonly stockService: StockService,
 
     private readonly mailService: MailService,
+
+    @Inject(forwardRef(() => NotificationsService))
+    private readonly notificationsService: NotificationsService,
 
     private readonly dataSource: DataSource,
   ) { }
@@ -429,6 +434,18 @@ export class OrdersService {
 
       // Commit the transaction
       await queryRunner.commitTransaction();
+
+      // Send push notification to store users (after successful commit)
+      try {
+        await this.notificationsService.sendOrderNotificationToStore(
+          store.id,
+          savedOrder.id,
+          'pending'
+        );
+      } catch (error) {
+        console.error('Failed to send order notification:', error);
+        // Don't fail the order creation if notification fails
+      }
 
       // Send notification email (after successful commit)
       const orderData = await this.orderRepository

@@ -31,6 +31,7 @@ import { DashboardModule } from './dashboard/dashboard.module';
 import { MapsModule } from './maps/maps.module';
 import { FiltersModule } from './filters/filters.module';
 import { OtpModule } from './otp/otp.module';
+import { NotificationsModule } from './notifications/notifications.module';
 import 'dotenv/config';
 
 @Module({
@@ -107,6 +108,7 @@ import 'dotenv/config';
     MapsModule,
     FiltersModule,
     OtpModule,
+    NotificationsModule,
   ],
   controllers: [AppController],
   providers: [AppService],
