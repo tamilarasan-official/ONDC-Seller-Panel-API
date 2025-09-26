@@ -302,7 +302,7 @@ export class NotificationsService {
         .leftJoin(
           'notification.userNotificationStatuses',
           'status',
-          'status.user_id = :userId',
+          'status.userId = :userId',
           { userId },
         )
         .addSelect(['status.is_read', 'status.is_received', 'status.read_at'])
@@ -409,10 +409,10 @@ export class NotificationsService {
         .leftJoin(
           'notification.userNotificationStatuses',
           'status',
-          'status.user_id = :userId AND status.is_read = false',
+          'status.userId = :userId AND status.is_read = false',
           { userId },
         )
-        .where('notification.store_id = :storeId', { storeId })
+        .where('notification.storeId = :storeId', { storeId })
         .andWhere('(status.id IS NULL OR status.is_read = false)')
         .getCount();
 
