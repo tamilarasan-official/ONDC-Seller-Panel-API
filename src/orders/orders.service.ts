@@ -557,7 +557,13 @@ export class OrdersService {
     const [orders, total] = await query.getManyAndCount();
 
     if (!orders || orders.length === 0) {
-      throw new ResponseDto(false, 'No orders found', 404);
+      return new ResponseDto(true, 'No orders found', 200, {
+        orders: [],
+        total: 0,
+        page,
+        limit,
+        totalPages: 0,
+      });
     }
 
     const orderList = DtoFactory.orderListDtoArray(orders);
@@ -613,15 +619,34 @@ export class OrdersService {
   async cartSummary(cartDto: CartDto) {
     const { items, store_id, user, apply } = cartDto;
 
-    const store = await this.storeRepository.findOne({
-      where: { id: store_id },
-      relations: ['config', 'address'],
-    });
+    // const store = await this.storeRepository.findOne({
+    //   where: { id: store_id },
+    //   relations: ['config', 'address'],
+    // });
+
+    // const category = await this.categoryRepository.findOne({
+    //   where: { id: store.category.id }
+    // });
+
+    const store = await this.storeRepository
+      .createQueryBuilder('store')
+      .leftJoinAndSelect('store.config', 'config')
+      .leftJoinAndSelect('store.address', 'address')
+      .leftJoin('store.category', 'category')
+      .addSelect([
+        'category.id',
+        'category.name',
+        'category.description',
+        'category.icon'
+      ])
+      .where('store.id = :store_id', { store_id })
+      .getOne();
 
     if (!store) {
       throw new ResponseDto(false, `Store with id ${store_id} not found`, 404);
     }
-
+    
+    let items_unavailable: { product_id: string, name: string }[] = [];
     const cartItems = await Promise.all(
       items.map(async (item) => {
         let product: Product | null = null;
@@ -695,6 +720,14 @@ export class OrdersService {
           }
         }
 
+        if(product.status === false) {
+          items_unavailable.push({
+            product_id: item.product_id.toString(),
+            name: product.name,
+          });
+          return null;
+        }
+
         let stockQuantity: number;
         if (variant) {
           stockQuantity = variant.stock_quantity;
@@ -703,7 +736,7 @@ export class OrdersService {
         } else {
           stockQuantity = product.stock_quantity;
         }
-        if (stockQuantity < item.quantity) {
+        if (store.category.name.toLowerCase() != 'f&b' && stockQuantity < item.quantity) {
           throw new ResponseDto(
             false,
             `Product${variant ? ' variant' : addon ? ' addon' : ''} with id ${item.product_id} has insufficient stock`,
@@ -790,6 +823,7 @@ export class OrdersService {
 
     const summary = cartItems.reduce(
       (products, item) => {
+        if (!item || !item.prices) return products; // Skip null items or items without prices
         // Apply precise rounding for cart summary calculations
         const itemSubTotal = Math.round((item.prices.price * item.quantity) * 100) / 100;
         const itemTax = Math.round(item.gst_amount * 100) / 100;
@@ -812,7 +846,9 @@ export class OrdersService {
 
     return new ResponseDto(true, `Cart summary retrieved successfully`, 200, {
       store_id: store.id,
-      items: cartItems,
+      status: store.status,
+      items: cartItems.filter(item => item !== null),
+      items_unavailable: items_unavailable || [],
       summary,
     });
   }

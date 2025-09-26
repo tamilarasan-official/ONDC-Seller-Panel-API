@@ -2208,7 +2208,22 @@ export class ProductsService {
         }
 
         if (variants && variants.length > 0) {
-          
+
+          const existingVariantIds =
+            menu.variants?.map((variant) => variant.id) || [];
+
+          const incomingVariantIds = variants
+            .filter((variant) => variant.id !== undefined)
+            .map((variant) => +(variant.id as number));
+
+          const variantsToDelete = existingVariantIds.filter(
+            (id) => !incomingVariantIds.includes(id),
+          );
+
+          if (variantsToDelete.length > 0) {
+            await this.productVariantRepository.delete(variantsToDelete);
+          }
+
           await Promise.all(
             variants.map(async (variantData) => {
               let variant: ProductVariant | undefined;
