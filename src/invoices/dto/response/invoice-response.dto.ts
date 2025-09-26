@@ -26,6 +26,7 @@ export class InvoiceResponseDto {
   external_reference_value: string;
   is_from_buyer: boolean;
   timeline: AuditLogResponseDto[];
+  preparation_time?: string;
 }
 
 export class InvoiceItemResponseDto {
@@ -67,4 +68,5 @@ export class InvoiceListResponseDto {
   customer: CustomerResponseDto;
   shipping: ShippingAddressResponseDto;
   cancel_reason?: OrderCancelReasonResponseDto | null;
+  preparation_time?: string;
 }

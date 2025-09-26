@@ -1885,6 +1885,14 @@ export class ProductsService {
         await queryRunner.manager.save(productImages);
       }
 
+      const thumbnailImageFile = files.find(
+        (f) => f.fieldname === 'thumbnail_image',
+      );
+      if (thumbnailImageFile) {
+        menu.thumbnail_image = await this.uploadFile(thumbnailImageFile, productDir, 'thumbnail_image');
+      }
+      await queryRunner.manager.save(menu);
+
       // tags
       if (tags?.length) {
         const menuTags = tags.map((tag) =>
@@ -2190,6 +2198,14 @@ export class ProductsService {
         );
         await queryRunner.manager.save(productImages);
       }
+
+      const thumbnailImageFile = files.find(
+        (f) => f.fieldname === 'thumbnail_image',
+      );
+      if (thumbnailImageFile) {
+        menu.thumbnail_image = await this.uploadFile(thumbnailImageFile, productDir, 'thumbnail_image');
+      }
+      await queryRunner.manager.save(menu);
 
       if (tags) {
         await queryRunner.manager.delete(ProductTag, {
