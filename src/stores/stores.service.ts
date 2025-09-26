@@ -476,7 +476,7 @@ export class StoresService {
           );
         }
         store.category = category;
-        if(category.name.toLowerCase() == 'f&b') {
+        if(category.name.toLowerCase() === 'f&b') {
           isFoodStore = true;
         }
       }
