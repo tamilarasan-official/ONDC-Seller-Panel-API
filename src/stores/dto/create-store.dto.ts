@@ -205,6 +205,11 @@ export class StoreConfigDto {
   })
   order_preparation_time?: string;
 
+  @IsNumber()
+  @Type(() => Number)
+  @IsOptional()
+  order_commission_percentage?: number;
+
   @IsArray()
   @IsOptional()
   @IsString({ each: true })

@@ -137,6 +137,7 @@ export class StoresService {
 
       const store = queryRunner.manager.create(Store, restDto);
 
+      let isFoodStore = false;
       if (createStoreDto.categoryId) {
         const category = await this.categoryRepository.findOne({
           where: { id: createStoreDto.categoryId },
@@ -151,6 +152,9 @@ export class StoresService {
           );
         }
         store.category = category;
+        if(category.name.toLowerCase() === 'f&b') {
+          isFoodStore = true;
+        }
       }
 
       if (!store.organization_code || store.organization_code.length === 0) {
@@ -294,6 +298,16 @@ export class StoresService {
           ...configFields,
           store,
         });
+
+        if(isFoodStore) {
+          storeConfig.order_preparation_time = 'PT10M';
+          storeConfig.order_commission_percentage = 8;
+          storeConfig.delivery_type = 1;
+          storeConfig.delivery_charge_type = orgCode === 'tazty'? 2 : 1;
+          storeConfig.delivery_charges_acquired_by = 1;
+          storeConfig.delivery_tat = 'PT30M';
+          storeConfig.delivery_radius = 5;
+        }
 
         await queryRunner.manager.save(storeConfig);
       }
@@ -447,6 +461,7 @@ export class StoresService {
       } = createStoreDto;
       const store = queryRunner.manager.create(Store, restDto);
 
+      let isFoodStore = false;
       if (createStoreDto.categoryId) {
         const category = await this.categoryRepository.findOne({
           where: { id: createStoreDto.categoryId },
@@ -461,6 +476,9 @@ export class StoresService {
           );
         }
         store.category = category;
+        if(category.name.toLowerCase() === 'f&b') {
+          isFoodStore = true;
+        }
       }
 
       store.display_name = createStoreDto.name;
@@ -574,6 +592,17 @@ export class StoresService {
           zones = [],
           ...configFields
         } = createStoreDto.config || {};
+
+        if(isFoodStore) {
+          configFields.order_preparation_time = 'PT10M';
+          configFields.order_commission_percentage = 8;
+
+          configFields.delivery_type = 1;
+          configFields.delivery_charge_type = orgCode === 'tazty'? 2 : 1;
+          configFields.delivery_charges_acquired_by = 1;
+          configFields.delivery_tat = 'PT30M';
+          configFields.delivery_radius = 5;
+        }
 
         const storeConfig = queryRunner.manager.create(StoreConfig, {
           ...configFields,

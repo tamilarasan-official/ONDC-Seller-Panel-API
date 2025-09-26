@@ -57,6 +57,9 @@ export class Invoice {
   @Column({ type: 'varchar', nullable: true })
   tracking_id: string;
 
+  @Column({ type: 'varchar', length: 100, nullable: true })
+  preparation_time: string;
+
   @CreateDateColumn({ type: 'timestamp' })
   created_at: Date;
 

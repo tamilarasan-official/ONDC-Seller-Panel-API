@@ -43,6 +43,9 @@ export class StoreConfig {
   @Column({ type: 'varchar', length: 100, nullable: true })
   order_preparation_time: string;
 
+  @Column({ type: 'decimal', precision: 5, scale: 2, default: 0.0 })
+  order_commission_percentage: number;
+
   @OneToOne(() => Store, (store) => store.config, {
     onDelete: 'CASCADE',
   })
@@ -80,4 +83,6 @@ export class StoreConfig {
     },
   )
   productTimings: StoreConfigProductTimings[];
+
+  
 }
