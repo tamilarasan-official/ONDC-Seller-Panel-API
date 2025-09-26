@@ -154,6 +154,10 @@ export class InvoicesService {
           invoice.status = 'billed';
         }
 
+        if(order.preparation_time) {
+          invoice.preparation_time = order.preparation_time;
+        }
+
         const savedInvoice = await invoiceRepo.save(invoice);
 
         for (const item of items) {
