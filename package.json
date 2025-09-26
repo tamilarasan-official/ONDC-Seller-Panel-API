@@ -24,6 +24,7 @@
   "dependencies": {
     "@nestjs-modules/mailer": "^2.0.2",
     "@nestjs/axios": "^4.0.1",
+    "@nestjs/bull": "^11.0.3",
     "@nestjs/common": "^11.0.9",
     "@nestjs/config": "^4.0.1",
     "@nestjs/core": "^11.0.1",
@@ -44,6 +45,7 @@
     "cross-env": "^7.0.3",
     "date-fns": "^4.1.0",
     "dotenv": "^16.5.0",
+    "firebase-admin": "^13.5.0",
     "json2csv": "^6.0.0-alpha.2",
     "jsonwebtoken": "^9.0.2",
     "mongoose-paginate-v2": "^1.9.1",
@@ -52,6 +54,7 @@
     "nodemailer": "^6.10.0",
     "nodemon": "^3.1.10",
     "pg": "^8.13.1",
+    "redis": "^4.7.1",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
     "typeorm": "^0.3.20",
