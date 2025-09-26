@@ -2111,6 +2111,7 @@ export class ProductsService {
         food_type,
         serving_info,
         images,
+        product_timing_ids,
         ...restMenuDto
       } = updateMenuDto;
 
@@ -2364,15 +2365,15 @@ export class ProductsService {
         }
       }
 
-      if (updateMenuDto.product_timing_ids?.length) {
+      if (product_timing_ids?.length) {
         const timings = await queryRunner.manager.find(
           StoreConfigProductTimings,
           {
-            where: { id: In(updateMenuDto.product_timing_ids) },
+            where: { id: In(product_timing_ids) },
           },
         );
 
-        if (timings.length !== updateMenuDto.product_timing_ids.length) {
+        if (timings.length !== product_timing_ids.length) {
           throw new BadRequestException(
             new ResponseDto(
               false,
@@ -2381,6 +2382,9 @@ export class ProductsService {
             ),
           );
         }
+        timings.map(timing => {
+          timing.status = true;
+        });
 
         menu.productConfigTimings = timings;
 
