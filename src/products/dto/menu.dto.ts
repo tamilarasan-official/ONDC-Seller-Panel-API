@@ -188,6 +188,10 @@ export class CreateMenuDto {
 
   @IsOptional()
   @ApiPropertyOptional({ type: 'string', format: 'binary', isArray: true })
+  thumbnail_image?: string;
+
+  @IsOptional()
+  @ApiPropertyOptional({ type: 'string', format: 'binary', isArray: true })
   images?: string[];
 
   @IsOptional()

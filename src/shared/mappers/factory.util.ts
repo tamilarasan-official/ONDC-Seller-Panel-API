@@ -406,6 +406,7 @@ export class DtoFactory {
       external_reference_value: invoice.external_reference_value,
       is_from_buyer: invoice.is_from_buyer,
       timeline: this.auditLogDtoArray(invoice.order.timeline),
+      preparation_time: invoice.preparation_time,
     };
   }
 
@@ -439,6 +440,7 @@ export class DtoFactory {
       shipping: this.customerShippingAddressDto(invoice.order.shipping_address),
       total_amount: summary.total,
       cancel_reason: this.orderCancelReasonDto(invoice.cancel_reason),
+      preparation_time: invoice.preparation_time,
     };
   }
 
