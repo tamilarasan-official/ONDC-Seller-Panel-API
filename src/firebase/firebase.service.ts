@@ -47,7 +47,6 @@ export class FirebaseService {
         notification: {
           title: payload.title,
           body: payload.body,
-          icon: payload.icon || '/default-icon.png',
         },
         data: payload.data || {},
         webpush: {
@@ -59,7 +58,7 @@ export class FirebaseService {
             body: payload.body,
             icon: payload.icon || '/default-icon.png',
             badge: '/badge-icon.png',
-            clickAction: payload.clickAction || '/',
+            click_action: payload.clickAction || '/',
             requireInteraction: true,
           },
         },
@@ -87,7 +86,6 @@ export class FirebaseService {
         notification: {
           title: payload.title,
           body: payload.body,
-          icon: payload.icon || '/default-icon.png',
         },
         data: payload.data || {},
         webpush: {
@@ -95,7 +93,7 @@ export class FirebaseService {
             title: payload.title,
             body: payload.body,
             icon: payload.icon || '/default-icon.png',
-            clickAction: payload.clickAction || '/',
+            click_action: payload.clickAction || '/',
             requireInteraction: true,
           },
         },
@@ -103,7 +101,7 @@ export class FirebaseService {
       };
 
       const response = await admin.messaging().sendEachForMulticast(message);
-
+      
       this.logger.log(
         `Notifications sent - Success: ${response.successCount}, Failed: ${response.failureCount}`,
       );
@@ -164,7 +162,6 @@ export class FirebaseService {
         notification: {
           title: payload.title,
           body: payload.body,
-          icon: payload.icon || '/default-icon.png',
         },
         data: payload.data || {},
         webpush: {
@@ -172,7 +169,7 @@ export class FirebaseService {
             title: payload.title,
             body: payload.body,
             icon: payload.icon || '/default-icon.png',
-            clickAction: payload.clickAction || '/',
+            click_action: payload.clickAction || '/',
           },
         },
       };
