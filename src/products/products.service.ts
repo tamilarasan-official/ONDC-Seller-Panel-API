@@ -2127,7 +2127,7 @@ export class ProductsService {
         where: { id },
         relations: ['store', 
           // 'category', 
-          'variants', 'additional_information'],
+          'variants', 'additional_information', 'images'],
       });
 
       if (!menu) {
@@ -2187,16 +2187,29 @@ export class ProductsService {
       const productDir = `stores/${menu.store.id}/products/${menu.id}`;
 
       const imageFiles = files.filter((f) => f.fieldname.startsWith('images'));
+      
+      if(menu.images.length >= 5){
+        throw new NotFoundException(
+          new ResponseDto(false, 'Maximum upload limit reached', 404),
+        );
+      }
+
       if (imageFiles.length) {
         const productImages = await Promise.all(
-          imageFiles.map(async (file) =>
-            queryRunner.manager.create(ProductImage, {
+          imageFiles.map(async (file) => {
+            return queryRunner.manager.create(ProductImage, {
               image: await this.uploadFile(file, productDir, 'images'),
               product: menu,
-            }),
-          ),
+              status: true,
+            });
+          }),
         );
-        await queryRunner.manager.save(productImages);
+
+        let images = await queryRunner.manager.save(productImages);
+        console.log(images);
+
+        menu.images.push(...productImages);
+        await queryRunner.manager.save(menu);
       }
 
       const thumbnailImageFile = files.find(
