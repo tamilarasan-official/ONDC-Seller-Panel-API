@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <meta charset="UTF-8">
+    <title>Invoice - {{invoice_code}}</title>
+    <style>
+        body {
+            font-family: "Segoe UI", Arial, sans-serif;
+            margin: 0;
+            padding: 0;
+            color: #222;
+            font-size: 14px;
+            background-color: #fff;
+        }
+
+        /* Main bordered container */
+        .invoice-wrapper {
+            margin: 20px;
+            padding: 20px 30px;
+            border: 2px solid #000;
+            max-width: 900px;
+        }
+
+        /* Header */
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            border-bottom: 2px solid #000;
+            padding-bottom: 12px;
+            margin-bottom: 20px;
+        }
+
+        .header-left img {
+            width: 70px;
+            height: 70px;
+            object-fit: contain;
+            margin-bottom: 8px;
+        }
+
+        .header-right {
+            text-align: right;
+            font-size: 12px;
+        }
+
+        .header-right h2 {
+            margin: 0;
+            font-size: 18px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .header-right .small-text {
+            margin: 4px 0 8px;
+            font-size: 12px;
+            color: #444;
+        }
+
+        .meta-info {
+            margin-top: 5px;
+            font-size: 12px;
+        }
+
+        .meta-info-list p {
+            margin: 2px 0;
+            font-size: 12px;
+            line-height: 1.4;
+        }
+
+        .meta-info-list strong {
+            display: inline-block;
+            margin: 0 2px;
+        }
+
+        /* Section Titles */
+        .section-title {
+            font-weight: bold;
+            font-size: 14px;
+            margin: 20px 0 8px;
+            border-bottom: 1px solid #000;
+            padding-bottom: 4px;
+            text-transform: uppercase;
+        }
+
+        /* Address Section */
+        .address-section {
+            display: flex;
+            justify-content: space-between;
+        }
+
+        .address-box {
+            width: 48%;
+            border: 1px solid #000;
+            padding: 12px;
+            font-size: 12px;
+            line-height: 1.4;
+        }
+
+        /* Items Table */
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 15px 0;
+        }
+
+        th,
+        td {
+            border: 1px solid #000;
+            padding: 8px;
+            text-align: left;
+            font-size: 12px;
+        }
+
+        th {
+            background: #f7f7f7;
+            font-weight: bold;
+        }
+
+        /* Totals Section */
+        .totals {
+            width: 100%;
+            margin-top: 10px;
+            border: 1px solid #000;
+        }
+
+        .totals td {
+            padding: 6px 8px;
+            font-size: 12px;
+        }
+
+        .totals tr td:first-child {
+            text-align: left;
+        }
+
+        .totals tr td:last-child {
+            text-align: right;
+        }
+
+        .totals tr:last-child td {
+            font-weight: bold;
+            border-top: 2px solid #000;
+        }
+
+        /* Footer */
+        .footer {
+            margin-top: 30px;
+            font-size: 12px;
+            text-align: center;
+            color: #555;
+            border-top: 1px dashed #000;
+            padding-top: 10px;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div class="invoice-wrapper">
+
+        <!-- Header -->
+        <div class="header">
+            <div class="header-left">
+                <img src="{{store_logo}}" alt="Store Logo">
+                <div class="meta-info-list">
+                    <p><strong>Order No:</strong>{{order_code}}</p>
+                    <p><strong>Order Date:</strong>{{order_date}}</p>
+                </div>
+            </div>
+
+
+            <div class="header-right">
+                <h2>{{store_name}}</h2>
+                <p class="small-text">
+                    {{address.address1}}, {{address.address2}}, {{address.address3}} - {{address.pincode}}
+                </p>
+
+                <div class="meta-info-list">
+                    {{#if gstin}}
+                    <p><strong>GSTIN:</strong> {{gstin}}</p>
+                    {{/if}}
+
+                    {{#if fssai}}
+                    <p><strong>FSSAI:</strong> {{fssai}}</p>
+                    {{/if}}
+
+                    <p><strong>Invoice Code:</strong> {{invoice_code}}</p>
+                    <p><strong>Invoice Date:</strong> {{invoice_date}}</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Billing & Delivery -->
+        <div class="section-title">Customer Information</div>
+        <div class="address-section">
+            <div class="address-box">
+                <strong>Billing Address</strong><br>
+                {{sold_by}}<br>
+                {{bill_to.address1}}, {{bill_to.address2}}, {{bill_to.address3}}<br>
+                {{bill_to.city}}, {{bill_to.state}} - {{bill_to.pincode}}<br>
+                Phone: {{customer_contact}}
+            </div>
+            <div class="address-box">
+                <strong>Delivery Address</strong><br>
+                {{sold_by}}<br>
+                {{ship_to.address1}}, {{ship_to.address2}}, {{ship_to.address3}}<br>
+                {{ship_to.city}}, {{ship_to.state}} - {{ship_to.pincode}}<br>
+            </div>
+        </div>
+
+        <!-- Items -->
+        <div class="section-title">Order Items</div>
+        <table>
+            <thead>
+                <tr>
+                    <th>S.No</th>
+                    <th>Product</th>
+                    <th>MRP (₹)</th>
+                    <th>Selling Price (₹)</th>
+                    <th>Quantity</th>
+                    <th>Total Amount (₹)</th>
+                </tr>
+            </thead>
+            <tbody>
+                {{#each items}}
+                <tr>
+                    <td>{{sl_no}}</td>
+                    <td>{{product}}</td>
+                    <td>{{mrp}}</td>
+                    <td>{{selling_price}}</td>
+                    <td>{{quantity}}</td>
+                    <td>{{total_amount}}</td>
+                </tr>
+                {{/each}}
+            </tbody>
+        </table>
+
+        <!-- Payment Mode & Totals -->
+        <div style="display: flex; justify-content: space-between; margin-top: 20px; gap: 20px;">
+
+            <!-- Payment Mode (Left Side) -->
+            <div style="flex: 1; font-size: 12px; padding: 10px 0;">
+                <p><strong>Payment Mode:</strong> {{payment_method}}</p>
+
+                {{#if canceled}}
+                <p><strong>Status:</strong> CANCELED</p>
+                {{#if cancel_reason}}
+                <p><strong>Reason:</strong> {{cancel_reason}}</p>
+                {{/if}}
+                {{/if}}
+
+                {{#if returned}}
+                <p><strong>Status:</strong> RETURNED</p>
+                {{#if return_reason}}
+                <p><strong>Reason:</strong> {{return_reason}}</p>
+                {{/if}}
+                {{/if}}
+
+                <p><strong>Payment Status:</strong> {{payment_status}}</p>
+            </div>
+
+            <!-- Totals (Right Side) -->
+            <div style="flex: 1;">
+                <table class="totals">
+                    <tr>
+                        <td>Subtotal</td>
+                        <td>{{sub_total}}</td>
+                    </tr>
+                    <tr>
+                        <td>CGST</td>
+                        <td>{{cgst}}</td>
+                    </tr>
+                    <tr>
+                        <td>SGST</td>
+                        <td>{{sgst}}</td>
+                    </tr>
+                    <tr>
+                        <td>Delivery Charges</td>
+                        <td>{{delivery_charges}}</td>
+                    </tr>
+                    <tr>
+                        <td>Grand Total</td>
+                        <td>{{total}}</td>
+                    </tr>
+                </table>
+            </div>
+        </div>
+
+        <p><strong>Total Amount In Words:</strong> {{amount_in_words}}</p>
+
+        <!-- Footer -->
+        <div class="footer">
+            <p>This is a computer-generated invoice and does not require a signature.</p>
+        </div>
+
+    </div>
+
+</body>
+
+</html>

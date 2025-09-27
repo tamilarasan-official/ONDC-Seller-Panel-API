@@ -18,16 +18,18 @@ import {
   CreateLogisticDto,
   CreateShipmentDimensionsDto,
 } from './dto/create-invoice.dto';
-import { createReadStream, existsSync, unlink } from 'fs';
+import { createReadStream, existsSync } from 'fs';
 import { Readable } from 'typeorm/platform/PlatformTools';
 import { promisify } from 'util';
 import { ResponseDto } from 'src/shared/response.dto';
+import { unlink } from 'fs/promises';
+import * as path from 'path';
 
 const unlinkAsync = promisify(unlink);
 
 @Controller('invoices')
 export class InvoicesController {
-  constructor(private readonly invoicesService: InvoicesService) {}
+  constructor(private readonly invoicesService: InvoicesService) { }
 
   @Post('generate')
   generate(@Body() generateInvoiceDto: GenerateInvoiceDto) {
@@ -110,5 +112,38 @@ export class InvoicesController {
   async getInvoicesByOrderId(@Param('orderid') orderId: number) {
     console.log('orderId: ', orderId);
     return this.invoicesService.findByOrderId(orderId);
+  }
+
+  @Get('pdf/:invoiceid/download')
+  async downloadInvoice(
+    @Param('invoiceid') invoiceid: number,
+  ) {
+    console.log('invoiceId: ', invoiceid);
+    // 1. Generate invoice PDF file
+    const filePath = await this.invoicesService.generateInvoicePdfById(invoiceid);
+
+    if (!existsSync(filePath)) {
+      throw new NotFoundException('Invoice not found');
+    }
+
+    // 2. Stream file
+    const fileStream = createReadStream(filePath);
+
+    // 3. Wrap stream to listen for close event (delete file after download)
+    const monitoredStream = new Readable().wrap(fileStream);
+    monitoredStream.on('close', async () => {
+      try {
+        await unlink(filePath);
+        console.log(`Deleted file after download: ${filePath}`);
+      } catch (err) {
+        console.error(`Failed to delete file: ${filePath}`, err);
+      }
+    });
+
+    // 4. Return file with headers
+    return new StreamableFile(monitoredStream, {
+      type: 'application/pdf',
+      disposition: `attachment; filename="invoice-${path.basename(filePath)}"`,
+    });
   }
 }

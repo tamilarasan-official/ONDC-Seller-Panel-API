@@ -2,6 +2,8 @@ import { ConfigService } from '@nestjs/config';
 import * as fs from 'fs';
 import * as path from 'path';
 import { v4 as uuidv4 } from 'uuid';
+import { toWords } from 'number-to-words';
+import { format } from 'date-fns';
 import {
   forwardRef,
   Inject,
@@ -29,7 +31,7 @@ import {
   CreateLogisticDto,
   CreateShipmentDimensionsDto,
 } from './dto/create-invoice.dto';
-import { postToLogistics } from 'src/shared/utils/util';
+import { generateInvoicePdf, InvoiceData, postToLogistics } from 'src/shared/utils/util';
 import { ProductVariant } from 'src/products/entities/product-variants.entity';
 import { ProductAddon } from 'src/products/entities/product-addon.entity';
 import { FilterDto } from 'src/filters/dto/create-filter.dto';
@@ -969,6 +971,100 @@ export class InvoicesService {
     const result = await DtoFactory.invoiceDtoArray(invoice);
 
     return new ResponseDto(true, 'Invoice retrieved successfully', 200, result);
+  }
+
+  async generateInvoicePdfById(invoiceId: number): Promise<string> {
+    const invoice = await this.invoiceRepository
+      .createQueryBuilder('invoice')
+      .leftJoinAndSelect('invoice.order', 'order')
+      .leftJoinAndSelect('invoice.invoice_items', 'invoice_items')
+      .leftJoinAndSelect('invoice_items.order_item', 'order_item')
+      .leftJoinAndSelect('order_item.product', 'product')
+      .leftJoinAndSelect('invoice.cancel_reason', 'cancel_reason')
+      .leftJoinAndSelect('invoice_items.return_reason', 'return_reason')
+      .leftJoinAndSelect('order.customer', 'customer')
+      .leftJoinAndSelect('customer.billing_address', 'billing_address')
+      .leftJoinAndSelect('order.shipping_address', 'shipping_address')
+      .where('invoice.id = :invoiceId', { invoiceId })
+      .getOne();
+
+    if (!invoice) {
+      throw new Error(`Invoice not found for id: ${invoiceId}`);
+    }
+
+    const order = invoice.order;
+    const isCancelled = !!invoice.cancel_reason;
+
+    const data: InvoiceData = {
+      store_logo: (order.store_data as any)?.logo,
+      store_name: (order.store_data as any)?.name,
+      address: {
+        address1: (order.store_data as any)?.address?.address1,
+        address2: (order.store_data as any)?.address?.address2,
+        address3: (order.store_data as any)?.address?.address3,
+        pincode: (order.store_data as any)?.address?.pincode,
+      },
+      gstin: (order.store_data as any)?.gst_no,
+      fssai: (order.store_data as any)?.fssai_no,
+
+      // customer info
+      sold_by: order.customer?.name,
+      bill_to: {
+        address1: order.customer.billing_address.address1,
+        address2: order.customer.billing_address.address2,
+        address3: order.customer.billing_address.address3,
+        city: order.customer.billing_address.city,
+        state: order.customer.billing_address.state,
+        pincode: order.customer.billing_address.pincode,
+      },
+      customer_contact: order.customer?.phone,
+
+      ship_to: {
+        address1: order.shipping_address?.address1,
+        address2: order.shipping_address?.address2,
+        address3: order.shipping_address?.address3,
+        city: order.shipping_address?.city,
+        state: order.shipping_address?.state,
+        pincode: order.shipping_address?.pincode,
+      },
+
+      // invoice/order meta
+      order_code: order.order_code,
+      order_date: format(new Date(order.created_at), 'yyyy-MM-dd HH:mm:ss'),
+      invoice_code: invoice.code,
+      invoice_date: format(new Date(invoice.created_at), 'yyyy-MM-dd HH:mm:ss'),
+      canceled: isCancelled,
+      cancel_reason: isCancelled ? invoice.cancel_reason.reason : null,
+      returned: invoice.invoice_items.some(item => item.return_reason),
+      return_reason: invoice.invoice_items.find(item => item.return_reason)?.return_reason?.reason ?? undefined,
+      payment_status: order.payment_status,
+      // items
+      total_items: invoice.invoice_items.length,
+      items: invoice.invoice_items.map((invItem, index) => {
+        const orderItem = invItem.order_item;
+        return {
+          sl_no: index + 1,
+          product: orderItem.product?.name ?? orderItem.product_name,
+          mrp: orderItem.original_price,
+          selling_price: orderItem.price,
+          quantity: orderItem.quantity,
+          total_amount: (orderItem.price * orderItem.quantity).toFixed(2),
+        };
+      }),
+
+      // totals
+      payment_method: order.payment_method,
+      sub_total: order.sub_total,
+      cgst: order.cgst,
+      sgst: order.sgst,
+      delivery_charges: order.shipping_charge,
+      total: order.total_amount,
+      amount_in_words: toWords(order.total_amount) + ' only',
+    };
+    // console.log('data: ', data);
+
+    const pdfPath = await generateInvoicePdf(data);
+    return pdfPath;
   }
 }
 
