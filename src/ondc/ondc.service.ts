@@ -201,6 +201,10 @@ export class OndcService {
         'customization_categories.config',
         'customization_category_config',
       )
+      .leftJoinAndSelect(
+        'product.additional_information',
+        'product_additional_information',
+      )
       .where('product.storeId = :store_id', { store_id })
       .andWhere('product.status = :status', { status: true });
 
