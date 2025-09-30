@@ -274,7 +274,7 @@ export class DtoFactory {
     return {
       id: order.id,
       order_code: order.order_code,
-      order_date: order.created_at.toLocaleDateString('en-GB'),
+      order_date: order.created_at.toISOString(),
       status: order.status,
       customer: this.customerListDto(order.customer),
       store_data: order.store_data,
