@@ -32,11 +32,11 @@ import {
   CreateLogisticDto,
   CreateShipmentDimensionsDto,
 } from './dto/create-invoice.dto';
-import { generateInvoicePdf, InvoiceData, postToLogistics } from 'src/shared/utils/util';
+import { postToLogistics } from 'src/shared/utils/util';
 import { ProductVariant } from 'src/products/entities/product-variants.entity';
 import { ProductAddon } from 'src/products/entities/product-addon.entity';
 import { FilterDto } from 'src/filters/dto/create-filter.dto';
-import { PdfService } from 'src/shared/utils/pdf.service';
+import { PdfService,InvoiceData } from 'src/shared/utils/pdf.service';
 
 @Injectable()
 export class InvoicesService {
@@ -1064,13 +1064,10 @@ export class InvoicesService {
       total: order.total_amount,
       amount_in_words: toWords(order.total_amount) + ' only',
     };
-    // console.log('data: ', data);
 
-    // const pdfPath = await generateInvoicePdf(data);
     const pdf = new PdfService();
     const outputPath = path.resolve(process.cwd(), "out", "invoice.pdf");
     await pdf.generatePdfFromTemplate("invoice", data, undefined, outputPath);
-    Logger.log("invoice pdf saved at :"+ outputPath);
 
     return outputPath;
   }
