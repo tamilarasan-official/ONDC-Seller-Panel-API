@@ -8,6 +8,7 @@ import {
   forwardRef,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -35,6 +36,8 @@ import { generateInvoicePdf, InvoiceData, postToLogistics } from 'src/shared/uti
 import { ProductVariant } from 'src/products/entities/product-variants.entity';
 import { ProductAddon } from 'src/products/entities/product-addon.entity';
 import { FilterDto } from 'src/filters/dto/create-filter.dto';
+import { PdfService } from 'src/shared/utils/pdf.service';
+
 @Injectable()
 export class InvoicesService {
   constructor(
@@ -1063,8 +1066,13 @@ export class InvoicesService {
     };
     // console.log('data: ', data);
 
-    const pdfPath = await generateInvoicePdf(data);
-    return pdfPath;
+    // const pdfPath = await generateInvoicePdf(data);
+    const pdf = new PdfService();
+    const outputPath = path.resolve(process.cwd(), "out", "invoice.pdf");
+    await pdf.generatePdfFromTemplate("invoice", data, undefined, outputPath);
+    Logger.log("invoice pdf saved at :"+ outputPath);
+
+    return outputPath;
   }
 }
 
