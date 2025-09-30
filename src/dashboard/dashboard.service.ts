@@ -25,7 +25,7 @@ export class DashboardService {
     private orderItemRepository: Repository<OrderItem>,
     @InjectRepository(Invoice)
     private invoiceRepository: Repository<Invoice>,
-  ) {}
+  ) { }
 
   async getSuperAdminOverview(
     startDate?: Date,
@@ -68,16 +68,16 @@ export class DashboardService {
           .leftJoin('order.store', 'store')
           .where('store.organization_code = :orgCode', { orgCode })
           .getCount(),
-        
+
         this.customerRepository.createQueryBuilder('customer')
-        .select(['customer.name', 'customer.email', 'customer.phone'])
-        .leftJoin('customer.orders', 'order')
-        .leftJoin('order.store', 'store')
-        .where('store.organization_code = :orgCode', { orgCode })
-        .groupBy('customer.name')
-        .addGroupBy('customer.phone')
-        .addGroupBy('customer.email')
-        .getRawMany().then(res => res.length),
+          .select(['customer.name', 'customer.email', 'customer.phone'])
+          .leftJoin('customer.orders', 'order')
+          .leftJoin('order.store', 'store')
+          .where('store.organization_code = :orgCode', { orgCode })
+          .groupBy('customer.name')
+          .addGroupBy('customer.phone')
+          .addGroupBy('customer.email')
+          .getRawMany().then(res => res.length),
 
         this.storeRepository.count({ where: { status: 'pending', organization_code: orgCode } }),
       ]);
@@ -200,7 +200,7 @@ export class DashboardService {
             rangeEnd,
           })
           .getCount(),
-        
+
         this.orderRepository
           .createQueryBuilder('order')
           .select('SUM(order.total_amount)', 'sum')
@@ -796,5 +796,142 @@ export class DashboardService {
     }
 
     throw new ForbiddenException('User does not have access to dashboard data');
+  }
+
+  async getOrderDashboardStats(
+    storeId: number,
+    fromDate?: Date,
+    toDate?: Date,
+    groupBy: 'day' | 'week' | 'month' | 'time' = 'day',
+  ): Promise<any> {
+    const qb = this.orderRepository
+      .createQueryBuilder('o')
+      .andWhere('o.storeId = :storeId', { storeId });
+
+    if (fromDate && toDate) {
+      qb.andWhere('o.created_at BETWEEN :from AND :to', {
+        from: fromDate,
+        to: toDate,
+      });
+    }
+
+    const totals = await qb
+      .clone()
+      .select([
+        `COUNT(o.id) as total_orders`,
+        `COUNT(CASE WHEN o.status = 'pending' THEN 1 END) as total_pending_orders`,
+        `COUNT(CASE WHEN o.status = 'completed' THEN 1 END) as total_completed_orders`,
+        `COUNT(CASE WHEN o.status = 'cancelled' THEN 1 END) as total_cancelled_orders`,
+        `SUM(o.total_amount) as revenue`,
+        `AVG(o.total_amount) as average_order_value`,
+      ])
+      .getRawOne();
+
+    let order_trend: { x: string; y?: string; value: number }[] = [];
+    let revenue_trend: { x: string; y?: string; value: number }[] = [];
+
+    if (groupBy === 'time') {
+      const today = new Date();
+      const from = new Date(today.setHours(0, 0, 0, 0));
+      const to = new Date(today.setHours(23, 59, 59, 999));
+
+      const slotCase = `
+      CASE
+        WHEN EXTRACT(HOUR FROM o.created_at) BETWEEN 6 AND 8 THEN '6 AM'
+        WHEN EXTRACT(HOUR FROM o.created_at) BETWEEN 9 AND 11 THEN '9 AM'
+        WHEN EXTRACT(HOUR FROM o.created_at) BETWEEN 12 AND 14 THEN '12 PM'
+        WHEN EXTRACT(HOUR FROM o.created_at) BETWEEN 15 AND 17 THEN '3 PM'
+        WHEN EXTRACT(HOUR FROM o.created_at) BETWEEN 18 AND 20 THEN '6 PM'
+        ELSE '9 PM'
+      END
+    `;
+
+      const orderRows = await this.orderRepository
+        .createQueryBuilder('o')
+        .leftJoin('o.order_items', 'oi')
+        .select([`${slotCase} as slot`, `SUM(oi.quantity) as total_quantity`])
+        .where('o.storeId = :storeId', { storeId })
+        .andWhere('o.created_at BETWEEN :from AND :to', { from, to })
+        .andWhere('o.status = :status', { status: 'completed' })
+        .groupBy(slotCase)
+        .getRawMany();
+
+      const revenueRows = await this.orderRepository
+        .createQueryBuilder('o')
+        .select([`${slotCase} as slot`, `SUM(o.total_amount) as total_revenue`])
+        .where('o.storeId = :storeId', { storeId })
+        .andWhere('o.created_at BETWEEN :from AND :to', { from, to })
+        .andWhere('o.status = :status', { status: 'completed' })
+        .groupBy(slotCase)
+        .getRawMany();
+
+      const slots = ['6 AM', '9 AM', '12 PM', '3 PM', '6 PM', '9 PM'];
+
+      const orderMap = new Map<string, number>();
+      for (const r of orderRows) orderMap.set(r.slot, Number(r.total_quantity ?? 0));
+
+      const revenueMap = new Map<string, number>();
+      for (const r of revenueRows) revenueMap.set(r.slot, Number(r.total_revenue ?? 0));
+
+      order_trend = slots.map(slot => ({ x: slot, value: orderMap.get(slot) ?? 0 }));
+      revenue_trend = slots.map(slot => ({ x: slot, value: revenueMap.get(slot) ?? 0 }));
+    } else {
+      let dateTrunc = 'day';
+      if (groupBy === 'week') dateTrunc = 'week';
+      if (groupBy === 'month') dateTrunc = 'month';
+
+      order_trend = await qb
+        .clone()
+        .select([
+          `TO_CHAR(DATE_TRUNC('${dateTrunc}', o.created_at), 'YYYY-MM-DD') as period`,
+          `COUNT(o.id) as total_orders`,
+        ])
+        .groupBy(`DATE_TRUNC('${dateTrunc}', o.created_at)`)
+        .orderBy(`DATE_TRUNC('${dateTrunc}', o.created_at)`, 'ASC')
+        .getRawMany()
+        .then(rows => rows.map(r => ({ x: r.period, value: Number(r.total_orders) })));
+
+      revenue_trend = await qb
+        .clone()
+        .select([
+          `TO_CHAR(DATE_TRUNC('${dateTrunc}', o.created_at), 'YYYY-MM-DD') as period`,
+          `SUM(o.total_amount) as revenue`,
+        ])
+        .groupBy(`DATE_TRUNC('${dateTrunc}', o.created_at)`)
+        .orderBy(`DATE_TRUNC('${dateTrunc}', o.created_at)`, 'ASC')
+        .getRawMany()
+        .then(rows => rows.map(r => ({ x: r.period, value: Number(r.revenue ?? 0) })));
+    }
+
+    const topSellingItems = await this.orderRepository
+      .createQueryBuilder('o')
+      .leftJoin('o.order_items', 'oi')
+      .leftJoin('oi.product', 'product')
+      .select([
+        'product.id as product_id',
+        'product.name as product_name',
+        'SUM(oi.quantity) as total_quantity_sold',
+        'SUM(oi.price * oi.quantity) as total_revenue',
+      ])
+      .where('o.storeId = :storeId', { storeId })
+      .andWhere('o.status = :status', { status: 'completed' })
+      .groupBy('product.id, product.name')
+      .orderBy('SUM(oi.quantity)', 'DESC')
+      .limit(5)
+      .getRawMany();
+
+    return {
+      totals: {
+        total_orders: Number(totals.total_orders),
+        total_pending_orders: Number(totals.total_pending_orders),
+        total_completed_orders: Number(totals.total_completed_orders),
+        total_cancelled_orders: Number(totals.total_cancelled_orders),
+        revenue: Number(totals.revenue ?? 0),
+        average_order_value: Number(totals.average_order_value ?? 0),
+      },
+      order_trend,
+      revenue_trend,
+      topSellingItems,
+    };
   }
 }
