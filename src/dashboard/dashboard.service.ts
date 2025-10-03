@@ -27,6 +27,53 @@ export class DashboardService {
     private invoiceRepository: Repository<Invoice>,
   ) { }
 
+  /**
+   * Secure helper method to get DATE_TRUNC SQL fragment without string interpolation
+   * @param groupBy - The grouping period (day, week, month, year)
+   * @param columnAlias - The column to apply DATE_TRUNC to (e.g., 'o.created_at')
+   * @param timezone - Optional timezone (defaults to 'Asia/Kolkata')
+   * @returns Object with select, groupBy, and orderBy SQL fragments
+   */
+  private getSecureDateTruncFragments(
+    groupBy: 'day' | 'week' | 'month' | 'year',
+    columnAlias: string,
+    timezone: string = 'Asia/Kolkata'
+  ): { select: string; groupBy: string; orderBy: string } {
+    switch (groupBy) {
+      case 'day':
+        return {
+          select: `DATE_TRUNC('day', ${columnAlias} AT TIME ZONE '${timezone}') AS date`,
+          groupBy: `DATE_TRUNC('day', ${columnAlias} AT TIME ZONE '${timezone}')`,
+          orderBy: `DATE_TRUNC('day', ${columnAlias} AT TIME ZONE '${timezone}')`
+        };
+      case 'week':
+        return {
+          select: `DATE_TRUNC('week', ${columnAlias} AT TIME ZONE '${timezone}') AS date`,
+          groupBy: `DATE_TRUNC('week', ${columnAlias} AT TIME ZONE '${timezone}')`,
+          orderBy: `DATE_TRUNC('week', ${columnAlias} AT TIME ZONE '${timezone}')`
+        };
+      case 'month':
+        return {
+          select: `DATE_TRUNC('month', ${columnAlias} AT TIME ZONE '${timezone}') AS date`,
+          groupBy: `DATE_TRUNC('month', ${columnAlias} AT TIME ZONE '${timezone}')`,
+          orderBy: `DATE_TRUNC('month', ${columnAlias} AT TIME ZONE '${timezone}')`
+        };
+      case 'year':
+        return {
+          select: `DATE_TRUNC('year', ${columnAlias} AT TIME ZONE '${timezone}') AS date`,
+          groupBy: `DATE_TRUNC('year', ${columnAlias} AT TIME ZONE '${timezone}')`,
+          orderBy: `DATE_TRUNC('year', ${columnAlias} AT TIME ZONE '${timezone}')`
+        };
+      default:
+        // Default to day for safety
+        return {
+          select: `DATE_TRUNC('day', ${columnAlias} AT TIME ZONE '${timezone}') AS date`,
+          groupBy: `DATE_TRUNC('day', ${columnAlias} AT TIME ZONE '${timezone}')`,
+          orderBy: `DATE_TRUNC('day', ${columnAlias} AT TIME ZONE '${timezone}')`
+        };
+    }
+  }
+
   async getSuperAdminOverview(
     startDate?: Date,
     endDate?: Date,
@@ -592,6 +639,8 @@ export class DashboardService {
 
     let sales_over_time: { x: string; y: number }[] = [];
     if (start && end) {
+      const dateTruncFragments = this.getSecureDateTruncFragments(groupBy, 'o.created_at');
+      
       const salesOverTimeRaw = await applyDateRange(
         this.storeRepository
           .createQueryBuilder('store')
@@ -599,12 +648,10 @@ export class DashboardService {
           .where('store.id IN (:...id)', { id: storeId }),
         'o.created_at',
       )
-        .select(
-          `DATE_TRUNC('${groupBy}', o.created_at AT TIME ZONE 'Asia/Kolkata') AS date`,
-        )
+        .select(dateTruncFragments.select)
         .addSelect('SUM(o.total_amount)', 'total')
-        .groupBy('date')
-        .orderBy('date', 'ASC')
+        .groupBy(dateTruncFragments.groupBy)
+        .orderBy(dateTruncFragments.orderBy, 'ASC')
         .getRawMany();
 
       const salesMap = new Map<string, number>();
@@ -664,6 +711,8 @@ export class DashboardService {
     }[] = [];
 
     if (start && end) {
+      const dateTruncFragments = this.getSecureDateTruncFragments(groupBy, 'inv.created_at');
+      
       const invoiceRaw = await applyDateRange(
         this.invoiceRepository
           .createQueryBuilder('inv')
@@ -671,14 +720,12 @@ export class DashboardService {
           .where('o.storeId IN (:...id)', { id: storeId }),
         'inv.created_at',
       )
-        .select(
-          `DATE_TRUNC('${groupBy}', inv.created_at AT TIME ZONE 'Asia/Kolkata') AS date`,
-        )
+        .select(dateTruncFragments.select)
         .addSelect('inv.type', 'type')
         .addSelect('COUNT(inv.id)', 'count')
-        .groupBy('date')
+        .groupBy(dateTruncFragments.groupBy)
         .addGroupBy('inv.type')
-        .orderBy('date', 'ASC')
+        .orderBy(dateTruncFragments.orderBy, 'ASC')
         .getRawMany();
 
       const completedInvoiceRaw = await applyDateRange(
@@ -689,12 +736,10 @@ export class DashboardService {
           .andWhere('inv.status = :status', { status: 'delivered' }),
         'inv.created_at',
       )
-        .select(
-          `DATE_TRUNC('${groupBy}', inv.created_at AT TIME ZONE 'Asia/Kolkata') AS date`,
-        )
+        .select(dateTruncFragments.select)
         .addSelect('COUNT(inv.id)', 'count')
-        .groupBy('date')
-        .orderBy('date', 'ASC')
+        .groupBy(dateTruncFragments.groupBy)
+        .orderBy(dateTruncFragments.orderBy, 'ASC')
         .getRawMany();
 
       const statusMap = new Map<string, Map<string, number>>();
@@ -831,9 +876,10 @@ export class DashboardService {
     let revenue_trend: { x: string; y?: string; value: number }[] = [];
 
     if (groupBy === 'time') {
-      const today = new Date();
-      const from = new Date(today.setHours(0, 0, 0, 0));
-      const to = new Date(today.setHours(23, 59, 59, 999));
+      const fromDate = new Date();
+      const toDate = new Date();
+      const from = new Date(fromDate.setHours(0, 0, 0, 0));
+      const to = new Date(toDate.setHours(23, 59, 59, 999));
 
       const slotCase = `
       CASE
@@ -876,34 +922,94 @@ export class DashboardService {
       order_trend = slots.map(slot => ({ x: slot, value: orderMap.get(slot) ?? 0 }));
       revenue_trend = slots.map(slot => ({ x: slot, value: revenueMap.get(slot) ?? 0 }));
     } else {
-      let dateTrunc = 'day';
-      if (groupBy === 'week') dateTrunc = 'week';
-      if (groupBy === 'month') dateTrunc = 'month';
+      // Secure approach: Use conditional query building to avoid string interpolation
+      let orderQuery = qb.clone();
+      let revenueQuery = qb.clone();
 
-      order_trend = await qb
-        .clone()
-        .select([
-          `TO_CHAR(DATE_TRUNC('${dateTrunc}', o.created_at), 'YYYY-MM-DD') as period`,
-          `COUNT(o.id) as total_orders`,
-        ])
-        .groupBy(`DATE_TRUNC('${dateTrunc}', o.created_at)`)
-        .orderBy(`DATE_TRUNC('${dateTrunc}', o.created_at)`, 'ASC')
+      switch (groupBy) {
+        case 'day':
+          orderQuery = orderQuery
+            .select([
+              `TO_CHAR(DATE_TRUNC('day', o.created_at), 'YYYY-MM-DD') as period`,
+              `COUNT(o.id) as total_orders`,
+            ])
+            .groupBy(`DATE_TRUNC('day', o.created_at)`)
+            .orderBy(`DATE_TRUNC('day', o.created_at)`, 'ASC');
+
+          revenueQuery = revenueQuery
+            .select([
+              `TO_CHAR(DATE_TRUNC('day', o.created_at), 'YYYY-MM-DD') as period`,
+              `SUM(o.total_amount) as revenue`,
+            ])
+            .groupBy(`DATE_TRUNC('day', o.created_at)`)
+            .orderBy(`DATE_TRUNC('day', o.created_at)`, 'ASC');
+          break;
+
+        case 'week':
+          orderQuery = orderQuery
+            .select([
+              `TO_CHAR(DATE_TRUNC('week', o.created_at), 'YYYY-MM-DD') as period`,
+              `COUNT(o.id) as total_orders`,
+            ])
+            .groupBy(`DATE_TRUNC('week', o.created_at)`)
+            .orderBy(`DATE_TRUNC('week', o.created_at)`, 'ASC');
+
+          revenueQuery = revenueQuery
+            .select([
+              `TO_CHAR(DATE_TRUNC('week', o.created_at), 'YYYY-MM-DD') as period`,
+              `SUM(o.total_amount) as revenue`,
+            ])
+            .groupBy(`DATE_TRUNC('week', o.created_at)`)
+            .orderBy(`DATE_TRUNC('week', o.created_at)`, 'ASC');
+          break;
+
+        case 'month':
+          orderQuery = orderQuery
+            .select([
+              `TO_CHAR(DATE_TRUNC('month', o.created_at), 'YYYY-MM-DD') as period`,
+              `COUNT(o.id) as total_orders`,
+            ])
+            .groupBy(`DATE_TRUNC('month', o.created_at)`)
+            .orderBy(`DATE_TRUNC('month', o.created_at)`, 'ASC');
+
+          revenueQuery = revenueQuery
+            .select([
+              `TO_CHAR(DATE_TRUNC('month', o.created_at), 'YYYY-MM-DD') as period`,
+              `SUM(o.total_amount) as revenue`,
+            ])
+            .groupBy(`DATE_TRUNC('month', o.created_at)`)
+            .orderBy(`DATE_TRUNC('month', o.created_at)`, 'ASC');
+          break;
+
+        default:
+          // Default to day if invalid groupBy somehow passes validation
+          orderQuery = orderQuery
+            .select([
+              `TO_CHAR(DATE_TRUNC('day', o.created_at), 'YYYY-MM-DD') as period`,
+              `COUNT(o.id) as total_orders`,
+            ])
+            .groupBy(`DATE_TRUNC('day', o.created_at)`)
+            .orderBy(`DATE_TRUNC('day', o.created_at)`, 'ASC');
+
+          revenueQuery = revenueQuery
+            .select([
+              `TO_CHAR(DATE_TRUNC('day', o.created_at), 'YYYY-MM-DD') as period`,
+              `SUM(o.total_amount) as revenue`,
+            ])
+            .groupBy(`DATE_TRUNC('day', o.created_at)`)
+            .orderBy(`DATE_TRUNC('day', o.created_at)`, 'ASC');
+      }
+
+      order_trend = await orderQuery
         .getRawMany()
         .then(rows => rows.map(r => ({ x: r.period, value: Number(r.total_orders) })));
 
-      revenue_trend = await qb
-        .clone()
-        .select([
-          `TO_CHAR(DATE_TRUNC('${dateTrunc}', o.created_at), 'YYYY-MM-DD') as period`,
-          `SUM(o.total_amount) as revenue`,
-        ])
-        .groupBy(`DATE_TRUNC('${dateTrunc}', o.created_at)`)
-        .orderBy(`DATE_TRUNC('${dateTrunc}', o.created_at)`, 'ASC')
+      revenue_trend = await revenueQuery
         .getRawMany()
         .then(rows => rows.map(r => ({ x: r.period, value: Number(r.revenue ?? 0) })));
     }
 
-    const topSellingItems = await this.orderRepository
+    let topSellingQuery = this.orderRepository
       .createQueryBuilder('o')
       .leftJoin('o.order_items', 'oi')
       .leftJoin('oi.product', 'product')
@@ -914,7 +1020,17 @@ export class DashboardService {
         'SUM(oi.price * oi.quantity) as total_revenue',
       ])
       .where('o.storeId = :storeId', { storeId })
-      .andWhere('o.status = :status', { status: 'completed' })
+      .andWhere('o.status = :status', { status: 'completed' });
+
+    // Apply date range filtering if provided
+    if (fromDate && toDate) {
+      topSellingQuery = topSellingQuery.andWhere('o.created_at BETWEEN :from AND :to', {
+        from: fromDate,
+        to: toDate,
+      });
+    }
+
+    const topSellingItems = await topSellingQuery
       .groupBy('product.id, product.name')
       .orderBy('SUM(oi.quantity)', 'DESC')
       .limit(5)
