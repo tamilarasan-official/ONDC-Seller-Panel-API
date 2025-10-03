@@ -31,7 +31,7 @@ export class DashboardController {
 
   @Get('overview')
   async getOrderDashboardStats(
-    @Query('store_id') store_id: number,
+    @Query('store_id', ParseIntPipe) store_id: number,
     @Query('from_date') from_date?: string,
     @Query('to_date') to_date?: string,
     @Query('group_by') group_by: 'day' | 'week' | 'month' | 'time' = 'day',
