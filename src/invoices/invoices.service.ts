@@ -1047,7 +1047,7 @@ export class InvoicesService {
         const orderItem = invItem.order_item;
         return {
           sl_no: index + 1,
-          product: orderItem.product?.name ?? orderItem.product_name,
+          product: orderItem.product_name,
           mrp: orderItem.original_price,
           selling_price: orderItem.price,
           quantity: orderItem.quantity,
