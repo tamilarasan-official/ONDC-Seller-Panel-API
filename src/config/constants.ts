@@ -143,7 +143,7 @@ export const INVOICE_STATUS = [
   { id: 'delivered', name: 'Delivered' },
   { id: 'cancelled', name: 'Cancelled' },
   { id: 'billed', name: 'Billed' },
-  { id: 'out-of-delivery', name: 'Out Of Delivery' },
+  { id: 'out-for-delivery', name: 'Out For Delivery' },
   { id: 'packed', name: 'Packed' },
   { id: 'agent-assigned', name: 'Agent Assigned' },
   { id: 'picked', name: 'Picked' },

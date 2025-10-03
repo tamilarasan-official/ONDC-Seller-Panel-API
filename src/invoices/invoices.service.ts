@@ -708,7 +708,7 @@ export class InvoicesService {
       'packed',
       'agent-assigned',
       'picked',
-      'out-of-delivery',
+      'out-for-delivery',
       'delivered',
       'cancelled',
     ];
