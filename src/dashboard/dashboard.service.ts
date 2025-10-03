@@ -29,48 +29,76 @@ export class DashboardService {
 
   /**
    * Secure helper method to get DATE_TRUNC SQL fragment without string interpolation
+   * Uses whitelists to prevent SQL injection for column aliases and timezones
    * @param groupBy - The grouping period (day, week, month, year)
-   * @param columnAlias - The column to apply DATE_TRUNC to (e.g., 'o.created_at')
-   * @param timezone - Optional timezone (defaults to 'Asia/Kolkata')
+   * @param columnAlias - The column to apply DATE_TRUNC to (must be whitelisted)
+   * @param timezone - Optional timezone (must be whitelisted, defaults to 'Asia/Kolkata')
+   * @param useToChar - Whether to wrap in TO_CHAR for formatted output (defaults to false)
    * @returns Object with select, groupBy, and orderBy SQL fragments
    */
   private getSecureDateTruncFragments(
     groupBy: 'day' | 'week' | 'month' | 'year',
     columnAlias: string,
-    timezone: string = 'Asia/Kolkata'
+    timezone: string = 'Asia/Kolkata',
+    useToChar: boolean = false
   ): { select: string; groupBy: string; orderBy: string } {
+    // Whitelist for allowed column aliases to prevent SQL injection
+    const allowedColumnAliases: Record<string, string> = {
+      'o.created_at': 'o.created_at',
+      'inv.created_at': 'inv.created_at',
+      'order.created_at': 'order.created_at',
+      'invoice.created_at': 'invoice.created_at'
+    };
+
+    // Whitelist for allowed timezones to prevent SQL injection
+    const allowedTimezones: Record<string, string> = {
+      'Asia/Kolkata': 'Asia/Kolkata',
+      'UTC': 'UTC',
+      'America/New_York': 'America/New_York',
+      'Europe/London': 'Europe/London'
+    };
+
+    // Validate column alias against whitelist
+    const safeColumnAlias = allowedColumnAliases[columnAlias];
+    if (!safeColumnAlias) {
+      throw new Error(`Invalid column alias: ${columnAlias}. Allowed values: ${Object.keys(allowedColumnAliases).join(', ')}`);
+    }
+
+    // Validate timezone against whitelist
+    const safeTimezone = allowedTimezones[timezone];
+    if (!safeTimezone) {
+      throw new Error(`Invalid timezone: ${timezone}. Allowed values: ${Object.keys(allowedTimezones).join(', ')}`);
+    }
+
+    // Build SQL fragments using validated values
+    const buildFragments = (period: string) => {
+      const dateTruncExpr = useToChar 
+        ? `DATE_TRUNC('${period}', ${safeColumnAlias})`
+        : `DATE_TRUNC('${period}', ${safeColumnAlias} AT TIME ZONE '${safeTimezone}')`;
+      
+      const selectExpr = useToChar
+        ? `TO_CHAR(${dateTruncExpr}, 'YYYY-MM-DD') as period`
+        : `${dateTruncExpr} AS date`;
+
+      return {
+        select: selectExpr,
+        groupBy: dateTruncExpr,
+        orderBy: dateTruncExpr
+      };
+    };
+
     switch (groupBy) {
       case 'day':
-        return {
-          select: `DATE_TRUNC('day', ${columnAlias} AT TIME ZONE '${timezone}') AS date`,
-          groupBy: `DATE_TRUNC('day', ${columnAlias} AT TIME ZONE '${timezone}')`,
-          orderBy: `DATE_TRUNC('day', ${columnAlias} AT TIME ZONE '${timezone}')`
-        };
+        return buildFragments('day');
       case 'week':
-        return {
-          select: `DATE_TRUNC('week', ${columnAlias} AT TIME ZONE '${timezone}') AS date`,
-          groupBy: `DATE_TRUNC('week', ${columnAlias} AT TIME ZONE '${timezone}')`,
-          orderBy: `DATE_TRUNC('week', ${columnAlias} AT TIME ZONE '${timezone}')`
-        };
+        return buildFragments('week');
       case 'month':
-        return {
-          select: `DATE_TRUNC('month', ${columnAlias} AT TIME ZONE '${timezone}') AS date`,
-          groupBy: `DATE_TRUNC('month', ${columnAlias} AT TIME ZONE '${timezone}')`,
-          orderBy: `DATE_TRUNC('month', ${columnAlias} AT TIME ZONE '${timezone}')`
-        };
+        return buildFragments('month');
       case 'year':
-        return {
-          select: `DATE_TRUNC('year', ${columnAlias} AT TIME ZONE '${timezone}') AS date`,
-          groupBy: `DATE_TRUNC('year', ${columnAlias} AT TIME ZONE '${timezone}')`,
-          orderBy: `DATE_TRUNC('year', ${columnAlias} AT TIME ZONE '${timezone}')`
-        };
+        return buildFragments('year');
       default:
         // Default to day for safety
-        return {
-          select: `DATE_TRUNC('day', ${columnAlias} AT TIME ZONE '${timezone}') AS date`,
-          groupBy: `DATE_TRUNC('day', ${columnAlias} AT TIME ZONE '${timezone}')`,
-          orderBy: `DATE_TRUNC('day', ${columnAlias} AT TIME ZONE '${timezone}')`
-        };
+        return buildFragments('day');
     }
   }
 
@@ -922,89 +950,28 @@ export class DashboardService {
       order_trend = slots.map(slot => ({ x: slot, value: orderMap.get(slot) ?? 0 }));
       revenue_trend = slots.map(slot => ({ x: slot, value: revenueMap.get(slot) ?? 0 }));
     } else {
-      // Secure approach: Use conditional query building to avoid string interpolation
-      let orderQuery = qb.clone();
-      let revenueQuery = qb.clone();
+      // Use secure helper method to build DATE_TRUNC fragments
+      const dateTruncFragments = this.getSecureDateTruncFragments(groupBy, 'o.created_at', 'Asia/Kolkata', true);
 
-      switch (groupBy) {
-        case 'day':
-          orderQuery = orderQuery
-            .select([
-              `TO_CHAR(DATE_TRUNC('day', o.created_at), 'YYYY-MM-DD') as period`,
-              `COUNT(o.id) as total_orders`,
-            ])
-            .groupBy(`DATE_TRUNC('day', o.created_at)`)
-            .orderBy(`DATE_TRUNC('day', o.created_at)`, 'ASC');
-
-          revenueQuery = revenueQuery
-            .select([
-              `TO_CHAR(DATE_TRUNC('day', o.created_at), 'YYYY-MM-DD') as period`,
-              `SUM(o.total_amount) as revenue`,
-            ])
-            .groupBy(`DATE_TRUNC('day', o.created_at)`)
-            .orderBy(`DATE_TRUNC('day', o.created_at)`, 'ASC');
-          break;
-
-        case 'week':
-          orderQuery = orderQuery
-            .select([
-              `TO_CHAR(DATE_TRUNC('week', o.created_at), 'YYYY-MM-DD') as period`,
-              `COUNT(o.id) as total_orders`,
-            ])
-            .groupBy(`DATE_TRUNC('week', o.created_at)`)
-            .orderBy(`DATE_TRUNC('week', o.created_at)`, 'ASC');
-
-          revenueQuery = revenueQuery
-            .select([
-              `TO_CHAR(DATE_TRUNC('week', o.created_at), 'YYYY-MM-DD') as period`,
-              `SUM(o.total_amount) as revenue`,
-            ])
-            .groupBy(`DATE_TRUNC('week', o.created_at)`)
-            .orderBy(`DATE_TRUNC('week', o.created_at)`, 'ASC');
-          break;
-
-        case 'month':
-          orderQuery = orderQuery
-            .select([
-              `TO_CHAR(DATE_TRUNC('month', o.created_at), 'YYYY-MM-DD') as period`,
-              `COUNT(o.id) as total_orders`,
-            ])
-            .groupBy(`DATE_TRUNC('month', o.created_at)`)
-            .orderBy(`DATE_TRUNC('month', o.created_at)`, 'ASC');
-
-          revenueQuery = revenueQuery
-            .select([
-              `TO_CHAR(DATE_TRUNC('month', o.created_at), 'YYYY-MM-DD') as period`,
-              `SUM(o.total_amount) as revenue`,
-            ])
-            .groupBy(`DATE_TRUNC('month', o.created_at)`)
-            .orderBy(`DATE_TRUNC('month', o.created_at)`, 'ASC');
-          break;
-
-        default:
-          // Default to day if invalid groupBy somehow passes validation
-          orderQuery = orderQuery
-            .select([
-              `TO_CHAR(DATE_TRUNC('day', o.created_at), 'YYYY-MM-DD') as period`,
-              `COUNT(o.id) as total_orders`,
-            ])
-            .groupBy(`DATE_TRUNC('day', o.created_at)`)
-            .orderBy(`DATE_TRUNC('day', o.created_at)`, 'ASC');
-
-          revenueQuery = revenueQuery
-            .select([
-              `TO_CHAR(DATE_TRUNC('day', o.created_at), 'YYYY-MM-DD') as period`,
-              `SUM(o.total_amount) as revenue`,
-            ])
-            .groupBy(`DATE_TRUNC('day', o.created_at)`)
-            .orderBy(`DATE_TRUNC('day', o.created_at)`, 'ASC');
-      }
-
-      order_trend = await orderQuery
+      order_trend = await qb
+        .clone()
+        .select([
+          dateTruncFragments.select,
+          `COUNT(o.id) as total_orders`,
+        ])
+        .groupBy(dateTruncFragments.groupBy)
+        .orderBy(dateTruncFragments.orderBy, 'ASC')
         .getRawMany()
         .then(rows => rows.map(r => ({ x: r.period, value: Number(r.total_orders) })));
 
-      revenue_trend = await revenueQuery
+      revenue_trend = await qb
+        .clone()
+        .select([
+          dateTruncFragments.select,
+          `SUM(o.total_amount) as revenue`,
+        ])
+        .groupBy(dateTruncFragments.groupBy)
+        .orderBy(dateTruncFragments.orderBy, 'ASC')
         .getRawMany()
         .then(rows => rows.map(r => ({ x: r.period, value: Number(r.revenue ?? 0) })));
     }
