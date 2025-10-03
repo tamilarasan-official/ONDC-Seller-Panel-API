@@ -25,7 +25,82 @@ export class DashboardService {
     private orderItemRepository: Repository<OrderItem>,
     @InjectRepository(Invoice)
     private invoiceRepository: Repository<Invoice>,
-  ) {}
+  ) { }
+
+  /**
+   * Secure helper method to get DATE_TRUNC SQL fragment without string interpolation
+   * Uses whitelists to prevent SQL injection for column aliases and timezones
+   * @param groupBy - The grouping period (day, week, month, year)
+   * @param columnAlias - The column to apply DATE_TRUNC to (must be whitelisted)
+   * @param timezone - Optional timezone (must be whitelisted, defaults to 'Asia/Kolkata')
+   * @param useToChar - Whether to wrap in TO_CHAR for formatted output (defaults to false)
+   * @returns Object with select, groupBy, and orderBy SQL fragments
+   */
+  private getSecureDateTruncFragments(
+    groupBy: 'day' | 'week' | 'month' | 'year',
+    columnAlias: string,
+    timezone: string = 'Asia/Kolkata',
+    useToChar: boolean = false
+  ): { select: string; groupBy: string; orderBy: string } {
+    // Whitelist for allowed column aliases to prevent SQL injection
+    const allowedColumnAliases: Record<string, string> = {
+      'o.created_at': 'o.created_at',
+      'inv.created_at': 'inv.created_at',
+      'order.created_at': 'order.created_at',
+      'invoice.created_at': 'invoice.created_at'
+    };
+
+    // Whitelist for allowed timezones to prevent SQL injection
+    const allowedTimezones: Record<string, string> = {
+      'Asia/Kolkata': 'Asia/Kolkata',
+      'UTC': 'UTC',
+      'America/New_York': 'America/New_York',
+      'Europe/London': 'Europe/London'
+    };
+
+    // Validate column alias against whitelist
+    const safeColumnAlias = allowedColumnAliases[columnAlias];
+    if (!safeColumnAlias) {
+      throw new Error(`Invalid column alias: ${columnAlias}. Allowed values: ${Object.keys(allowedColumnAliases).join(', ')}`);
+    }
+
+    // Validate timezone against whitelist
+    const safeTimezone = allowedTimezones[timezone];
+    if (!safeTimezone) {
+      throw new Error(`Invalid timezone: ${timezone}. Allowed values: ${Object.keys(allowedTimezones).join(', ')}`);
+    }
+
+    // Build SQL fragments using validated values
+    const buildFragments = (period: string) => {
+      const dateTruncExpr = useToChar 
+        ? `DATE_TRUNC('${period}', ${safeColumnAlias})`
+        : `DATE_TRUNC('${period}', ${safeColumnAlias} AT TIME ZONE '${safeTimezone}')`;
+      
+      const selectExpr = useToChar
+        ? `TO_CHAR(${dateTruncExpr}, 'YYYY-MM-DD') as period`
+        : `${dateTruncExpr} AS date`;
+
+      return {
+        select: selectExpr,
+        groupBy: dateTruncExpr,
+        orderBy: dateTruncExpr
+      };
+    };
+
+    switch (groupBy) {
+      case 'day':
+        return buildFragments('day');
+      case 'week':
+        return buildFragments('week');
+      case 'month':
+        return buildFragments('month');
+      case 'year':
+        return buildFragments('year');
+      default:
+        // Default to day for safety
+        return buildFragments('day');
+    }
+  }
 
   async getSuperAdminOverview(
     startDate?: Date,
@@ -68,16 +143,16 @@ export class DashboardService {
           .leftJoin('order.store', 'store')
           .where('store.organization_code = :orgCode', { orgCode })
           .getCount(),
-        
+
         this.customerRepository.createQueryBuilder('customer')
-        .select(['customer.name', 'customer.email', 'customer.phone'])
-        .leftJoin('customer.orders', 'order')
-        .leftJoin('order.store', 'store')
-        .where('store.organization_code = :orgCode', { orgCode })
-        .groupBy('customer.name')
-        .addGroupBy('customer.phone')
-        .addGroupBy('customer.email')
-        .getRawMany().then(res => res.length),
+          .select(['customer.name', 'customer.email', 'customer.phone'])
+          .leftJoin('customer.orders', 'order')
+          .leftJoin('order.store', 'store')
+          .where('store.organization_code = :orgCode', { orgCode })
+          .groupBy('customer.name')
+          .addGroupBy('customer.phone')
+          .addGroupBy('customer.email')
+          .getRawMany().then(res => res.length),
 
         this.storeRepository.count({ where: { status: 'pending', organization_code: orgCode } }),
       ]);
@@ -200,7 +275,7 @@ export class DashboardService {
             rangeEnd,
           })
           .getCount(),
-        
+
         this.orderRepository
           .createQueryBuilder('order')
           .select('SUM(order.total_amount)', 'sum')
@@ -592,6 +667,8 @@ export class DashboardService {
 
     let sales_over_time: { x: string; y: number }[] = [];
     if (start && end) {
+      const dateTruncFragments = this.getSecureDateTruncFragments(groupBy, 'o.created_at');
+      
       const salesOverTimeRaw = await applyDateRange(
         this.storeRepository
           .createQueryBuilder('store')
@@ -599,12 +676,10 @@ export class DashboardService {
           .where('store.id IN (:...id)', { id: storeId }),
         'o.created_at',
       )
-        .select(
-          `DATE_TRUNC('${groupBy}', o.created_at AT TIME ZONE 'Asia/Kolkata') AS date`,
-        )
+        .select(dateTruncFragments.select)
         .addSelect('SUM(o.total_amount)', 'total')
-        .groupBy('date')
-        .orderBy('date', 'ASC')
+        .groupBy(dateTruncFragments.groupBy)
+        .orderBy(dateTruncFragments.orderBy, 'ASC')
         .getRawMany();
 
       const salesMap = new Map<string, number>();
@@ -664,6 +739,8 @@ export class DashboardService {
     }[] = [];
 
     if (start && end) {
+      const dateTruncFragments = this.getSecureDateTruncFragments(groupBy, 'inv.created_at');
+      
       const invoiceRaw = await applyDateRange(
         this.invoiceRepository
           .createQueryBuilder('inv')
@@ -671,14 +748,12 @@ export class DashboardService {
           .where('o.storeId IN (:...id)', { id: storeId }),
         'inv.created_at',
       )
-        .select(
-          `DATE_TRUNC('${groupBy}', inv.created_at AT TIME ZONE 'Asia/Kolkata') AS date`,
-        )
+        .select(dateTruncFragments.select)
         .addSelect('inv.type', 'type')
         .addSelect('COUNT(inv.id)', 'count')
-        .groupBy('date')
+        .groupBy(dateTruncFragments.groupBy)
         .addGroupBy('inv.type')
-        .orderBy('date', 'ASC')
+        .orderBy(dateTruncFragments.orderBy, 'ASC')
         .getRawMany();
 
       const completedInvoiceRaw = await applyDateRange(
@@ -689,12 +764,10 @@ export class DashboardService {
           .andWhere('inv.status = :status', { status: 'delivered' }),
         'inv.created_at',
       )
-        .select(
-          `DATE_TRUNC('${groupBy}', inv.created_at AT TIME ZONE 'Asia/Kolkata') AS date`,
-        )
+        .select(dateTruncFragments.select)
         .addSelect('COUNT(inv.id)', 'count')
-        .groupBy('date')
-        .orderBy('date', 'ASC')
+        .groupBy(dateTruncFragments.groupBy)
+        .orderBy(dateTruncFragments.orderBy, 'ASC')
         .getRawMany();
 
       const statusMap = new Map<string, Map<string, number>>();
@@ -796,5 +869,152 @@ export class DashboardService {
     }
 
     throw new ForbiddenException('User does not have access to dashboard data');
+  }
+
+  async getOrderDashboardStats(
+    storeId: number,
+    fromDate?: Date,
+    toDate?: Date,
+    groupBy: 'day' | 'week' | 'month' | 'time' = 'day',
+  ): Promise<any> {
+    const qb = this.orderRepository
+      .createQueryBuilder('o')
+      .andWhere('o.storeId = :storeId', { storeId });
+
+    if (fromDate && toDate) {
+      qb.andWhere('o.created_at BETWEEN :from AND :to', {
+        from: fromDate,
+        to: toDate,
+      });
+    }
+
+    const totals = await qb
+      .clone()
+      .select([
+        `COUNT(o.id) as total_orders`,
+        `COUNT(CASE WHEN o.status = 'pending' THEN 1 END) as total_pending_orders`,
+        `COUNT(CASE WHEN o.status = 'completed' THEN 1 END) as total_completed_orders`,
+        `COUNT(CASE WHEN o.status = 'cancelled' THEN 1 END) as total_cancelled_orders`,
+        `SUM(o.total_amount) as revenue`,
+        `AVG(o.total_amount) as average_order_value`,
+      ])
+      .getRawOne();
+
+    let order_trend: { x: string; y?: string; value: number }[] = [];
+    let revenue_trend: { x: string; y?: string; value: number }[] = [];
+
+    if (groupBy === 'time') {
+      const fromDate = new Date();
+      const toDate = new Date();
+      const from = new Date(fromDate.setHours(0, 0, 0, 0));
+      const to = new Date(toDate.setHours(23, 59, 59, 999));
+
+      const slotCase = `
+      CASE
+        WHEN EXTRACT(HOUR FROM o.created_at) BETWEEN 6 AND 8 THEN '6 AM'
+        WHEN EXTRACT(HOUR FROM o.created_at) BETWEEN 9 AND 11 THEN '9 AM'
+        WHEN EXTRACT(HOUR FROM o.created_at) BETWEEN 12 AND 14 THEN '12 PM'
+        WHEN EXTRACT(HOUR FROM o.created_at) BETWEEN 15 AND 17 THEN '3 PM'
+        WHEN EXTRACT(HOUR FROM o.created_at) BETWEEN 18 AND 20 THEN '6 PM'
+        ELSE '9 PM'
+      END
+    `;
+
+      const orderRows = await this.orderRepository
+        .createQueryBuilder('o')
+        .leftJoin('o.order_items', 'oi')
+        .select([`${slotCase} as slot`, `SUM(oi.quantity) as total_quantity`])
+        .where('o.storeId = :storeId', { storeId })
+        .andWhere('o.created_at BETWEEN :from AND :to', { from, to })
+        .andWhere('o.status = :status', { status: 'completed' })
+        .groupBy(slotCase)
+        .getRawMany();
+
+      const revenueRows = await this.orderRepository
+        .createQueryBuilder('o')
+        .select([`${slotCase} as slot`, `SUM(o.total_amount) as total_revenue`])
+        .where('o.storeId = :storeId', { storeId })
+        .andWhere('o.created_at BETWEEN :from AND :to', { from, to })
+        .andWhere('o.status = :status', { status: 'completed' })
+        .groupBy(slotCase)
+        .getRawMany();
+
+      const slots = ['6 AM', '9 AM', '12 PM', '3 PM', '6 PM', '9 PM'];
+
+      const orderMap = new Map<string, number>();
+      for (const r of orderRows) orderMap.set(r.slot, Number(r.total_quantity ?? 0));
+
+      const revenueMap = new Map<string, number>();
+      for (const r of revenueRows) revenueMap.set(r.slot, Number(r.total_revenue ?? 0));
+
+      order_trend = slots.map(slot => ({ x: slot, value: orderMap.get(slot) ?? 0 }));
+      revenue_trend = slots.map(slot => ({ x: slot, value: revenueMap.get(slot) ?? 0 }));
+    } else {
+      // Use secure helper method to build DATE_TRUNC fragments
+      const dateTruncFragments = this.getSecureDateTruncFragments(groupBy, 'o.created_at', 'Asia/Kolkata', true);
+
+      order_trend = await qb
+        .clone()
+        .select([
+          dateTruncFragments.select,
+          `COUNT(o.id) as total_orders`,
+        ])
+        .groupBy(dateTruncFragments.groupBy)
+        .orderBy(dateTruncFragments.orderBy, 'ASC')
+        .getRawMany()
+        .then(rows => rows.map(r => ({ x: r.period, value: Number(r.total_orders) })));
+
+      revenue_trend = await qb
+        .clone()
+        .select([
+          dateTruncFragments.select,
+          `SUM(o.total_amount) as revenue`,
+        ])
+        .groupBy(dateTruncFragments.groupBy)
+        .orderBy(dateTruncFragments.orderBy, 'ASC')
+        .getRawMany()
+        .then(rows => rows.map(r => ({ x: r.period, value: Number(r.revenue ?? 0) })));
+    }
+
+    let topSellingQuery = this.orderRepository
+      .createQueryBuilder('o')
+      .leftJoin('o.order_items', 'oi')
+      .leftJoin('oi.product', 'product')
+      .select([
+        'product.id as product_id',
+        'product.name as product_name',
+        'SUM(oi.quantity) as total_quantity_sold',
+        'SUM(oi.price * oi.quantity) as total_revenue',
+      ])
+      .where('o.storeId = :storeId', { storeId })
+      .andWhere('o.status = :status', { status: 'completed' });
+
+    // Apply date range filtering if provided
+    if (fromDate && toDate) {
+      topSellingQuery = topSellingQuery.andWhere('o.created_at BETWEEN :from AND :to', {
+        from: fromDate,
+        to: toDate,
+      });
+    }
+
+    const topSellingItems = await topSellingQuery
+      .groupBy('product.id, product.name')
+      .orderBy('SUM(oi.quantity)', 'DESC')
+      .limit(5)
+      .getRawMany();
+
+    return {
+      totals: {
+        total_orders: Number(totals.total_orders),
+        total_pending_orders: Number(totals.total_pending_orders),
+        total_completed_orders: Number(totals.total_completed_orders),
+        total_cancelled_orders: Number(totals.total_cancelled_orders),
+        revenue: Number(totals.revenue ?? 0),
+        average_order_value: Number(totals.average_order_value ?? 0),
+      },
+      order_trend,
+      revenue_trend,
+      topSellingItems,
+    };
   }
 }
