@@ -36,6 +36,8 @@ import { MailService } from 'src/shared/mail.service';
 import { NotificationsService } from 'src/notifications/notifications.service';
 @Injectable()
 export class OrdersService {
+  // Customer matching configuration
+  private static readonly CUSTOMER_NAME_SIMILARITY_THRESHOLD = 0.8;
   constructor(
     @InjectRepository(Product)
     private readonly productRepository: Repository<Product>,
@@ -142,8 +144,8 @@ export class OrdersService {
             createOrderDto.billing.name.toLowerCase()
           );
           
-          // If names are very similar (>80% match), consider it the same customer
-          if (nameMatch > 0.8) {
+          // If names are very similar (above threshold), consider it the same customer
+          if (nameMatch > OrdersService.CUSTOMER_NAME_SIMILARITY_THRESHOLD) {
             customer = existingCustomer;
             break;
           }
@@ -163,7 +165,7 @@ export class OrdersService {
         let customerUpdated = false;
         
         // Update display_name to reflect latest name used
-        if (customer.display_name !== createOrderDto.billing.name) {
+        if ((customer.display_name || '') !== createOrderDto.billing.name) {
           customer.display_name = createOrderDto.billing.name;
           customerUpdated = true;
         }
