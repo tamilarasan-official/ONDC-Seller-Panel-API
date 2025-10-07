@@ -1243,7 +1243,7 @@ export class OrdersService {
   async returnInvoice(returnInvoiceDto: ReturnInvoiceDto) {
     const order = await this.orderRepository.findOne({
       where: { id: returnInvoiceDto.order_id },
-      relations: ['order_items'],
+      relations: ['order_items', 'order_items.product'],
     });
     if (!order) {
       throw new ResponseDto(
@@ -1255,7 +1255,7 @@ export class OrdersService {
 
     for (const item of returnInvoiceDto.items) {
       const orderItem = order.order_items.find(
-        (detail) => detail.id === item.product_id,
+        (detail) => detail.product.id === item.product_id,
       );
 
       if (!orderItem) {
