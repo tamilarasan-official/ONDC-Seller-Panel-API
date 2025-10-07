@@ -177,9 +177,9 @@ export class DtoFactory {
     return {
       id: customer.id,
       name: customer.name,
-      email: customer.email,
+      email: customer.email || null,
       phone: customer.phone,
-      billing_address: this.customerBillingAddressDto(customer.billing_address),
+      billing_address: customer.billing_address?.map(address => this.customerBillingAddressDto(address)) || [],
     };
   }
 

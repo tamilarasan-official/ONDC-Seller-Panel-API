@@ -18,10 +18,10 @@ export class CustomerShippingAddress {
   @Column({ type: 'text', nullable: false })
   address1: string;
 
-  @Column({ type: 'text', nullable: true })
+  @Column({ type: 'text', nullable: false })
   address2: string;
 
-  @Column({ type: 'text', nullable: true })
+  @Column({ type: 'text', nullable: false })
   address3: string;
 
   @Column({ type: 'varchar', length: 255, nullable: false })
@@ -30,8 +30,11 @@ export class CustomerShippingAddress {
   @Column({ type: 'varchar', length: 255, nullable: false })
   state: string;
 
-  @Column({ type: 'integer', nullable: false })
+  @Column({ type: 'varchar', length: 10, nullable: false })
   pincode: string;
+
+  @Column({ type: 'boolean', default: false })
+  is_primary: boolean;
 
   @ManyToOne(() => Customer, (customer) => customer.shipping_address, {
     nullable: false,

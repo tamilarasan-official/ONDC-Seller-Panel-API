@@ -110,18 +110,73 @@ export class OrdersService {
 
       const isFoodStore = store?.category?.name.toLowerCase().includes('f&b');
 
-      // Handle customer creation/retrieval
+      // Handle customer creation/retrieval with multi-app support
+      // Look for customer by phone + name + email combination for better matching
+      const whereCondition: any = {
+        phone: createOrderDto.contact_number,
+        name: createOrderDto.billing.name,
+      };
+      
+      if (createOrderDto.billing.email) {
+        whereCondition.email = createOrderDto.billing.email;
+      } else {
+        whereCondition.email = null;
+      }
+
       let customer = await queryRunner.manager.findOne(Customer, {
-        where: { phone: createOrderDto.contact_number },
+        where: whereCondition,
       });
 
+      // If no exact match, look for customer with same phone and similar details
       if (!customer) {
+        const existingCustomers = await queryRunner.manager.find(Customer, {
+          where: { phone: createOrderDto.contact_number },
+          order: { created_at: 'DESC' },
+          take: 5, // Limit to prevent performance issues
+        });
+
+        // Try to find a close match based on name similarity
+        for (const existingCustomer of existingCustomers) {
+          const nameMatch = this.calculateNameSimilarity(
+            existingCustomer.name.toLowerCase(),
+            createOrderDto.billing.name.toLowerCase()
+          );
+          
+          // If names are very similar (>80% match), consider it the same customer
+          if (nameMatch > 0.8) {
+            customer = existingCustomer;
+            break;
+          }
+        }
+      }
+
+      if (!customer) {
+        // Create new customer
         customer = queryRunner.manager.create(Customer, {
           name: createOrderDto.billing.name,
-          phone: createOrderDto.billing.phone,
+          phone: createOrderDto.contact_number,
           email: createOrderDto.billing.email,
         });
         await queryRunner.manager.save(customer);
+      } else {
+        // Update existing customer information if it has changed
+        let customerUpdated = false;
+        
+        // Update display_name to reflect latest name used
+        if (customer.display_name !== createOrderDto.billing.name) {
+          customer.display_name = createOrderDto.billing.name;
+          customerUpdated = true;
+        }
+        
+        // Update email if provided and different
+        if (createOrderDto.billing.email && customer.email !== createOrderDto.billing.email) {
+          customer.email = createOrderDto.billing.email;
+          customerUpdated = true;
+        }
+        
+        if (customerUpdated) {
+          await queryRunner.manager.save(customer);
+        }
       }
 
       const preparation_time = isFoodStore ? store.config.order_preparation_time : '';
@@ -158,20 +213,91 @@ export class OrdersService {
 
       await queryRunner.manager.save(order);
 
-      // Create billing address
-      const billingAddress = queryRunner.manager.create(CustomerBillingAddress, {
-        ...createOrderDto.billing.address,
-        customer,
+      // Handle billing address - reuse existing or create new
+      let billingAddress = await queryRunner.manager.findOne(CustomerBillingAddress, {
+        where: {
+          customer: { id: customer.id },
+          address1: createOrderDto.billing.address.address1,
+          city: createOrderDto.billing.address.city,
+          state: createOrderDto.billing.address.state,
+          pincode: createOrderDto.billing.address.pincode,
+        },
       });
-      await queryRunner.manager.save(billingAddress);
 
-      // Create shipping address
-      const shippingAddress = queryRunner.manager.create(CustomerShippingAddress, {
-        ...createOrderDto.shipping.address,
-        customer,
-        order,
+      if (!billingAddress) {
+        // Mark previous billing addresses as non-primary
+        await queryRunner.manager.update(
+          CustomerBillingAddress,
+          { customer: { id: customer.id }, is_primary: true },
+          { is_primary: false }
+        );
+
+        billingAddress = queryRunner.manager.create(CustomerBillingAddress, {
+          ...createOrderDto.billing.address,
+          customer,
+          is_primary: true,
+        });
+        await queryRunner.manager.save(billingAddress);
+      } else {
+        // If address exists but not primary, make it primary
+        if (!billingAddress.is_primary) {
+          // Mark previous primary as non-primary
+          await queryRunner.manager.update(
+            CustomerBillingAddress,
+            { customer: { id: customer.id }, is_primary: true },
+            { is_primary: false }
+          );
+          
+          billingAddress.is_primary = true;
+          await queryRunner.manager.save(billingAddress);
+        }
+      }
+
+      // Handle shipping address - reuse existing or create new
+      let shippingAddress = await queryRunner.manager.findOne(CustomerShippingAddress, {
+        where: {
+          customer: { id: customer.id },
+          address1: createOrderDto.shipping.address.address1,
+          city: createOrderDto.shipping.address.city,
+          state: createOrderDto.shipping.address.state,
+          pincode: createOrderDto.shipping.address.pincode,
+        },
       });
-      await queryRunner.manager.save(shippingAddress);
+
+      if (!shippingAddress) {
+        // Mark previous shipping addresses as non-primary
+        await queryRunner.manager.update(
+          CustomerShippingAddress,
+          { customer: { id: customer.id }, is_primary: true },
+          { is_primary: false }
+        );
+
+        shippingAddress = queryRunner.manager.create(CustomerShippingAddress, {
+          ...createOrderDto.shipping.address,
+          customer,
+          order,
+          is_primary: true,
+        });
+        await queryRunner.manager.save(shippingAddress);
+      } else {
+        // Update the order reference for existing address
+        shippingAddress.order = order;
+        
+        // If address exists but not primary, make it primary
+        if (!shippingAddress.is_primary) {
+          // Mark previous primary as non-primary
+          await queryRunner.manager.update(
+            CustomerShippingAddress,
+            { customer: { id: customer.id }, is_primary: true },
+            { is_primary: false }
+          );
+          
+          shippingAddress.is_primary = true;
+        }
+        
+        await queryRunner.manager.save(shippingAddress);
+      }
+      
       order.shipping_address = shippingAddress;
 
       // Create order items
@@ -1146,6 +1272,34 @@ export class OrdersService {
     }
 
     return new ResponseDto(true, 'Invoice Created Successfully', 200);
+  }
+
+  /**
+   * Calculate similarity between two strings using Levenshtein distance
+   * Returns a value between 0 (no similarity) and 1 (identical)
+   */
+  private calculateNameSimilarity(str1: string, str2: string): number {
+    if (str1 === str2) return 1;
+    if (str1.length === 0 || str2.length === 0) return 0;
+
+    const matrix = Array(str2.length + 1).fill(null).map(() => Array(str1.length + 1).fill(null));
+
+    for (let i = 0; i <= str1.length; i++) matrix[0][i] = i;
+    for (let j = 0; j <= str2.length; j++) matrix[j][0] = j;
+
+    for (let j = 1; j <= str2.length; j++) {
+      for (let i = 1; i <= str1.length; i++) {
+        const indicator = str1[i - 1] === str2[j - 1] ? 0 : 1;
+        matrix[j][i] = Math.min(
+          matrix[j][i - 1] + 1, // deletion
+          matrix[j - 1][i] + 1, // insertion
+          matrix[j - 1][i - 1] + indicator // substitution
+        );
+      }
+    }
+
+    const maxLength = Math.max(str1.length, str2.length);
+    return (maxLength - matrix[str2.length][str1.length]) / maxLength;
   }
 
 }
