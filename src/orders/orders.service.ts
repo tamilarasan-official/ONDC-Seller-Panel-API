@@ -111,7 +111,7 @@ export class OrdersService {
       const isFoodStore = store?.category?.name.toLowerCase().includes('f&b');
 
       // Handle customer creation/retrieval with multi-app support
-      // Look for customer by phone + name + email combination for better matching
+      // Look for customer by contact_number + name + email combination for better matching
       const whereCondition: any = {
         phone: createOrderDto.contact_number,
         name: createOrderDto.billing.name,
@@ -127,7 +127,7 @@ export class OrdersService {
         where: whereCondition,
       });
 
-      // If no exact match, look for customer with same phone and similar details
+      // If no exact match, look for customer with same contact_number and similar details
       if (!customer) {
         const existingCustomers = await queryRunner.manager.find(Customer, {
           where: { phone: createOrderDto.contact_number },
