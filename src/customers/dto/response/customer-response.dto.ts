@@ -1,9 +1,9 @@
 export class CustomerResponseDto {
   id: number;
   name: string;
-  email: string;
+  email: string | null;
   phone: string;
-  billing_address: CustomerBillingAddressResponseDto;
+  billing_address: CustomerBillingAddressResponseDto[];
 }
 
 export class CustomerBillingAddressResponseDto {

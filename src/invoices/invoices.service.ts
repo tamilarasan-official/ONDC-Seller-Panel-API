@@ -1013,12 +1013,12 @@ export class InvoicesService {
       // customer info
       sold_by: order.customer?.name,
       bill_to: {
-        address1: order.customer.billing_address.address1,
-        address2: order.customer.billing_address.address2,
-        address3: order.customer.billing_address.address3,
-        city: order.customer.billing_address.city,
-        state: order.customer.billing_address.state,
-        pincode: order.customer.billing_address.pincode,
+        address1: order.customer.billing_address?.[0]?.address1 || '',
+        address2: order.customer.billing_address?.[0]?.address2 || '',
+        address3: order.customer.billing_address?.[0]?.address3 || '',
+        city: order.customer.billing_address?.[0]?.city || '',
+        state: order.customer.billing_address?.[0]?.state || '',
+        pincode: order.customer.billing_address?.[0]?.pincode || '',
       },
       customer_contact: order.customer?.phone,
 
