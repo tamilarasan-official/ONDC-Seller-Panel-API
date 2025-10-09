@@ -9,9 +9,9 @@ export class JwtAuthGuard implements CanActivate {
     const request = context.switchToHttp().getRequest<Request>();
     const openRoutes = [
       /^\/auth(\/|$)/,
+      /^\/otp(\/|$)/,
       /^\/public(\/|$)/,
-      { method: 'POST', pattern: /^\/stores(\/|$)/ },
-      { method: 'PATCH', pattern: /^\/stores\/\d+$/ },
+      { method: 'POST', pattern: /^\/stores\/registration(\/|$)/ },
       { method: 'GET', pattern: /^\/category(\/|$)/ },
       { method: 'GET', pattern: /^\/locations\/states(\/|$)/ },
       { method: 'GET', pattern: /^\/locations\/cities(\/|$)/ },
@@ -26,6 +26,8 @@ export class JwtAuthGuard implements CanActivate {
       { method: 'GET', pattern: /^\/maps\/token(\/|$)/ },
       { method: 'GET', pattern: /^\/maps\/search(\/|$)/ },
       { method: 'POST', pattern: /^\/ondc\/delivery_charges(\/|$)/ },
+      { method: 'GET', pattern: /^\/ondc\/transactions(\/|$)/ },
+      { method: 'POST', pattern: /^\/users\/request-account-deletion(\/|$)/ },
     ];
     if (
       openRoutes.some((route) => {
@@ -51,6 +53,10 @@ export class JwtAuthGuard implements CanActivate {
     const token = authHeader && authHeader.split(' ')[1];
     if (!token)
       throw new ResponseDto(false, 'Authentication token required', 401);
+    const orgCode = request.headers['org-code'] || '';
+    if (!orgCode) {
+      throw new ResponseDto(false, 'Missing Header - Organization code required', 401);
+    }
 
     try {
       const user = verifyAccessToken(token);

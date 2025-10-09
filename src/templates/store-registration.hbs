@@ -30,8 +30,10 @@
                 <tr>
                   <td style="vertical-align: middle; white-space: nowrap;"><strong>Store Name:</strong></td>
                   <td style="display: flex; align-items: center;">
+                    {{#if store.logo}}
                     <img src="{{store.logo}}" alt="Store Logo" width="40" height="40"
                       style="border-radius: 4px; vertical-align: middle;">
+                    {{/if}}
                     <span style="margin-right: 10px;">{{store.name}}</span>
                   </td>
                 </tr>
@@ -57,7 +59,7 @@
               <table width="100%" style="font-size: 15px; color: #333;">
                 <tr>
                   <td><strong>Login URL:</strong></td>
-                  <td><a href="{{baseUrl}}" style="color: #1a73e8;">Seller Login</a></td>
+                  <td><a href="{{store.baseUrl}}" style="color: #1a73e8;">Seller Login</a></td>
                 </tr>
                 <tr>
                   <td><strong>Email:</strong></td>

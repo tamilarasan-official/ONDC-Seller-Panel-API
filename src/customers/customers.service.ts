@@ -23,7 +23,7 @@ export class CustomersService {
   async findAll(page: number = 1, limit: number = 10, user?: any) {
     const where: any = {};
 
-    let customerWhere: any = {};
+    const customerWhere: any = {};
 
     if (
       user &&
@@ -33,19 +33,15 @@ export class CustomersService {
     ) {
       where.id = In(user.stores);
 
-      const stores = await this.storeRepository.find({
-        where,
-        relations: ['orders', 'orders.customer'],
-      });
-
-      const customerIds = [
-        ...new Set(
-          stores
-            .flatMap((store) => store.orders || [])
-            .map((order) => order.customer?.id)
-            .filter((id) => id !== undefined && id !== null),
-        ),
-      ];
+      // Use more efficient query to get customer IDs
+      const customerIds = await this.customerRepository
+        .createQueryBuilder('customer')
+        .innerJoin('customer.orders', 'order')
+        .innerJoin('order.store', 'store')
+        .where('store.id IN (:...storeIds)', { storeIds: user.stores })
+        .select('DISTINCT customer.id')
+        .getRawMany()
+        .then(rows => rows.map(row => row.customer_id));
 
       if (customerIds.length > 0) {
         customerWhere.id = In(customerIds);
@@ -60,23 +56,88 @@ export class CustomersService {
       }
     }
 
-    const [results, total] = await this.customerRepository.findAndCount({
-      where: customerWhere,
-      relations: ['billing_address', 'shipping_address'],
-      skip: (page - 1) * limit,
-      take: limit,
-      order: {
-        id: 'DESC',
-      },
-    });
+    // Get all customers with their addresses (no pagination yet)
+    const customersQuery = this.customerRepository
+      .createQueryBuilder('customer')
+      .leftJoinAndSelect('customer.billing_address', 'billing_address')
+      .leftJoinAndSelect('customer.shipping_address', 'shipping_address');
 
-    if (results.length === 0) {
-      return new ResponseDto(false, 'No customers found', 404);
+    if (Object.keys(customerWhere).length > 0) {
+      customersQuery.where(customerWhere);
     }
 
-    const formattedResult = results.map(({ orders, ...rest }) => rest);
+    const allCustomers = await customersQuery
+      .orderBy('customer.created_at', 'DESC')
+      .getMany();
 
-    return new ResponseDto(true, 'Stores retrieved successfully', 200, {
+    if (allCustomers.length === 0) {
+      return new ResponseDto(true, 'No customers found', 200, {
+        customers: [],
+        total: 0,
+        page,
+        limit,
+        totalPages: 0,
+      });
+    }
+
+    // Group customers by phone number and merge their addresses
+    const customerGroups = new Map<string, any>();
+
+    allCustomers.forEach((customer) => {
+      const key = customer.phone;
+      
+      if (customerGroups.has(key)) {
+        const existing = customerGroups.get(key);
+        
+        // Merge billing addresses (avoid duplicates)
+        const existingBillingIds = existing.billing_address.map(addr => addr.id);
+        const newBillingAddresses = customer.billing_address.filter(addr => !existingBillingIds.includes(addr.id));
+        existing.billing_address.push(...newBillingAddresses);
+        
+        // Merge shipping addresses (avoid duplicates)
+        const existingShippingIds = existing.shipping_address.map(addr => addr.id);
+        const newShippingAddresses = customer.shipping_address.filter(addr => !existingShippingIds.includes(addr.id));
+        existing.shipping_address.push(...newShippingAddresses);
+        
+        // Use the most recent customer name and email
+        if (customer.created_at > existing.created_at) {
+          existing.name = customer.name;
+          existing.email = customer.email;
+          existing.created_at = customer.created_at;
+        }
+      } else {
+        customerGroups.set(key, {
+          name: customer.name,
+          email: customer.email,
+          phone: customer.phone,
+          billing_address: [...customer.billing_address],
+          shipping_address: [...customer.shipping_address],
+          created_at: customer.created_at
+        });
+      }
+    });
+
+    // Convert map to array and apply pagination
+    const groupedCustomers = Array.from(customerGroups.values());
+    const total = groupedCustomers.length;
+    
+    // Apply pagination to grouped results
+    const startIndex = (page - 1) * limit;
+    const endIndex = startIndex + limit;
+    const paginatedCustomers = groupedCustomers.slice(startIndex, endIndex);
+
+    // Format results with only required fields (remove created_at)
+    const formattedResult = paginatedCustomers.map((customer) => {
+      return {
+        name: customer.name,
+        email: customer.email,
+        phone: customer.phone,
+        billing_address: customer.billing_address,
+        shipping_address: customer.shipping_address
+      };
+    });
+
+    return new ResponseDto(true, 'Customers retrieved successfully', 200, {
       customers: formattedResult,
       total,
       page,

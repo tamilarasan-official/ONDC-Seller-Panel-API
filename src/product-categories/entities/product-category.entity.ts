@@ -5,6 +5,7 @@ import { Product } from 'src/products/entities/product.entity';
 import { Column, Entity, OneToMany, PrimaryGeneratedColumn } from 'typeorm';
 import { ManyToOne } from 'typeorm';
 import { ProductCategoryAttribute } from './product-category-attribute.entity';
+import { Store } from 'src/stores/entities/store.entity';
 
 @Entity()
 export class ProductCategory {
@@ -18,14 +19,14 @@ export class ProductCategory {
   description?: string;
 
   @ManyToOne(() => Category, (category) => category.productCategories, {
-    onDelete: 'CASCADE'
+    onDelete: 'CASCADE',
   })
   category: Category;
 
   @ManyToOne(
     () => ProductCategory,
     (productCategory) => productCategory.children,
-    { onDelete: 'CASCADE'}
+    { onDelete: 'CASCADE' },
   )
   parentCategory: ProductCategory;
 
@@ -54,16 +55,29 @@ export class ProductCategory {
   })
   products: Product[];
 
-  @OneToMany(() => FieldAttribute, (fieldAttribute) => fieldAttribute.productCategory, {
-    cascade: true,
-    eager: true,
-  })
+  @OneToMany(
+    () => FieldAttribute,
+    (fieldAttribute) => fieldAttribute.productCategory,
+    {
+      cascade: true,
+      eager: true,
+    },
+  )
   fieldAttributes: FieldAttribute[];
 
-  @OneToMany(() => ProductCategoryAttribute, (productCategoryAttribute) => productCategoryAttribute.productCategory, {
-    cascade: true,
-    eager: true,
-  })
+  @OneToMany(
+    () => ProductCategoryAttribute,
+    (productCategoryAttribute) => productCategoryAttribute.productCategory,
+    {
+      cascade: true,
+      eager: true,
+    },
+  )
   attributes: ProductCategoryAttribute[];
-}
 
+  @ManyToOne(() => Store, (store) => store.productCategories, {
+    onDelete: 'CASCADE',
+    nullable: true,
+  })
+  store?: Store;
+}

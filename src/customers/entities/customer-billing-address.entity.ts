@@ -2,7 +2,8 @@ import {
   Column,
   CreateDateColumn,
   Entity,
-  OneToOne,
+  JoinColumn,
+  ManyToOne,
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
@@ -16,11 +17,11 @@ export class CustomerBillingAddress {
   @Column({ type: 'text', nullable: false })
   address1: string;
 
-  @Column({ type: 'text', nullable: true })
-  address2?: string;
+  @Column({ type: 'text', nullable: false })
+  address2: string;
 
-  @Column({ type: 'text', nullable: true })
-  address3?: string;
+  @Column({ type: 'text', nullable: false })
+  address3: string;
 
   @Column({ type: 'varchar', length: 255, nullable: false })
   city: string;
@@ -28,13 +29,17 @@ export class CustomerBillingAddress {
   @Column({ type: 'varchar', length: 255, nullable: false })
   state: string;
 
-  @Column({ type: 'integer', nullable: false })
+  @Column({ type: 'varchar', length: 10, nullable: false })
   pincode: string;
 
-  @OneToOne(() => Customer, (customer) => customer.billing_address, {
+  @Column({ type: 'boolean', default: false })
+  is_primary: boolean;
+
+  @ManyToOne(() => Customer, (customer) => customer.billing_address, {
     nullable: false,
     onDelete: 'CASCADE',
   })
+  @JoinColumn({ name: 'customer_id' })
   customer: Customer;
 
   @CreateDateColumn({ type: 'timestamp' })

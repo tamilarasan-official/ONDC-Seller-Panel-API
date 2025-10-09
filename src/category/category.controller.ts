@@ -1,4 +1,14 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete, UseInterceptors, UploadedFile } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Patch,
+  Param,
+  Delete,
+  UseInterceptors,
+  UploadedFile,
+} from '@nestjs/common';
 import { CategoryService } from './category.service';
 import { CreateCategoryDto } from './dto/create-category.dto';
 import { UpdateCategoryDto } from './dto/update-category.dto';
@@ -7,16 +17,13 @@ import { FileInterceptor } from '@nestjs/platform-express';
 
 @Controller('category')
 export class CategoryController {
-  constructor(
-    private readonly categoryService: CategoryService, 
-  ) {}
+  constructor(private readonly categoryService: CategoryService) {}
 
-  
   @Post()
   @UseInterceptors(FileInterceptor('icon'))
   async create(
     @UploadedFile() file: Express.Multer.File,
-    @Body() createCategoryDto: CreateCategoryDto
+    @Body() createCategoryDto: CreateCategoryDto,
   ) {
     return this.categoryService.create(createCategoryDto, file);
   }
@@ -24,6 +31,11 @@ export class CategoryController {
   @Get()
   findAll() {
     return this.categoryService.findAll();
+  }
+
+  @Get('/main')
+  findAllMinimal() {
+    return this.categoryService.findAllMinimal();
   }
 
   @Get(':id')
@@ -36,7 +48,7 @@ export class CategoryController {
   async update(
     @Param('id') id: string,
     @UploadedFile() file: Express.Multer.File,
-    @Body() updateCategoryDto: UpdateCategoryDto
+    @Body() updateCategoryDto: UpdateCategoryDto,
   ) {
     return this.categoryService.update(+id, updateCategoryDto, file);
   }

@@ -8,6 +8,6 @@ import { Location } from './entities/location.entity';
   imports: [TypeOrmModule.forFeature([Location])],
   controllers: [LocationsController],
   providers: [LocationsService],
-  exports: [LocationsService]
+  exports: [LocationsService],
 })
 export class LocationsModule {}

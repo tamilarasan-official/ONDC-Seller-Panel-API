@@ -1,5 +1,14 @@
 import { Category } from 'src/category/entities/category.entity';
-import { CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, OneToMany, OneToOne, UpdateDateColumn } from 'typeorm';
+import {
+  CreateDateColumn,
+  Entity,
+  Index,
+  JoinColumn,
+  ManyToOne,
+  OneToMany,
+  OneToOne,
+  UpdateDateColumn,
+} from 'typeorm';
 import { Column, PrimaryGeneratedColumn } from 'typeorm';
 import { StoreAddress } from './store-address.entity';
 import { StoreBankDetail } from './store-bank-detail.entity';
@@ -13,6 +22,10 @@ import { StoreConfig } from './store-config.entity';
 import { Product } from 'src/products/entities/product.entity';
 import { StoreDeliveryChargeType } from './store-delivery-charge-type.entity';
 import { Order } from 'src/orders/entities/order.entity';
+import { Attribute } from 'src/attributes/entities/attribute.entity';
+import { ProductCategory } from 'src/product-categories/entities/product-category.entity';
+import { User } from 'src/users/entities/user.entity';
+import { StoreSettlement } from 'src/settlements/entities/store-settlement.entity';
 
 @Entity()
 export class Store {
@@ -122,9 +135,13 @@ export class Store {
   })
   products: Product[];
 
-  @OneToOne(() => StoreDeliveryChargeType, (deliveryChargeType) => deliveryChargeType.store, {
-    cascade: true,
-  })
+  @OneToOne(
+    () => StoreDeliveryChargeType,
+    (deliveryChargeType) => deliveryChargeType.store,
+    {
+      cascade: true,
+    },
+  )
   @JoinColumn({ name: 'store_delivery_charge_type_id' })
   deliveryType: StoreDeliveryChargeType;
 
@@ -142,10 +159,32 @@ export class Store {
   @Column({ type: 'varchar', nullable: true, length: 255 })
   aadhar_no?: string;
 
+  @OneToMany(() => Attribute, (attribute) => attribute.store)
+  attributes: Attribute[];
+  @OneToMany(
+    () => ProductCategory,
+    (productCategory) => productCategory.store,
+    {
+      cascade: true,
+      eager: true,
+    },
+  )
+  productCategories?: ProductCategory[];
+
+  @OneToMany(() => StoreSettlement, (settlement) => settlement.store)
+  settlements: StoreSettlement[];
+
   @CreateDateColumn({ type: 'timestamp', default: () => 'CURRENT_TIMESTAMP' })
   created_at: Date;
 
   @UpdateDateColumn({ type: 'timestamp', default: () => 'CURRENT_TIMESTAMP' })
   updated_at: Date;
 
+  @ManyToOne(() => User, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'created_by' })
+  created_by: number | User;
+
+  @ManyToOne(() => User, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'updated_by' })
+  updated_by?: number | User;
 }

@@ -43,6 +43,4 @@ export class CustomizationCategory {
     cascade: true,
   })
   addons: ProductAddon[];
-
-
 }

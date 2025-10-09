@@ -1,7 +1,13 @@
 import { Category } from 'src/category/entities/category.entity';
 import { ProductCategory } from 'src/product-categories/entities/product-category.entity';
 import { Product } from 'src/products/entities/product.entity';
-import { Column, Entity, Index, ManyToOne, PrimaryGeneratedColumn } from 'typeorm';
+import {
+  Column,
+  Entity,
+  Index,
+  ManyToOne,
+  PrimaryGeneratedColumn,
+} from 'typeorm';
 
 @Entity()
 export class FieldAttribute {
@@ -33,14 +39,10 @@ export class FieldAttribute {
   @Column({ type: 'integer', nullable: true })
   parent_id: number;
 
-  @ManyToOne(
-    () => Category,
-    (category) => category.fieldAttributes,
-    {
-      onDelete: 'CASCADE',
-      nullable: false
-    },
-  )
+  @ManyToOne(() => Category, (category) => category.fieldAttributes, {
+    onDelete: 'CASCADE',
+    nullable: false,
+  })
   category: Category;
 
   @ManyToOne(
@@ -48,7 +50,7 @@ export class FieldAttribute {
     (productCategory) => productCategory.fieldAttributes,
     {
       onDelete: 'CASCADE',
-      nullable: true
+      nullable: true,
     },
   )
   productCategory: ProductCategory;

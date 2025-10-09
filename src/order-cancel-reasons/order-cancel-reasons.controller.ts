@@ -1,11 +1,21 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Patch,
+  Param,
+  Delete,
+} from '@nestjs/common';
 import { OrderCancelReasonsService } from './order-cancel-reasons.service';
 import { CreateOrderCancelReasonDto } from './dto/create-order-cancel-reason.dto';
 import { UpdateOrderCancelReasonDto } from './dto/update-order-cancel-reason.dto';
 
 @Controller('order-cancel-reasons')
 export class OrderCancelReasonsController {
-  constructor(private readonly orderCancelReasonsService: OrderCancelReasonsService) {}
+  constructor(
+    private readonly orderCancelReasonsService: OrderCancelReasonsService,
+  ) {}
 
   @Post()
   create(@Body() createOrderCancelReasonDto: CreateOrderCancelReasonDto) {
@@ -23,8 +33,14 @@ export class OrderCancelReasonsController {
   }
 
   @Patch(':id')
-  update(@Param('id') id: string, @Body() updateOrderCancelReasonDto: UpdateOrderCancelReasonDto) {
-    return this.orderCancelReasonsService.update(+id, updateOrderCancelReasonDto);
+  update(
+    @Param('id') id: string,
+    @Body() updateOrderCancelReasonDto: UpdateOrderCancelReasonDto,
+  ) {
+    return this.orderCancelReasonsService.update(
+      +id,
+      updateOrderCancelReasonDto,
+    );
   }
 
   @Delete(':id')

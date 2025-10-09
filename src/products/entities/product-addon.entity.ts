@@ -50,5 +50,4 @@ export class ProductAddon {
 
   @Column({ type: 'boolean', default: false })
   is_deleted: boolean;
-
 }

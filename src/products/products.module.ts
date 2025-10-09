@@ -22,6 +22,7 @@ import { Attribute } from 'src/attributes/entities/attribute.entity';
 import { ProductAttribute } from './entities/product-attribute.entity';
 import { CategoryAttribute } from 'src/category/entities/category-attribute.entity';
 import { ProductCategoryAttribute } from 'src/product-categories/entities/product-category-attribute.entity';
+import { ProductAdditionalInformation } from './entities/product-additional-information.entity';
 
 @Module({
   imports: [
@@ -42,11 +43,12 @@ import { ProductCategoryAttribute } from 'src/product-categories/entities/produc
       Attribute,
       ProductAttribute,
       CategoryAttribute,
-      ProductCategoryAttribute
+      ProductCategoryAttribute,
+      ProductAdditionalInformation,
     ]),
     FieldAttributeModule,
     CustomizationCategoriesModule,
-    UploadModule
+    UploadModule,
   ],
   controllers: [ProductsController],
   providers: [ProductsService],

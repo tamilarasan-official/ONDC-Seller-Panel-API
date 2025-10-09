@@ -1,4 +1,3 @@
-
 import {
   Column,
   Entity,
@@ -20,13 +19,17 @@ export class ProductInventory {
   })
   product: Product;
 
-  @ManyToOne(() => ProductVariant, (productVariant) => productVariant.inventories, {
-    onDelete: 'CASCADE',
-  })
+  @ManyToOne(
+    () => ProductVariant,
+    (productVariant) => productVariant.inventories,
+    {
+      onDelete: 'CASCADE',
+    },
+  )
   product_variant: ProductVariant;
 
   @ManyToOne(() => ProductAddon, (productAddon) => productAddon.inventories, {
-    onDelete: 'CASCADE'
+    onDelete: 'CASCADE',
   })
   product_addon: ProductAddon;
 

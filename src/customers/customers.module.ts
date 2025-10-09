@@ -8,7 +8,14 @@ import { Customer } from './entities/customer.entity';
 import { Store } from 'src/stores/entities/store.entity';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Customer, CustomerBillingAddress, CustomerShippingAddress, Store])],
+  imports: [
+    TypeOrmModule.forFeature([
+      Customer,
+      CustomerBillingAddress,
+      CustomerShippingAddress,
+      Store,
+    ]),
+  ],
   controllers: [CustomersController],
   providers: [CustomersService],
   exports: [CustomersService],

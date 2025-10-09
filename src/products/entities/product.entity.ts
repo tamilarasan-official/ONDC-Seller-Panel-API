@@ -11,6 +11,8 @@ import {
   CreateDateColumn,
   UpdateDateColumn,
   AfterInsert,
+  JoinTable,
+  ManyToMany,
 } from 'typeorm';
 
 import { Store } from 'src/stores/entities/store.entity';
@@ -23,19 +25,22 @@ import { ProductInventory } from './product-inventory.entity';
 import { CustomizationCategory } from 'src/customization-categories/entities/customization-category.entity';
 import { ProductAddon } from './product-addon.entity';
 import { ProductAttribute } from './product-attribute.entity';
+import { ProductAdditionalInformation } from './product-additional-information.entity';
+import { User } from 'src/users/entities/user.entity';
+import { StoreConfigProductTimings } from 'src/stores/entities/store-config-product-timing.entity';
 
 @Entity()
 export class Product {
   @PrimaryGeneratedColumn()
   id: number;
 
-  @Column({ type: 'varchar', length: 50, nullable: true})
+  @Column({ type: 'varchar', length: 50, nullable: true })
   @Index()
   fid: string;
 
   @ManyToOne(() => Store, (store) => store.products, {
     nullable: false,
-    onDelete: 'CASCADE'
+    onDelete: 'CASCADE',
   })
   store: Store;
 
@@ -51,7 +56,7 @@ export class Product {
   })
   category: ProductCategory;
 
-  @Column({ type: 'varchar'})
+  @Column({ type: 'varchar' })
   @Generated('uuid')
   sku: string;
 
@@ -70,7 +75,7 @@ export class Product {
   @Column({ type: 'decimal', precision: 10, scale: 2, default: 0 })
   price: number;
 
-  @Column({ type: 'varchar', length: 20, default: 'flat'})
+  @Column({ type: 'varchar', length: 20, default: 'flat' })
   discount_type: string;
 
   @Column({ type: 'decimal', precision: 10, scale: 2, default: 0 })
@@ -130,26 +135,32 @@ export class Product {
   @Column({ type: 'text', nullable: true })
   long_description: string;
 
-  @Column({ type: 'int', nullable: false})
+  @Column({ type: 'int', nullable: false })
   sequence: number;
 
   @Column({ type: 'jsonb', nullable: true })
   custom_fields: object;
 
-  @Column({ type: 'boolean', default: false})
+  @Column({ type: 'boolean', default: false })
   have_variant: boolean;
 
-  @Column({ type: 'boolean', default: false})
+  @Column({ type: 'boolean', default: false })
   is_addon_item: boolean;
 
   @Column({ type: 'varchar', length: 50, nullable: true })
   @Index()
   reference_code: string;
 
-  @OneToMany(() => ProductImage, (image) => image.product, { cascade: true, eager: true })
+  @OneToMany(() => ProductImage, (image) => image.product, {
+    cascade: true,
+    eager: true,
+  })
   images: ProductImage[];
 
-  @OneToMany(() => ProductTag, (tag) => tag.product, { cascade: true, eager: true })
+  @OneToMany(() => ProductTag, (tag) => tag.product, {
+    cascade: true,
+    eager: true,
+  })
   tags: ProductTag[];
 
   @OneToOne(() => ProductManufacturer, (manufacturer) => manufacturer.product, {
@@ -171,10 +182,14 @@ export class Product {
   })
   inventories: ProductInventory[];
 
-  @OneToMany(() => CustomizationCategory, (customizationCategory) => customizationCategory.product, {
-    cascade: true,
-    eager: true,
-  })
+  @OneToMany(
+    () => CustomizationCategory,
+    (customizationCategory) => customizationCategory.product,
+    {
+      cascade: true,
+      eager: true,
+    },
+  )
   customization_categories: CustomizationCategory[];
 
   @OneToMany(() => ProductAddon, (addon) => addon.product, {
@@ -183,11 +198,43 @@ export class Product {
   })
   addons: ProductAddon[];
 
-  @OneToMany(() => ProductAttribute, (ProductAttribute) => ProductAttribute.product, {
+  @OneToMany(
+    () => ProductAttribute,
+    (ProductAttribute) => ProductAttribute.product,
+    {
+      cascade: true,
+      eager: true,
+    },
+  )
+  productAttributes: ProductAttribute[];
+
+  @OneToOne(
+    () => ProductAdditionalInformation,
+    (additionalInfo) => additionalInfo.product,
+    {
+      cascade: true,
+      nullable: true,
+    },
+  )
+  @JoinColumn({ name: 'product_additional_information_id' })
+  additional_information: ProductAdditionalInformation;
+
+  @ManyToMany(() => StoreConfigProductTimings, {
     cascade: true,
     eager: true,
   })
-  productAttributes: ProductAttribute[];
+  @JoinTable({
+    name: 'product_config_timings', // join table name
+    joinColumn: {
+      name: 'product_id',
+      referencedColumnName: 'id',
+    },
+    inverseJoinColumn: {
+      name: 'timing_id',
+      referencedColumnName: 'id',
+    },
+  })
+  productConfigTimings: StoreConfigProductTimings[];
 
   @CreateDateColumn({ type: 'timestamp', default: () => 'CURRENT_TIMESTAMP' })
   created_at: Date;
@@ -195,8 +242,16 @@ export class Product {
   @UpdateDateColumn({ type: 'timestamp', default: () => 'CURRENT_TIMESTAMP' })
   updated_at: Date;
 
+  @ManyToOne(() => User, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'created_by' })
+  created_by: User;
+
+  @ManyToOne(() => User, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'updated_by' })
+  updated_by?: User;
+
   @AfterInsert()
-    async setFormatId() {
-      this.fid = `${this.id}`;
-    }
+  async setFormatId() {
+    this.fid = `${this.id}`;
+  }
 }

@@ -31,20 +31,36 @@ export class OrderCancelReasonsService {
 
   async findAll() {
     const reasons = await this.orderCancelReasonRepository.find();
-    return new ResponseDto(true, 'Order cancel reasons retrieved successfully', 200, reasons);
-
+    return new ResponseDto(
+      true,
+      'Order cancel reasons retrieved successfully',
+      200,
+      reasons,
+    );
   }
 
   async findOne(id: number) {
-    const reason =await this.orderCancelReasonRepository.findOne({ where: { id } });
+    const reason = await this.orderCancelReasonRepository.findOne({
+      where: { id },
+    });
     if (!reason) {
       return new ResponseDto(false, 'Order cancel reason not found', 404);
     }
-    return new ResponseDto(true, 'Order cancel reason retrieved successfully', 200, reason);
+    return new ResponseDto(
+      true,
+      'Order cancel reason retrieved successfully',
+      200,
+      reason,
+    );
   }
 
-  async update(id: number, updateOrderCancelReasonDto: UpdateOrderCancelReasonDto) {
-    const reason = await this.orderCancelReasonRepository.findOne({ where: { id } });
+  async update(
+    id: number,
+    updateOrderCancelReasonDto: UpdateOrderCancelReasonDto,
+  ) {
+    const reason = await this.orderCancelReasonRepository.findOne({
+      where: { id },
+    });
     if (!reason) {
       return new ResponseDto(false, 'Order cancel reason not found', 404);
     }
@@ -61,7 +77,9 @@ export class OrderCancelReasonsService {
   }
 
   async remove(id: number) {
-    const reason =await this.orderCancelReasonRepository.findOne({ where: { id } });
+    const reason = await this.orderCancelReasonRepository.findOne({
+      where: { id },
+    });
     if (!reason) {
       return new ResponseDto(false, 'Order cancel reason not found', 404);
     }

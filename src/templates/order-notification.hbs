@@ -111,15 +111,15 @@
                           <td
                             style='padding: 15px; font-size: 14px; color: #666; line-height: 1.5;'
                           >
-                            <strong>{{order.customer.name}}</strong><br />
-                            {{order.customer.billing_address.address1}}<br />
-                            {{order.customer.billing_address.address2}}<br />
-                            {{order.customer.billing_address.address3}}<br />
-                            {{order.customer.billing_address.city}}, {{order.customer.billing_address.state}}, {{order.customer.billing_address.pincode}} <br />
+                            <strong>{{order.billing_address.name}}</strong><br />
+                            {{order.billing_address.address1}}<br />
+                            {{order.billing_address.address2}}<br />
+                            {{order.billing_address.address3}}<br />
+                            {{order.billing_address.city}}, {{order.billing_address.state}}, {{order.billing_address.pincode}} <br />
                             <a
                               href='tel:+91{{order.customer.phone}}'
                               style='color: #007bff;'
-                            >{{order.customer.phone}}</a>
+                            >{{order.billing_address.phone}}</a>
                           </td>
                         </tr>
                       </table>
@@ -146,7 +146,7 @@
                           <td
                             style='padding: 15px; font-size: 14px; color: #666; line-height: 1.5;'
                           >
-                            <strong>{{order.customer.name}}</strong><br />
+                            <strong>{{order.shipping_address.name}}</strong><br />
                             {{order.shipping_address.address1}}<br />
                             {{order.shipping_address.address2}}<br />
                             {{order.shipping_address.address3}}<br />
@@ -154,7 +154,7 @@
                             <a
                               href='tel:+91{{order.customer.phone}}'
                               style='color: #007bff;'
-                            >{{order.customer.phone}}</a>
+                            >{{order.shipping_address.phone}}</a>
                           </td>
                         </tr>
                       </table>

@@ -116,6 +116,27 @@ export class CategoryService {
     );
   }
 
+  async findAllMinimal() {
+    // Only fetch essential fields
+    const categories = await this.categoryRepository
+      .createQueryBuilder('category')
+      .select([
+        'category.id',
+        'category.name',
+        'category.description',
+        'category.icon'
+      ])
+      .orderBy('category.name', 'ASC')
+      .getMany();
+    
+    return new ResponseDto(
+      true,
+      'Categories retrieved successfully',
+      200,
+      categories
+    );
+  }
+
   async findOne(id: number) {
     const category = await this.categoryRepository.findOne({
       where: { id },
@@ -123,6 +144,8 @@ export class CategoryService {
         'productCategories',
         'productCategories.parentCategory',
         'productCategories.children',
+        'productCategories.attributes',
+        'productCategories.attributes.attribute',
         'attributes',
         'attributes.attribute',
       ],
@@ -182,7 +205,9 @@ export class CategoryService {
     ) {
       await this.categoryAttributeRepository.delete({ category: category });
 
-      const cleanedAttributes = updateCategoryDto.attributes.filter(id => typeof id === 'number' && !isNaN(id) && id > 0);
+      const cleanedAttributes = updateCategoryDto.attributes.filter(
+        (id) => typeof id === 'number' && !isNaN(id) && id > 0,
+      );
       if (cleanedAttributes.length > 0) {
         const categoryAttributes: CategoryAttribute[] = [];
 

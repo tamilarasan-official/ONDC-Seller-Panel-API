@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
 import {
   IsArray,
+  IsIn,
   IsNotEmpty,
   IsNumber,
   IsObject,
@@ -10,7 +11,6 @@ import {
 } from 'class-validator';
 
 class ItemsDto {
-  
   @IsNotEmpty()
   product_id: number | string;
 
@@ -65,7 +65,7 @@ class BillingDto {
   name: string;
 
   @IsString()
-  @IsNotEmpty()
+  @IsOptional()
   email: string;
 
   @IsString()
@@ -84,7 +84,7 @@ class ShippingDto {
   name: string;
 
   @IsString()
-  @IsNotEmpty()
+  @IsOptional()
   email: string;
 
   @IsString()
@@ -124,6 +124,7 @@ export class CreateOrderDto {
 
   @IsString()
   @IsNotEmpty()
+  @IsIn(['ondc', 'tazty'], { message: 'Invalid order_through' })
   order_through: string;
 
   @IsString()

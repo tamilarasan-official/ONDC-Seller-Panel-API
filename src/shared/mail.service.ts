@@ -29,7 +29,7 @@ export class MailService {
         subject: 'Password reset requested',
         template: 'forgot-password',
         context: {
-          resetLink: userDetails.resetLink,
+          otp: userDetails.otp,
           userName: userDetails.userName,
         },
       });
@@ -37,6 +37,7 @@ export class MailService {
       console.log('Email sent successfully');
     } catch (error) {
       console.error('Error sending email:', error);
+      throw error;
     }
   }
 
@@ -66,7 +67,7 @@ export class MailService {
         subject: 'New Order Notification',
         template: 'order-notification',
         context: {
-          order: order
+          order: order,
         },
       });
 

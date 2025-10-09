@@ -1,48 +1,6 @@
-import { DeepPartial } from 'typeorm';
-import { ProductCategory } from '../entities/product-category.entity';
-import {
-  IsArray,
-  IsBoolean,
-  IsInt,
-  IsNotEmpty,
-  IsNumber,
-  IsOptional,
-  IsString,
-} from 'class-validator';
-import { Transform, Type } from 'class-transformer';
+import { PartialType } from '@nestjs/swagger';
+import { CreateProductCategoryDto } from './create-product-category.dto';
 
-export class UpdateProductCategoryDto {
-  @IsOptional()
-  @IsString()
-  name?: string;
-
-  @IsOptional()
-  @IsString()
-  description?: string;
-
-  @IsOptional()
-  @Transform(({ value }) => parseInt(value, 10), { toClassOnly: true })
-  @IsInt()
-  @Type(() => Number)
-  categoryId?: number;
-
-  @IsOptional()
-  @IsNumber()
-  @Type(() => Number)
-  parentCategoryId?: number;
-
-  @IsOptional()
-  @IsString()
-  icon?: string;
-
-  @Transform(({ value }) => value === 'true' || value === true)
-  @IsOptional()
-  @IsBoolean()
-  status?: boolean;
-
-  @IsOptional()
-  @IsArray()
-  @Type(() => Number)
-  @IsNumber({}, { each: true })
-  attributes?: number[];
-}
+export class UpdateProductCategoryDto extends PartialType(
+  CreateProductCategoryDto,
+) {}

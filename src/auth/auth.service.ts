@@ -20,19 +20,22 @@ import { ResetPasswordDto } from './dto/reset-password.dto';
 import { InjectRepository } from '@nestjs/typeorm';
 import { User } from 'src/users/entities/user.entity';
 import { Repository } from 'typeorm';
+import { OtpService } from '../otp/otp.service';
+import { OtpPurpose } from 'src/otp/entities/otp-verification.entity';
 
 @Injectable()
 export class AuthService {
   constructor(
     private readonly usersService: UsersService,
     private readonly mailService: MailService,
+    private readonly otpService: OtpService,
 
     @InjectRepository(User)
     private readonly userRepository: Repository<User>,
-  ) {}
+  ) { }
 
-  async login(loginDto: LoginDto) {
-    const user = await this.usersService.findByEmail(loginDto.email);
+  async login(loginDto: LoginDto, orgCode: string) {
+    const user = await this.usersService.findByEmail(loginDto.email, orgCode);
     if (!user) {
       throw new ResponseDto(false, 'Invalid email', 400);
     }
@@ -51,14 +54,19 @@ export class AuthService {
 
     Logger.log(`User ${user.email} logged in successfully`, 'AuthService');
 
-    return new ResponseDto(true, 'Authenticated successfully', 200, {
-      access_token: generateAccessToken(payload),
-      refresh_token: generateRefreshToken(payload),
-    });
+    if (user.store_ids.length === 0 && [3, 4].includes(user.roles[0])) {
+      throw new ResponseDto(false, 'Access denied. User does not belong to any store. Please contact the support team.', 400);
+    } else {
+      return new ResponseDto(true, 'Authenticated successfully', 200, {
+        access_token: generateAccessToken(payload),
+        refresh_token: generateRefreshToken(payload),
+      });
+    }
   }
 
-  async userLogin(userLoginDto: UserLoginDto) {
+  async userLogin(userLoginDto: UserLoginDto, orgCode: string) {
     const user = await this.usersService.findByEmailOrMobile(
+      orgCode,
       userLoginDto.email,
       userLoginDto.phone_number,
     );
@@ -72,6 +80,13 @@ export class AuthService {
       throw new ResponseDto(false, 'Invalid password', 400);
     }
 
+    if (user?.status !== 'active')
+      return new ResponseDto(
+        false,
+        'Access denied. User account is inactive.',
+        400,
+      );
+
     const payload = {
       id: user.id,
       email: user.email,
@@ -80,59 +95,97 @@ export class AuthService {
     };
 
     Logger.log(`User ${user.email} logged in successfully`, 'AuthService');
-
-    return new ResponseDto(true, 'Authenticated successfully', 200, {
-      access_token: generateAccessToken(payload),
-      refresh_token: generateRefreshToken(payload),
-    });
+    if (user.store_ids.length === 0 && [3, 4].includes(user.roles[0])) {
+      throw new ResponseDto(false, 'Access denied. User does not belong to any store. Please contact the support team.', 400);
+    } else {
+      return new ResponseDto(true, 'Authenticated successfully', 200, {
+        access_token: generateAccessToken(payload),
+        refresh_token: generateRefreshToken(payload),
+      });
+    }
   }
 
   async refreshToken(refreshTokenDto: RefreshTokenDto) {
     try {
       const user = verifyRefreshToken(refreshTokenDto.refresh_token) as any;
-      return new ResponseDto(true, 'Token updated', 200, {
-        accessToken: generateAccessToken({
-          id: user.id,
-          email: user.email,
-          roles: user.roles,
-          stores: user.stores,
-        }),
-      });
+      if (user.stores.length === 0 && [3, 4].includes(user.roles[0])) {
+        throw new ResponseDto(false, 'Access denied. User does not belong to any store. Please contact the support team.', 400);
+      }else{
+        return new ResponseDto(true, 'Token updated', 200, {
+          accessToken: generateAccessToken({
+            id: user.id,
+            email: user.email,
+            roles: user.roles,
+            stores: user.stores,
+          }),
+        });
+      }
     } catch {
       throw new ResponseDto(false, 'Invalid refresh token', 400);
     }
   }
 
-  async forgotPassword(forgotPasswordDto: ForgotPasswordDto) {
-    const user = await this.usersService.findByEmail(forgotPasswordDto.email);
+  private isEmail(value: string): boolean {
+    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+  }
+
+  async forgotPassword(forgotPasswordDto: ForgotPasswordDto, orgCode: string) {
+
+    const { value } = forgotPasswordDto;
+
+    const isEmail = this.isEmail(value);
+    const email = isEmail ? value : undefined;
+    const phone_number = isEmail ? undefined : value;
+
+    const user = await this.usersService.findByEmailOrMobile(orgCode, email, phone_number);
 
     if (!user) {
       throw new ResponseDto(false, 'User not found', 404);
     }
 
+    if (user?.status !== 'active')
+      return new ResponseDto(
+        false,
+        'Access denied.User account is inactive. Please contact the administrator.',
+        400,
+      );
+
     const resetToken = Math.random().toString(36).substring(2, 15);
 
-    const resetPasswordLink = `${process.env.FRONTEND_URL}/reset-password?token=${resetToken}`;
-
-    setImmediate(() => {
-      this.mailService
-        .forgotPassword(forgotPasswordDto.email, {
-          resetLink: resetPasswordLink,
-          userName: user.name,
-        })
-        .catch((err) => {
-          console.error('Error sending email:', err.message);
-        });
-    });
 
     await this.usersService.update(user.id, { reset_token: resetToken });
 
-    Logger.log(
-      `Password reset requested for user: ${user.email}`,
-      'AuthService',
-    );
+    const otpResponse = await this.otpService.sendOtp({ email, phone_number: phone_number?.toString(), purpose: OtpPurpose.PASSWORD_RESET });
 
-    return new ResponseDto(true, 'Password reset link sent', 200);
+    if (otpResponse && otpResponse.email) {
+      try {
+        await this.mailService.forgotPassword(otpResponse.email || '', {
+          otp: otpResponse.otp,
+          userName: user.name,
+        });
+        delete otpResponse.otp;
+        if (otpResponse.success) {
+          return new ResponseDto(true, 'Forgot Password OTP sent successfully via email', 200, otpResponse);
+        } else {
+          return new ResponseDto(false, otpResponse.message, 400, otpResponse);
+        }
+      } catch (error) {
+        console.error('Error sending email:', error.message);
+        return new ResponseDto(true, `Forgot Password OTP failed to send to email - ${email}`, 200, {
+          ...otpResponse,
+          email_sent: false,
+          note: 'Email delivery failed'
+        });
+      }
+    } else if (otpResponse && otpResponse.phone_number) {
+      if (otpResponse.success) {
+        return new ResponseDto(true, 'Forgot Password OTP sent successfully', 200, otpResponse);
+      } else {
+        return new ResponseDto(false, otpResponse.message, 400, otpResponse);
+      }
+    } else {
+      throw new BadRequestException(new ResponseDto(false, 'Forgot Password OTP failed to send', 400));
+    }
   }
 
   async validateToken(token: string) {

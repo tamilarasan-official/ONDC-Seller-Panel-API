@@ -23,38 +23,59 @@ import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 export class StoresController {
   constructor(private readonly storesService: StoresService) { }
 
+  @UseGuards(JwtAuthGuard)
   @Post()
   @UseInterceptors(AnyFilesInterceptor())
-  create(@Body() createStoreDto: CreateStoreDto, @UploadedFiles() files: Express.Multer.File[]) {
-    return this.storesService.create(createStoreDto, files);
+  create(
+    @Body() createStoreDto: CreateStoreDto,
+    @UploadedFiles() files: Express.Multer.File[],
+    @Req() req,
+  ) {
+    const orgCode = req.headers['org-code'] || '';
+    return this.storesService.create(createStoreDto, files, req.user,orgCode);
   }
 
   @Post('registration')
   @UseInterceptors(AnyFilesInterceptor())
   createStore(
-    @Body() createStoreDto: RegisterStoreDto, @UploadedFiles() files: Express.Multer.File[]) {
-    return this.storesService.registration(createStoreDto, files);
+    @Body() createStoreDto: RegisterStoreDto,
+    @UploadedFiles() files: Express.Multer.File[],
+    @Req() req,
+  ) {
+    const orgCode = req.headers['org-code'] || '';
+    return this.storesService.registration(createStoreDto, files, orgCode);
   }
 
   @UseGuards(JwtAuthGuard)
   @Get()
-  findAll(@Query('page') page: number = 1, @Query('limit') limit: number = 10, @Query('group') group: string,  @Req() req) {
-    return this.storesService.findAll(page, limit, group, req.user);
+  findAll(
+    @Query('page') page: number = 1,
+    @Query('limit') limit: number = 10,
+    @Query() filters,
+    @Query('group') group,
+    @Req() req,
+  ) {
+    const orgCode = req.headers['org-code'] || '';
+    return this.storesService.findAll(page, limit, filters, group, req.user, orgCode);
   }
 
   @Get(':id')
-  findOne(@Param('id', ParseIntPipe) id: number) {
-    return this.storesService.findOne(id);
+  findOne(@Param('id', ParseIntPipe) id: number, @Req() req) {
+    const orgCode = req.headers['org-code'] || '';
+    return this.storesService.findOne(id, orgCode);
   }
 
+  @UseGuards(JwtAuthGuard)
   @Patch(':id')
   @UseInterceptors(AnyFilesInterceptor())
   update(
     @Param('id', ParseIntPipe) id: number,
     @Body() updateStoreDto: UpdateStoreDto,
-    @UploadedFiles() files: Express.Multer.File[]
+    @UploadedFiles() files: Express.Multer.File[],
+    @Req() req,
   ) {
-    return this.storesService.updateStore(id, updateStoreDto, files);
+    const orgCode = req.headers['org-code'] || '';
+    return this.storesService.updateStore(id, updateStoreDto, files, req.user, orgCode);
   }
 
   @Delete(':id/delete-image')

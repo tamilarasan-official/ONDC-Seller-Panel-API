@@ -6,7 +6,6 @@ import { Repository } from 'typeorm';
 
 @Injectable()
 export class OrganizationService {
-
   constructor(
     @InjectRepository(Organization)
     private readonly organizationRepository: Repository<Organization>,
@@ -14,27 +13,35 @@ export class OrganizationService {
 
   async findAll() {
     const organization = await this.organizationRepository.findOne({
-      where: { id: 1 }, 
+      where: { id: 1 },
     });
 
     if (!organization) {
       return new ResponseDto(false, 'Organization detail not found', 404);
     }
 
-    return new ResponseDto(true, 'Organization details fetched successfully', 200, organization);
+    return new ResponseDto(
+      true,
+      'Organization details fetched successfully',
+      200,
+      organization,
+    );
   }
 
-  async findOne(id: number) {
+  async findByCode(orgCode: string) {
     const organization = await this.organizationRepository.findOne({
-      where: { id }, 
+      where: { organization_code: orgCode },
     });
 
     if (!organization) {
       return new ResponseDto(false, 'Organization detail not found', 404);
     }
 
-    return new ResponseDto(true, 'Organization details fetched successfully', 200, organization);
+    return new ResponseDto(
+      true,
+      'Organization details fetched successfully',
+      200,
+      organization,
+    );
   }
-
-  
 }

@@ -2,10 +2,13 @@ import { ConfigService } from '@nestjs/config';
 import * as fs from 'fs';
 import * as path from 'path';
 import { v4 as uuidv4 } from 'uuid';
+import { toWords } from 'number-to-words';
+import { format } from 'date-fns';
 import {
   forwardRef,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -32,6 +35,9 @@ import {
 import { postToLogistics } from 'src/shared/utils/util';
 import { ProductVariant } from 'src/products/entities/product-variants.entity';
 import { ProductAddon } from 'src/products/entities/product-addon.entity';
+import { FilterDto } from 'src/filters/dto/create-filter.dto';
+import { PdfService,InvoiceData } from 'src/shared/utils/pdf.service';
+
 @Injectable()
 export class InvoicesService {
   constructor(
@@ -100,7 +106,7 @@ export class InvoicesService {
       );
 
       if (type === 'cancel') {
-        if (product.is_cancellable === true) {
+        if (!orderItem.is_cancellable) {
           throw new ResponseDto(
             false,
             `Product with id ${item.product_id} is not cancellable`,
@@ -151,6 +157,10 @@ export class InvoicesService {
           invoice.cancel_reason = cancelReason;
         } else {
           invoice.status = 'billed';
+        }
+
+        if(order.preparation_time) {
+          invoice.preparation_time = order.preparation_time;
         }
 
         const savedInvoice = await invoiceRepo.save(invoice);
@@ -383,11 +393,7 @@ export class InvoicesService {
     }
 
     if (invoice.status === 'packed')
-      throw new ResponseDto(
-        false,
-        'Shipment created already',
-        412,
-      );
+      throw new ResponseDto(false, 'Shipment created already', 412);
 
     const env: any = this.configService.get<string>('NODE_ENV')?.toLowerCase();
 
@@ -438,7 +444,15 @@ export class InvoicesService {
     let response: Buffer;
 
     if (!['prod'].includes(env)) {
-      const dummyPath = path.join(__dirname, '..', '..', '..', 'uploads', 'packing-labels', 'c81d0b67-6696-4bd9-a17e-d4c4c66c80db.pdf');
+      const dummyPath = path.join(
+        __dirname,
+        '..',
+        '..',
+        '..',
+        'uploads',
+        'packing-labels',
+        'c81d0b67-6696-4bd9-a17e-d4c4c66c80db.pdf',
+      );
       if (!fs.existsSync(dummyPath)) {
         throw new NotFoundException('File not found in assets directory');
       }
@@ -517,38 +531,75 @@ export class InvoicesService {
     };
   }
 
-  async findAll(page: number, limit: number, type: string, store_id: number) {
-    let whereCondition: any = {};
+  async findAll(
+    page?: number,
+    limit?: number,
+    filters?: FilterDto,
+    type?: string,
+    store_id?: number,
+    group?: string,
+  ) {
+    const query = this.invoiceRepository
+      .createQueryBuilder('invoice')
+      .leftJoinAndSelect('invoice.order', 'order')
+      .leftJoinAndSelect('invoice.invoice_items', 'invoice_items')
+      .leftJoinAndSelect('invoice_items.order_item', 'order_item')
+      .leftJoinAndSelect('order_item.product', 'product')
+      .leftJoinAndSelect('order.customer', 'customer')
+      .leftJoinAndSelect('invoice.cancel_reason', 'cancel_reason')
+      .leftJoinAndSelect('order.store', 'store');
+
     switch (type) {
       case 'return':
-        whereCondition.type = 'return';
+        query.andWhere('invoice.type = :type', { type: 'return' });
         break;
       case 'bill':
-        whereCondition.type = In(['bill', 'cancel']);
+        query.andWhere('invoice.type IN (:...types)', {
+          types: ['bill', 'cancel'],
+        });
         break;
       case 'cancel':
-        whereCondition.type = 'cancel';
+        query.andWhere('invoice.type = :type', { type: 'cancel' });
         break;
     }
 
+    const shouldPaginate = page !== undefined && limit !== undefined && (!group || group !== 'all');
+
     if (store_id) {
-      whereCondition.order = { store: { id: store_id } };
+      query.andWhere('store.id = :storeId', { storeId: store_id });
     }
 
-    const [invoices, total] = await this.invoiceRepository.findAndCount({
-      where: whereCondition,
-      relations: [
-        'order',
-        'invoice_items',
-        'invoice_items.order_item',
-        'invoice_items.order_item.product',
-        'order.customer',
-        'order.store',
-      ],
-      order: { id: 'DESC' },
-      skip: (page - 1) * limit,
-      take: limit,
-    });
+    if (filters?.status?.length) {
+      query.andWhere('invoice.status IN (:...status)', {
+        status: filters.status,
+      });
+    }
+
+    if (filters?.from_date && filters?.to_date) {
+      query.andWhere('invoice.created_at BETWEEN :from_date AND :to_date', {
+        from_date: filters.from_date,
+        to_date: filters.to_date,
+      });
+    }
+
+    if (filters?.search) {
+      const search = `%${filters.search.toLowerCase()}%`;
+      query.andWhere(
+        `(LOWER(CAST("order"."order_code" AS TEXT)) LIKE :search OR
+        LOWER(CAST("invoice"."code" AS TEXT)) LIKE :search OR
+        LOWER("customer"."name") LIKE :search OR
+        LOWER("order"."payment_method") LIKE :search OR
+        LOWER("invoice"."status") LIKE :search)`,
+        { search },
+      );
+    }
+
+    if (shouldPaginate && (!group || group !== 'all')) {
+      query.skip((page - 1) * limit).take(limit);
+    }
+
+    query.orderBy('invoice.id', 'DESC');
+    const [invoices, total] = await query.getManyAndCount();
 
     if (invoices.length === 0) {
       return new ResponseDto(false, 'No invoices found', 404, []);
@@ -556,12 +607,14 @@ export class InvoicesService {
 
     const result = await DtoFactory.invoiceListDtoArray(invoices);
 
-    return new ResponseDto(true, 'Invoices retrieved successfully', 200, {
+    return new ResponseDto(true, 'Orders retrieved successfully', 200, {
       invoice: result,
       total,
-      page,
-      limit,
-      totalPages: Math.ceil(total / limit),
+      ...(shouldPaginate && {
+        page,
+        limit,
+        totalPages: Math.ceil(total / limit),
+      }),
     });
   }
 
@@ -576,7 +629,10 @@ export class InvoicesService {
         'cancel_reason',
         'invoice_items.return_reason',
         'order.customer',
-        'order.shipping_address',
+        'order.timeline',
+        'order.timeline.store',
+        'order.timeline.invoice',
+        'order.timeline.order',
       ],
     });
 
@@ -587,6 +643,39 @@ export class InvoicesService {
     const result = await DtoFactory.invoiceDto(invoice);
 
     return new ResponseDto(true, 'Invoice retrieved successfully', 200, result);
+  }
+
+  // Optimized lightweight version for better performance
+  async findOneLightweight(id: number): Promise<ResponseDto<any>> {
+    try {
+      // Get invoice with selective data loading for better performance
+      const invoice = await this.invoiceRepository
+        .createQueryBuilder('invoice')
+        .leftJoinAndSelect('invoice.order', 'order')
+        .leftJoinAndSelect('order.customer', 'customer')
+        .leftJoinAndSelect('invoice.cancel_reason', 'cancel_reason')
+        .leftJoinAndSelect('order.store', 'store')
+        .leftJoinAndSelect('invoice.invoice_items', 'invoice_items')
+        .leftJoinAndSelect('invoice_items.order_item', 'order_item')
+        .leftJoinAndSelect('order_item.product', 'product')
+        .leftJoinAndSelect('invoice_items.return_reason', 'return_reason')
+        .leftJoinAndSelect('order.timeline', 'timeline')
+        .where('invoice.id = :id', { id })
+        .getOne();
+
+      if (!invoice) {
+        return new ResponseDto(false, 'Invoice not found', 404);
+      }
+
+      // Transform using existing factory method
+      const result = await DtoFactory.invoiceDto(invoice);
+
+      return new ResponseDto(true, 'Invoice retrieved successfully', 200, result);
+
+    } catch (error) {
+      console.error('Error fetching invoice (lightweight):', error);
+      return new ResponseDto(false, 'Failed to fetch invoice details', 500);
+    }
   }
 
   async updateStatus(
@@ -614,7 +703,7 @@ export class InvoicesService {
       'packed',
       'agent-assigned',
       'picked',
-      'out-of-delivery',
+      'out-for-delivery',
       'delivered',
       'cancelled',
     ];
@@ -640,14 +729,26 @@ export class InvoicesService {
           400,
         );
       }
-      const currentIndex = normalStatusFlow.indexOf(currentStatus);
-      const newIndex = normalStatusFlow.indexOf(newStatus);
 
-      if (['cancelled', 'delivered'].includes(currentStatus)) {
-        return new ResponseDto(false, 'Invoice already in final status', 400);
-      }
-      if (newIndex < currentIndex) {
-        return new ResponseDto(false, 'Cannot move to a previous status', 400);
+      // Define allowed transitions for each normal status
+      const allowedTransitions = {
+        'billed': ['packed'],
+        'packed': ['agent-assigned', 'picked', 'out-for-delivery', 'delivered'],
+        'agent-assigned': ['picked', 'out-for-delivery', 'delivered'],
+        'picked': ['out-for-delivery', 'delivered'],
+        'out-for-delivery': ['delivered'],
+        'delivered': [], // No transitions allowed from delivered
+        'cancelled': [] // No transitions allowed from cancelled
+      };
+
+      // Check if the transition is allowed
+      const allowedNextStatuses = allowedTransitions[currentStatus] || [];
+      if (!allowedNextStatuses.includes(newStatus)) {
+        return new ResponseDto(
+          false,
+          `Cannot transition from '${currentStatus}' to '${newStatus}'. Allowed transitions: ${allowedNextStatuses.join(', ') || 'none'}`,
+          400,
+        );
       }
     } else if (returnStatusFlow.includes(currentStatus)) {
       if (!returnStatusFlow.includes(newStatus)) {
@@ -657,22 +758,24 @@ export class InvoicesService {
           400,
         );
       }
-      const currentIndex = returnStatusFlow.indexOf(currentStatus);
-      const newIndex = returnStatusFlow.indexOf(newStatus);
 
-      if (
-        ['rejected', 'liquidated', 'return-delivered'].includes(currentStatus)
-      ) {
+      // Define allowed transitions for each return status
+      const allowedTransitions = {
+        'created': ['approved', 'liquidated', 'rejected'],
+        'approved': ['return-pick-failed', 'return-picked'],
+        'return-pick-failed': ['return-picked'],
+        'return-picked': ['return-delivered'],
+        'return-delivered': [], // No reversal allowed
+        'rejected': [], // No reversal allowed
+        'liquidated': [] // No reversal allowed
+      };
+
+      // Check if the transition is allowed
+      const allowedNextStatuses = allowedTransitions[currentStatus] || [];
+      if (!allowedNextStatuses.includes(newStatus)) {
         return new ResponseDto(
           false,
-          'Return invoice already in final status',
-          400,
-        );
-      }
-      if (newIndex < currentIndex) {
-        return new ResponseDto(
-          false,
-          'Cannot move to a previous return status',
+          `Cannot transition from '${currentStatus}' to '${newStatus}'. Allowed transitions: ${allowedNextStatuses.join(', ') || 'none'}`,
           400,
         );
       }
@@ -854,4 +957,127 @@ export class InvoicesService {
 
     return { product, variant, addon };
   }
+
+  async findByOrderId(orderId: number) {
+    const invoice = await this.invoiceRepository
+      .createQueryBuilder('invoice')
+      .leftJoinAndSelect('invoice.order', 'order')
+      .leftJoinAndSelect('invoice.invoice_items', 'invoice_items')
+      .leftJoinAndSelect('invoice_items.order_item', 'order_item')
+      .leftJoinAndSelect('order_item.product', 'product')
+      .leftJoinAndSelect('invoice.cancel_reason', 'cancel_reason')
+      .leftJoinAndSelect('invoice_items.return_reason', 'return_reason')
+      .leftJoinAndSelect('order.customer', 'customer')
+      .leftJoinAndSelect('customer.billing_address', 'billing_address')
+      .leftJoinAndSelect('order.shipping_address', 'shipping_address')
+      .leftJoinAndSelect('order.timeline', 'timeline')
+      .leftJoinAndSelect('timeline.store', 'store')
+      .where('order.id = :orderId', { orderId })
+      .orderBy('invoice.created_at', 'DESC')
+      .getMany();
+
+    if (!invoice) {
+      return new ResponseDto(false, 'Invoice not found', 404);
+    }
+
+    const result = await DtoFactory.invoiceDtoArray(invoice);
+
+    return new ResponseDto(true, 'Invoice retrieved successfully', 200, result);
+  }
+
+  async generateInvoicePdfById(invoiceId: number): Promise<string> {
+    const invoice = await this.invoiceRepository
+      .createQueryBuilder('invoice')
+      .leftJoinAndSelect('invoice.order', 'order')
+      .leftJoinAndSelect('invoice.invoice_items', 'invoice_items')
+      .leftJoinAndSelect('invoice_items.order_item', 'order_item')
+      .leftJoinAndSelect('order_item.product', 'product')
+      .leftJoinAndSelect('invoice.cancel_reason', 'cancel_reason')
+      .leftJoinAndSelect('invoice_items.return_reason', 'return_reason')
+      .leftJoinAndSelect('order.customer', 'customer')
+      .where('invoice.id = :invoiceId', { invoiceId })
+      .getOne();
+
+    if (!invoice) {
+      throw new Error(`Invoice not found for id: ${invoiceId}`);
+    }
+
+    const order = invoice.order;
+    const isCancelled = !!invoice.cancel_reason;
+
+    const data: InvoiceData = {
+      store_logo: (order.store_data as any)?.logo,
+      store_name: (order.store_data as any)?.name,
+      address: {
+        address1: (order.store_data as any)?.address?.address1,
+        address2: (order.store_data as any)?.address?.address2,
+        address3: (order.store_data as any)?.address?.address3,
+        pincode: (order.store_data as any)?.address?.pincode,
+      },
+      gstin: (order.store_data as any)?.gst_no,
+      fssai: (order.store_data as any)?.fssai_no,
+
+      // customer info
+      sold_by: order.customer?.name,
+      // Use order-time address snapshots for historical accuracy
+      bill_to: {
+        address1: order.billing_address_snapshot?.address1 || '',
+        address2: order.billing_address_snapshot?.address2 || '',
+        address3: order.billing_address_snapshot?.address3 || '',
+        city: order.billing_address_snapshot?.city || '',
+        state: order.billing_address_snapshot?.state || '',
+        pincode: order.billing_address_snapshot?.pincode || '',
+      },
+      customer_contact: order.billing_address_snapshot?.phone || order.customer?.phone,
+
+      ship_to: {
+        address1: order.shipping_address_snapshot?.address1 || '',
+        address2: order.shipping_address_snapshot?.address2 || '',
+        address3: order.shipping_address_snapshot?.address3 || '',
+        city: order.shipping_address_snapshot?.city || '',
+        state: order.shipping_address_snapshot?.state || '',
+        pincode: order.shipping_address_snapshot?.pincode || '',
+      },
+
+      // invoice/order meta
+      order_code: order.order_code,
+      order_date: format(new Date(order.created_at), 'yyyy-MM-dd HH:mm:ss'),
+      invoice_code: invoice.code,
+      invoice_date: format(new Date(invoice.created_at), 'yyyy-MM-dd HH:mm:ss'),
+      canceled: isCancelled,
+      cancel_reason: isCancelled ? invoice.cancel_reason.reason : null,
+      returned: invoice.invoice_items.some(item => item.return_reason),
+      return_reason: invoice.invoice_items.find(item => item.return_reason)?.return_reason?.reason ?? undefined,
+      payment_status: order.payment_status,
+      // items
+      total_items: invoice.invoice_items.length,
+      items: invoice.invoice_items.map((invItem, index) => {
+        const orderItem = invItem.order_item;
+        return {
+          sl_no: index + 1,
+          product: orderItem.product_name,
+          mrp: orderItem.original_price,
+          selling_price: orderItem.price,
+          quantity: orderItem.quantity,
+          total_amount: (orderItem.price * orderItem.quantity).toFixed(2),
+        };
+      }),
+
+      // totals
+      payment_method: order.payment_method,
+      sub_total: order.sub_total,
+      cgst: order.cgst,
+      sgst: order.sgst,
+      delivery_charges: order.shipping_charge,
+      total: order.total_amount,
+      amount_in_words: toWords(order.total_amount) + ' only',
+    };
+
+    const pdf = new PdfService();
+    const outputPath = path.resolve(process.cwd(), "out", "invoice.pdf");
+    await pdf.generatePdfFromTemplate("invoice", data, undefined, outputPath);
+
+    return outputPath;
+  }
 }
+

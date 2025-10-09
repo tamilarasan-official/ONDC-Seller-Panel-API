@@ -1,3 +1,4 @@
+import { Optional } from '@nestjs/common';
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayNotEmpty,
@@ -11,6 +12,11 @@ import {
 } from 'class-validator';
 
 class VariantDto {
+  @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  id?: number;
+
   @IsString()
   @IsNotEmpty()
   name: string;
@@ -45,4 +51,9 @@ export class CreateAttributeDto {
   @ValidateNested({ each: true })
   @Type(() => VariantDto)
   variants?: VariantDto[];
+
+  @IsNumber()
+  @IsOptional()
+  @Type(() => Number)
+  store_id: number;
 }

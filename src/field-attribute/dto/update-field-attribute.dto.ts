@@ -42,7 +42,6 @@ export class UpdateFieldDto {
   @IsNumber()
   @Type(() => Number)
   parent_id?: number;
-
 }
 
 export class UpdateFieldAttributeDto {

@@ -22,35 +22,34 @@ export class Customer {
   @Index()
   name: string;
 
-  @Column({ type: 'varchar', length: 255, nullable: false })
-  email: string;
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  display_name?: string;
+
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  email?: string;
 
   @Column({ type: 'varchar', length: 15, nullable: false })
   phone: string;
 
   @OneToMany(() => Order, (order) => order.customer, {
-    cascade: true,
-    eager: true,
+    cascade: ['insert', 'update'],
   })
   orders: Order[];
 
-  @OneToOne(
+  @OneToMany(
     () => CustomerBillingAddress,
     (billingAddress) => billingAddress.customer,
     {
-      cascade: true,
-      eager: true,
+      cascade: ['insert', 'update'],
     },
   )
-  @JoinColumn({ name: 'billing_address_id' })
-  billing_address: CustomerBillingAddress;
+  billing_address: CustomerBillingAddress[];
 
   @OneToMany(
     () => CustomerShippingAddress,
     (shippingAddress) => shippingAddress.customer,
     {
-      cascade: true,
-      eager: true,
+      cascade: ['insert', 'update'],
     },
   )
   shipping_address: CustomerShippingAddress[];

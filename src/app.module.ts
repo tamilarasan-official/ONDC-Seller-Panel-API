@@ -29,8 +29,10 @@ import { OndcModule } from './ondc/ondc.module';
 import { SettlementsModule } from './settlements/settlements.module';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { MapsModule } from './maps/maps.module';
+import { FiltersModule } from './filters/filters.module';
+import { OtpModule } from './otp/otp.module';
+import { NotificationsModule } from './notifications/notifications.module';
 import 'dotenv/config';
-
 
 @Module({
   imports: [
@@ -79,7 +81,7 @@ import 'dotenv/config';
         password: configService.get<string>('POSTGRES_PASSWORD'),
         database: configService.get<string>('POSTGRES_DB'),
         entities: [join(__dirname, '**/*.entity{.ts,.js}')],
-        synchronize: false
+        synchronize: false,
       }),
     }),
     CategoryModule,
@@ -104,8 +106,11 @@ import 'dotenv/config';
     SettlementsModule,
     DashboardModule,
     MapsModule,
+    FiltersModule,
+    OtpModule,
+    NotificationsModule,
   ],
   controllers: [AppController],
   providers: [AppService],
 })
-export class AppModule { }
+export class AppModule {}
