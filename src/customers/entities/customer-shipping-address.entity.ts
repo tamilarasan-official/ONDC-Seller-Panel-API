@@ -3,12 +3,10 @@ import {
   CreateDateColumn,
   Entity,
   ManyToOne,
-  OneToOne,
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
 import { Customer } from './customer.entity';
-import { Order } from 'src/orders/entities/order.entity';
 
 @Entity()
 export class CustomerShippingAddress {
@@ -41,12 +39,6 @@ export class CustomerShippingAddress {
     onDelete: 'CASCADE',
   })
   customer: Customer;
-
-  @OneToOne(() => Order, (order) => order.shipping_address, {
-    nullable: false,
-    onDelete: 'CASCADE',
-  })
-  order: Order;
 
   @CreateDateColumn({ type: 'timestamp' })
   created_at: Date;

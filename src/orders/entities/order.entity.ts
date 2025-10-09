@@ -91,15 +91,39 @@ export class Order {
   @Column({ type: 'decimal', precision: 10, scale: 2, nullable: false })
   total_amount: number;
 
-  @OneToOne(
-    () => CustomerShippingAddress,
-    (shippingAddress) => shippingAddress.order,
-    {
-      cascade: true,
-    },
-  )
+  @ManyToOne(() => CustomerShippingAddress, {
+    nullable: false,
+    onDelete: 'RESTRICT', // Prevent address deletion if used in orders
+  })
   @JoinColumn({ name: 'shipping_address_id' })
   shipping_address: CustomerShippingAddress;
+
+  // Address snapshots - preserve exact address data at order time
+  @Column({ type: 'jsonb', nullable: false })
+  billing_address_snapshot: {
+    name: string;
+    email: string;
+    phone: string;
+    address1: string;
+    address2: string;
+    address3: string;
+    city: string;
+    state: string;
+    pincode: string;
+  };
+
+  @Column({ type: 'jsonb', nullable: false })
+  shipping_address_snapshot: {
+    name: string;
+    email: string;
+    phone: string;
+    address1: string;
+    address2: string;
+    address3: string;
+    city: string;
+    state: string;
+    pincode: string;
+  };
 
   @OneToMany(() => Invoice, (invoice) => invoice.order, {
     cascade: true,

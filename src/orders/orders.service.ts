@@ -183,11 +183,19 @@ export class OrdersService {
 
       const preparation_time = isFoodStore ? store.config.order_preparation_time : '';
 
+      // Handle shipping address - reuse existing or create new
+      let shippingAddress = await this.findOrCreateShippingAddress(
+        queryRunner, 
+        customer, 
+        createOrderDto.shipping
+      );
+
       // Create order
       const order = queryRunner.manager.create(Order, {
         ...createOrderDto,
         store,
         customer,
+        shipping_address: shippingAddress,
         store_data: {
           name: store.name,
           logo: store.logo,
@@ -211,6 +219,29 @@ export class OrdersService {
         sgst: 0,
         igst: 0,
         total_amount: 0,
+        // Store address snapshots at order time for historical accuracy
+        billing_address_snapshot: {
+          name: createOrderDto.billing.name,
+          email: createOrderDto.billing.email || '',
+          phone: createOrderDto.billing.phone,
+          address1: createOrderDto.billing.address.address1,
+          address2: createOrderDto.billing.address.address2,
+          address3: createOrderDto.billing.address.address3,
+          city: createOrderDto.billing.address.city,
+          state: createOrderDto.billing.address.state,
+          pincode: createOrderDto.billing.address.pincode,
+        },
+        shipping_address_snapshot: {
+          name: createOrderDto.shipping.name,
+          email: createOrderDto.shipping.email || '',
+          phone: createOrderDto.shipping.phone,
+          address1: createOrderDto.shipping.address.address1,
+          address2: createOrderDto.shipping.address.address2,
+          address3: createOrderDto.shipping.address.address3,
+          city: createOrderDto.shipping.address.city,
+          state: createOrderDto.shipping.address.state,
+          pincode: createOrderDto.shipping.address.pincode,
+        },
       });
 
       await queryRunner.manager.save(order);
@@ -254,53 +285,6 @@ export class OrdersService {
           await queryRunner.manager.save(billingAddress);
         }
       }
-
-      // Handle shipping address - reuse existing or create new
-      let shippingAddress = await queryRunner.manager.findOne(CustomerShippingAddress, {
-        where: {
-          customer: { id: customer.id },
-          address1: createOrderDto.shipping.address.address1,
-          city: createOrderDto.shipping.address.city,
-          state: createOrderDto.shipping.address.state,
-          pincode: createOrderDto.shipping.address.pincode,
-        },
-      });
-
-      if (!shippingAddress) {
-        // Mark previous shipping addresses as non-primary
-        await queryRunner.manager.update(
-          CustomerShippingAddress,
-          { customer: { id: customer.id }, is_primary: true },
-          { is_primary: false }
-        );
-
-        shippingAddress = queryRunner.manager.create(CustomerShippingAddress, {
-          ...createOrderDto.shipping.address,
-          customer,
-          order,
-          is_primary: true,
-        });
-        await queryRunner.manager.save(shippingAddress);
-      } else {
-        // Update the order reference for existing address
-        shippingAddress.order = order;
-        
-        // If address exists but not primary, make it primary
-        if (!shippingAddress.is_primary) {
-          // Mark previous primary as non-primary
-          await queryRunner.manager.update(
-            CustomerShippingAddress,
-            { customer: { id: customer.id }, is_primary: true },
-            { is_primary: false }
-          );
-          
-          shippingAddress.is_primary = true;
-        }
-        
-        await queryRunner.manager.save(shippingAddress);
-      }
-      
-      order.shipping_address = shippingAddress;
 
       // Create order items
       const orderItems = await Promise.all(
@@ -544,6 +528,9 @@ export class OrdersService {
 
       const savedOrder = await queryRunner.manager.save(order);
 
+      // Commit the transaction
+      await queryRunner.commitTransaction();
+
       // Auto-generate invoice if enabled
       if (store.config.is_auto_invoice) {
         const generateInvoiceDto: GenerateInvoiceDto = {
@@ -560,8 +547,6 @@ export class OrdersService {
         await this.generateInvoice(generateInvoiceDto);
       }
 
-      // Commit the transaction
-      await queryRunner.commitTransaction();
 
       // Send push notification to store users (after successful commit)
       try {
@@ -579,7 +564,6 @@ export class OrdersService {
       const orderData = await this.orderRepository
         .createQueryBuilder('order')
         .leftJoinAndSelect('order.customer', 'customer')
-        .leftJoinAndSelect('customer.billing_address', 'billing_address')
         .leftJoinAndSelect('order.order_items', 'order_items')
         .leftJoinAndSelect('order_items.product', 'product')
         .leftJoinAndSelect('order_items.product_variant', 'product_variant')
@@ -587,7 +571,6 @@ export class OrdersService {
         .leftJoinAndSelect('order_items.product_addon', 'product_addon')
         .leftJoinAndSelect('product_addon.product', 'addon_product')
         .leftJoinAndSelect('product_addon.addon', 'addon')
-        .leftJoinAndSelect('order.shipping_address', 'shipping_address')
         .where('order.id = :id', { id: savedOrder.id })
         .orderBy('order.id', 'DESC')
         .getOne();
@@ -1302,6 +1285,35 @@ export class OrdersService {
 
     const maxLength = Math.max(str1.length, str2.length);
     return (maxLength - matrix[str2.length][str1.length]) / maxLength;
+  }
+
+  private async findOrCreateShippingAddress(
+    queryRunner: any,
+    customer: Customer,
+    shippingDto: any
+  ): Promise<CustomerShippingAddress> {
+    // Find existing address
+    let shippingAddress = await queryRunner.manager.findOne(CustomerShippingAddress, {
+      where: {
+        customer: { id: customer.id },
+        address1: shippingDto.address.address1,
+        city: shippingDto.address.city,
+        state: shippingDto.address.state,
+        pincode: shippingDto.address.pincode,
+      },
+    });
+
+    if (!shippingAddress) {
+      // Create new address if not found
+      shippingAddress = queryRunner.manager.create(CustomerShippingAddress, {
+        ...shippingDto.address,
+        customer,
+        is_primary: false, // Don't auto-set as primary for reusable addresses
+      });
+      await queryRunner.manager.save(shippingAddress);
+    }
+
+    return shippingAddress;
   }
 
 }

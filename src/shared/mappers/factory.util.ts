@@ -230,7 +230,14 @@ export class DtoFactory {
       cgst: order.cgst,
       sgst: order.sgst,
       igst: order.igst,
-      customer: this.customerListDto(order.customer),
+      customer: {
+        id: order.customer.id,
+        name: order.customer.name,
+        email: order.customer.email || '',
+        phone: order.customer.phone,
+      },
+      shipping_address: order.shipping_address_snapshot,
+      billing_address: order.billing_address_snapshot,
       order_items: this.orderItemDtoArray(order.order_items),
     };
   }
@@ -276,7 +283,14 @@ export class DtoFactory {
       order_code: order.order_code,
       order_date: order.created_at.toISOString(),
       status: order.status,
-      customer: this.customerListDto(order.customer),
+      customer: {
+        id: order.customer.id,
+        name: order.customer.name,
+        email: order.customer.email || '',
+        phone: order.customer.phone,
+      },
+      billing_address: order.billing_address_snapshot,
+      shipping_address: order.shipping_address_snapshot,
       store_data: order.store_data,
       order_through: order.order_through,
       delivery_type: order.delivery_type,
@@ -293,7 +307,6 @@ export class DtoFactory {
       igst: order.igst,
       total_amount: order.total_amount,
       order_items: this.orderItemDtoArray(order.order_items),
-      shipping_address: this.customerShippingAddressDto(order.shipping_address),
     };
   }
 
@@ -384,10 +397,14 @@ export class DtoFactory {
       id: invoice.id,
       order_id: invoice.order.id,
       code: invoice.code,
-      customer: await this.customerListDto(invoice.order.customer),
-      shipping: await this.customerShippingAddressDto(
-        invoice.order.shipping_address,
-      ),
+      customer: {
+        id: invoice.order.customer.id,
+        name: invoice.order.customer.name,
+        email: invoice.order.customer.email || '',
+        phone: invoice.order.customer.phone
+      },
+      shipping_address: invoice.order.shipping_address_snapshot,
+      billing_address: invoice.order.billing_address_snapshot,
       store: invoice.order.store_data,
       payment_method: invoice.order.payment_method,
       invoice_date: invoice.created_at,
@@ -425,7 +442,6 @@ export class DtoFactory {
     return {
       id: invoice.id,
       order_id: invoice.order.id,
-      customer_name: this.customerListDto(invoice.order.customer).name,
       payment_method: invoice.order.payment_method,
       invoice_date: invoice.created_at,
       status: invoice.status,
@@ -436,8 +452,14 @@ export class DtoFactory {
       cgst: summary.cgst,
       sgst: summary.sgst,
       items: await Promise.all(invoiceItems.map((item) => this.invoiceItemDto(item))),
-      customer: this.customerListDto(invoice.order.customer),
-      shipping: this.customerShippingAddressDto(invoice.order.shipping_address),
+      customer: {
+        id: invoice.order.customer.id,
+        name: invoice.order.customer.name,
+        email: invoice.order.customer.email || '',
+        phone: invoice.order.customer.phone
+      },
+      shipping_address: invoice.order.shipping_address_snapshot,
+      billing_address: invoice.order.billing_address_snapshot,
       total_amount: summary.total,
       cancel_reason: this.orderCancelReasonDto(invoice.cancel_reason),
       preparation_time: invoice.preparation_time,
