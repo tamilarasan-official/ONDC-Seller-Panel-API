@@ -13,6 +13,11 @@ import {
 import { UsersService } from './users.service';
 import { ChangePasswordDto, CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
+import { 
+  WebDeletionRequestDto, 
+  ReviewDeletionRequestDto 
+} from './dto/account-deletion-request.dto';
+import { DeletionRequestStatus } from './entities/account-deletion-request.entity';
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 
 @Controller('users')
@@ -76,5 +81,50 @@ export class UsersController {
   @Patch('auth/profile-update')
   updateProfile(@Req() req, @Body() updateUserDto: UpdateUserDto) {
     return this.usersService.updateProfile(req.user, updateUserDto);
+  }
+
+  @Delete('account/:id/delete')
+  @UseGuards(JwtAuthGuard)
+  accountDelete(@Param('id') id: string, @Req() req) {
+    return this.usersService.accountDelete(+id, req.user);
+  }
+
+  // Account Deletion Request Endpoints
+
+  @Post('request-account-deletion')
+  requestAccountDeletion(@Body() webDeletionDto: WebDeletionRequestDto, @Req() req) {
+    return this.usersService.requestAccountDeletionWeb(webDeletionDto, req);
+  }
+
+  @Get('deletion-requests')
+  @UseGuards(JwtAuthGuard)
+  getAllDeletionRequests(
+    @Query('page') page: string = '1',
+    @Query('limit') limit: string = '10',
+    @Query('status') status?: DeletionRequestStatus
+  ) {
+    return this.usersService.getAllDeletionRequests(+page, +limit, status);
+  }
+
+  @Patch('deletion-requests/:id/review')
+  @UseGuards(JwtAuthGuard)
+  reviewDeletionRequest(
+    @Param('id') id: string,
+    @Body() reviewDto: ReviewDeletionRequestDto,
+    @Req() req
+  ) {
+    return this.usersService.reviewDeletionRequest(+id, reviewDto, req.user);
+  }
+
+  @Get('deletion-requests/:id')
+  @UseGuards(JwtAuthGuard)
+  getDeletionRequestById(@Param('id') id: string) {
+    return this.usersService.getDeletionRequestById(+id);
+  }
+
+  @Get('my-deletion-requests')
+  @UseGuards(JwtAuthGuard)
+  getUserDeletionRequests(@Req() req) {
+    return this.usersService.getUserDeletionRequests(req.user.id);
   }
 }

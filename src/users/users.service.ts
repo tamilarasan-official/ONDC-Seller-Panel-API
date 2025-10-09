@@ -15,6 +15,12 @@ import { MailService } from 'src/shared/mail.service';
 import { ConfigService } from '@nestjs/config';
 import { OtpService } from '../otp/otp.service';
 import { OtpPurpose } from '../otp/entities/otp-verification.entity';
+import { AccountDeletionRequest, DeletionRequestStatus, DeletionRequestSource } from './entities/account-deletion-request.entity';
+import { 
+  WebDeletionRequestDto, 
+  ReviewDeletionRequestDto,
+  DeletionRequestResponseDto 
+} from './dto/account-deletion-request.dto';
 
 @Injectable()
 export class UsersService {
@@ -27,6 +33,8 @@ export class UsersService {
     private readonly roleRepository: Repository<Role>,
     @InjectRepository(Store)
     private readonly storeRepository: Repository<Store>,
+    @InjectRepository(AccountDeletionRequest)
+    private readonly deletionRequestRepository: Repository<AccountDeletionRequest>,
     private dataSource: DataSource,
     private readonly mailService: MailService,
     private readonly configService: ConfigService,
@@ -492,5 +500,264 @@ export class UsersService {
     await this.userRepository.save(profile);
 
     return new ResponseDto(true, 'Profile updated successfully', 200);
+  }
+
+  async accountDelete(userId: number, currentUser: any) {
+    // Security check: Only allow users to delete their own account or admin users
+    if (currentUser.id !== userId && !this.isAdmin(currentUser.roles)) {
+      return new ResponseDto(false, 'Unauthorized to delete this account', 403);
+    }
+
+    // Use transaction for atomicity
+    return await this.dataSource.transaction(async (manager) => {
+      // Find the user to delete
+      const user = await manager.findOne(User, {
+        where: { id: userId, status: 'active' },
+        relations: ['stores', 'roles']
+      });
+
+      if (!user) {
+        return new ResponseDto(false, 'User not found or already deleted', 404);
+      }
+
+      // Prevent deletion of the last admin user
+      if (this.isAdmin(user.roles)) {
+        const adminCount = await manager.count(User, {
+          where: { status: 'active' },
+          relations: ['roles']
+        });
+        
+        // This is a simplified check - you might want more sophisticated logic
+        if (adminCount <= 1) {
+          return new ResponseDto(false, 'Cannot delete the last admin user', 400);
+        }
+      }
+
+      // Perform soft deletion
+      await this.performAccountDeletion(manager, user);
+
+      return new ResponseDto(true, 'Account deleted successfully', 200);
+    });
+  }
+
+  private async performAccountDeletion(manager: any, user: User) {
+    const deletionTimestamp = new Date();
+    
+    // 1. Soft delete user account (anonymize sensitive data)
+    await manager.update(User, user.id, {
+      status: 'deleted',
+      email: `deleted_${user.id}_${Date.now()}@deleted.local`,
+      phone_number: null,
+      password: 'DELETED',
+      reset_token: null,
+      last_login_at: null,
+      max_attempt: null,
+      updated_at: deletionTimestamp
+    });
+
+    // 2. Remove user-store associations
+    await manager.delete(UserStore, { user: { id: user.id } });
+
+    // 3. Remove user-role associations
+    await manager.query(
+      'DELETE FROM user_roles WHERE user_id = $1',
+      [user.id]
+    );
+
+    // 4. Log deletion for audit purposes (if you have audit logging)
+    try {
+      // This assumes you have some form of audit logging
+      // Adjust based on your actual audit system
+      console.log(`Account deleted: User ID ${user.id}, Email: ${user.email}, Time: ${deletionTimestamp}`);
+    } catch (error) {
+      console.error('Error logging account deletion:', error);
+      // Don't fail the deletion process for logging errors
+    }
+  }
+
+  private isAdmin(roles: Role[]): boolean {
+    // Check if user has admin role - adjust based on your role system
+    return roles && roles.some(role => 
+      role.name.toLowerCase().includes('admin') || 
+      role.name.toLowerCase().includes('super')
+    );
+  }
+
+  // Account Deletion Request Methods
+
+  async requestAccountDeletionWeb(webDeletionDto: WebDeletionRequestDto, req: any) {
+    const { email, phone_number, reason } = webDeletionDto;
+
+    // Find user by both email and phone number (both must match)
+    const user = await this.userRepository.findOne({
+      where: { 
+        email, 
+        phone_number, 
+        status: 'active' 
+      }
+    });
+
+    if (!user) {
+      return new ResponseDto(false, 'User not found with the provided email and phone number combination', 404);
+    }
+
+    // Check if there's already a pending request
+    const existingRequest = await this.deletionRequestRepository.findOne({
+      where: { 
+        user: { id: user.id }, 
+        status: DeletionRequestStatus.PENDING 
+      }
+    });
+
+    if (existingRequest) {
+      return new ResponseDto(false, 'You already have a pending deletion request', 400);
+    }
+
+    // Create deletion request
+    const deletionRequest = this.deletionRequestRepository.create({
+      user,
+      reason,
+      source: DeletionRequestSource.WEB,
+      ip_address: req.ip || req.connection?.remoteAddress,
+      user_agent: req.get('User-Agent'),
+    });
+
+    await this.deletionRequestRepository.save(deletionRequest);
+
+    return new ResponseDto(
+      true, 
+      'Account deletion request submitted successfully. We will notify you once the deletion request is approved by our team.',
+      200,
+      {
+        request_id: deletionRequest.id,
+        status: deletionRequest.status,
+        submitted_at: deletionRequest.created_at
+      }
+    );
+  }
+
+
+  async getAllDeletionRequests(page: number = 1, limit: number = 10, status?: DeletionRequestStatus) {
+    const queryBuilder = this.deletionRequestRepository
+      .createQueryBuilder('request')
+      .leftJoinAndSelect('request.user', 'user')
+      .leftJoinAndSelect('request.reviewed_by', 'reviewer')
+      .orderBy('request.created_at', 'DESC');
+
+    if (status) {
+      queryBuilder.where('request.status = :status', { status });
+    }
+
+    const [requests, total] = await queryBuilder
+      .skip((page - 1) * limit)
+      .take(limit)
+      .getManyAndCount();
+
+    const formattedRequests = requests.map(request => this.formatDeletionRequest(request));
+
+    return new ResponseDto(true, 'Deletion requests retrieved successfully', 200, {
+      requests: formattedRequests,
+      pagination: {
+        current_page: page,
+        per_page: limit,
+        total,
+        total_pages: Math.ceil(total / limit)
+      }
+    });
+  }
+
+  async reviewDeletionRequest(requestId: number, reviewDto: ReviewDeletionRequestDto, currentUser: any) {
+    const request = await this.deletionRequestRepository.findOne({
+      where: { id: requestId },
+      relations: ['user', 'reviewed_by']
+    });
+
+    if (!request) {
+      return new ResponseDto(false, 'Deletion request not found', 404);
+    }
+
+    if (request.status !== DeletionRequestStatus.PENDING) {
+      return new ResponseDto(false, 'This request has already been reviewed', 400);
+    }
+
+    // Update request with review
+    request.status = reviewDto.status;
+    request.admin_notes = reviewDto.admin_notes;
+    request.reviewed_by = { id: currentUser.id } as User;
+    request.reviewed_at = new Date();
+
+    // If approved, proceed with account deletion
+    if (reviewDto.status === DeletionRequestStatus.APPROVED) {
+      await this.dataSource.transaction(async (manager) => {
+        // Perform account deletion
+        await this.performAccountDeletion(manager, request.user);
+        
+        // Mark request as completed
+        request.status = DeletionRequestStatus.COMPLETED;
+        request.completed_at = new Date();
+        
+        await manager.save(AccountDeletionRequest, request);
+      });
+
+      return new ResponseDto(true, 'Deletion request approved and account deleted successfully', 200);
+    } else {
+      await this.deletionRequestRepository.save(request);
+      return new ResponseDto(true, 'Deletion request reviewed successfully', 200);
+    }
+  }
+
+  async getDeletionRequestById(requestId: number) {
+    const request = await this.deletionRequestRepository.findOne({
+      where: { id: requestId },
+      relations: ['user', 'reviewed_by']
+    });
+
+    if (!request) {
+      return new ResponseDto(false, 'Deletion request not found', 404);
+    }
+
+    return new ResponseDto(true, 'Deletion request retrieved successfully', 200, 
+      this.formatDeletionRequest(request)
+    );
+  }
+
+  async getUserDeletionRequests(userId: number) {
+    const requests = await this.deletionRequestRepository.find({
+      where: { user: { id: userId } },
+      relations: ['reviewed_by'],
+      order: { created_at: 'DESC' }
+    });
+
+    const formattedRequests = requests.map(request => this.formatDeletionRequest(request));
+
+    return new ResponseDto(true, 'User deletion requests retrieved successfully', 200, {
+      requests: formattedRequests
+    });
+  }
+
+  private formatDeletionRequest(request: AccountDeletionRequest): DeletionRequestResponseDto {
+    return {
+      id: request.id,
+      user: {
+        id: request.user.id,
+        name: request.user.name,
+        email: request.user.email,
+        phone_number: request.user.phone_number
+      },
+      reason: request.reason,
+      status: request.status,
+      source: request.source,
+      ip_address: request.ip_address,
+      reviewed_by: request.reviewed_by ? {
+        id: request.reviewed_by.id,
+        name: request.reviewed_by.name,
+        email: request.reviewed_by.email
+      } : undefined,
+      admin_notes: request.admin_notes,
+      reviewed_at: request.reviewed_at,
+      completed_at: request.completed_at,
+      created_at: request.created_at,
+      updated_at: request.updated_at
+    };
   }
 }
