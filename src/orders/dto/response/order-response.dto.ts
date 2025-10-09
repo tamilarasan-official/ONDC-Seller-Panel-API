@@ -1,5 +1,11 @@
 import { CustomerResponseDto } from 'src/customers/dto/response/customer-response.dto';
 
+class customer {
+  id: number;
+  name: string;
+  email: string;
+  phone: string;
+}
 export class OrderListResponseDto {
   id: number;
   order_date: Date;
@@ -18,8 +24,10 @@ export class OrderListResponseDto {
   cgst: number;
   sgst: number;
   igst: number;
-  customer: CustomerResponseDto;
+  customer: customer;
   order_items: OrderItemResponseDto[];
+  shipping_address: AddressResponseDto;
+  billing_address: AddressResponseDto;
 }
 
 export class ShippingAddressResponseDto {
@@ -30,6 +38,15 @@ export class ShippingAddressResponseDto {
   city: string;
   state: string;
   pincode: string;
+}
+
+class AddressResponseDto {
+  name: string;
+  email: string;
+  phone: string;
+  address1: string;
+  address2: string;
+  address3: string;
 }
 
 export class OrderItemResponseDto {
@@ -60,7 +77,9 @@ export class OrderResponseDto {
   order_code: string;
   order_date: string;
   status: string;
-  customer: CustomerResponseDto;
+  customer: customer;
+  shipping_address: AddressResponseDto;
+  billing_address: AddressResponseDto;
   store_data: object;
   order_items: OrderItemResponseDto[];
   order_through: string;
@@ -77,5 +96,4 @@ export class OrderResponseDto {
   sgst: number;
   igst: number;
   total_amount: number;
-  shipping_address: ShippingAddressResponseDto;
 }

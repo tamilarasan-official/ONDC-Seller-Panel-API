@@ -546,8 +546,6 @@ export class InvoicesService {
       .leftJoinAndSelect('invoice_items.order_item', 'order_item')
       .leftJoinAndSelect('order_item.product', 'product')
       .leftJoinAndSelect('order.customer', 'customer')
-      .leftJoinAndSelect('customer.billing_address', 'billing_address')
-      .leftJoinAndSelect('order.shipping_address', 'shipping_address')
       .leftJoinAndSelect('invoice.cancel_reason', 'cancel_reason')
       .leftJoinAndSelect('order.store', 'store');
 
@@ -631,7 +629,6 @@ export class InvoicesService {
         'cancel_reason',
         'invoice_items.return_reason',
         'order.customer',
-        'order.shipping_address',
         'order.timeline',
         'order.timeline.store',
         'order.timeline.invoice',
@@ -656,8 +653,6 @@ export class InvoicesService {
         .createQueryBuilder('invoice')
         .leftJoinAndSelect('invoice.order', 'order')
         .leftJoinAndSelect('order.customer', 'customer')
-        .leftJoinAndSelect('customer.billing_address', 'billing_address')
-        .leftJoinAndSelect('order.shipping_address', 'shipping_address')
         .leftJoinAndSelect('invoice.cancel_reason', 'cancel_reason')
         .leftJoinAndSelect('order.store', 'store')
         .leftJoinAndSelect('invoice.invoice_items', 'invoice_items')
@@ -734,14 +729,26 @@ export class InvoicesService {
           400,
         );
       }
-      const currentIndex = normalStatusFlow.indexOf(currentStatus);
-      const newIndex = normalStatusFlow.indexOf(newStatus);
 
-      if (['cancelled', 'delivered'].includes(currentStatus)) {
-        return new ResponseDto(false, 'Invoice already in final status', 400);
-      }
-      if (newIndex < currentIndex) {
-        return new ResponseDto(false, 'Cannot move to a previous status', 400);
+      // Define allowed transitions for each normal status
+      const allowedTransitions = {
+        'billed': ['packed'],
+        'packed': ['agent-assigned', 'picked', 'out-for-delivery', 'delivered'],
+        'agent-assigned': ['picked', 'out-for-delivery', 'delivered'],
+        'picked': ['out-for-delivery', 'delivered'],
+        'out-for-delivery': ['delivered'],
+        'delivered': [], // No transitions allowed from delivered
+        'cancelled': [] // No transitions allowed from cancelled
+      };
+
+      // Check if the transition is allowed
+      const allowedNextStatuses = allowedTransitions[currentStatus] || [];
+      if (!allowedNextStatuses.includes(newStatus)) {
+        return new ResponseDto(
+          false,
+          `Cannot transition from '${currentStatus}' to '${newStatus}'. Allowed transitions: ${allowedNextStatuses.join(', ') || 'none'}`,
+          400,
+        );
       }
     } else if (returnStatusFlow.includes(currentStatus)) {
       if (!returnStatusFlow.includes(newStatus)) {
@@ -751,22 +758,24 @@ export class InvoicesService {
           400,
         );
       }
-      const currentIndex = returnStatusFlow.indexOf(currentStatus);
-      const newIndex = returnStatusFlow.indexOf(newStatus);
 
-      if (
-        ['rejected', 'liquidated', 'return-delivered'].includes(currentStatus)
-      ) {
+      // Define allowed transitions for each return status
+      const allowedTransitions = {
+        'created': ['approved', 'liquidated', 'rejected'],
+        'approved': ['return-pick-failed', 'return-picked'],
+        'return-pick-failed': ['return-picked'],
+        'return-picked': ['return-delivered'],
+        'return-delivered': [], // No reversal allowed
+        'rejected': [], // No reversal allowed
+        'liquidated': [] // No reversal allowed
+      };
+
+      // Check if the transition is allowed
+      const allowedNextStatuses = allowedTransitions[currentStatus] || [];
+      if (!allowedNextStatuses.includes(newStatus)) {
         return new ResponseDto(
           false,
-          'Return invoice already in final status',
-          400,
-        );
-      }
-      if (newIndex < currentIndex) {
-        return new ResponseDto(
-          false,
-          'Cannot move to a previous return status',
+          `Cannot transition from '${currentStatus}' to '${newStatus}'. Allowed transitions: ${allowedNextStatuses.join(', ') || 'none'}`,
           400,
         );
       }
@@ -986,8 +995,6 @@ export class InvoicesService {
       .leftJoinAndSelect('invoice.cancel_reason', 'cancel_reason')
       .leftJoinAndSelect('invoice_items.return_reason', 'return_reason')
       .leftJoinAndSelect('order.customer', 'customer')
-      .leftJoinAndSelect('customer.billing_address', 'billing_address')
-      .leftJoinAndSelect('order.shipping_address', 'shipping_address')
       .where('invoice.id = :invoiceId', { invoiceId })
       .getOne();
 
@@ -1012,23 +1019,24 @@ export class InvoicesService {
 
       // customer info
       sold_by: order.customer?.name,
+      // Use order-time address snapshots for historical accuracy
       bill_to: {
-        address1: order.customer.billing_address?.[0]?.address1 || '',
-        address2: order.customer.billing_address?.[0]?.address2 || '',
-        address3: order.customer.billing_address?.[0]?.address3 || '',
-        city: order.customer.billing_address?.[0]?.city || '',
-        state: order.customer.billing_address?.[0]?.state || '',
-        pincode: order.customer.billing_address?.[0]?.pincode || '',
+        address1: order.billing_address_snapshot?.address1 || '',
+        address2: order.billing_address_snapshot?.address2 || '',
+        address3: order.billing_address_snapshot?.address3 || '',
+        city: order.billing_address_snapshot?.city || '',
+        state: order.billing_address_snapshot?.state || '',
+        pincode: order.billing_address_snapshot?.pincode || '',
       },
-      customer_contact: order.customer?.phone,
+      customer_contact: order.billing_address_snapshot?.phone || order.customer?.phone,
 
       ship_to: {
-        address1: order.shipping_address?.address1,
-        address2: order.shipping_address?.address2,
-        address3: order.shipping_address?.address3,
-        city: order.shipping_address?.city,
-        state: order.shipping_address?.state,
-        pincode: order.shipping_address?.pincode,
+        address1: order.shipping_address_snapshot?.address1 || '',
+        address2: order.shipping_address_snapshot?.address2 || '',
+        address3: order.shipping_address_snapshot?.address3 || '',
+        city: order.shipping_address_snapshot?.city || '',
+        state: order.shipping_address_snapshot?.state || '',
+        pincode: order.shipping_address_snapshot?.pincode || '',
       },
 
       // invoice/order meta
