@@ -11,7 +11,9 @@ describe('OrderCancelReasonsController', () => {
       providers: [OrderCancelReasonsService],
     }).compile();
 
-    controller = module.get<OrderCancelReasonsController>(OrderCancelReasonsController);
+    controller = module.get<OrderCancelReasonsController>(
+      OrderCancelReasonsController,
+    );
   });
 
   it('should be defined', () => {

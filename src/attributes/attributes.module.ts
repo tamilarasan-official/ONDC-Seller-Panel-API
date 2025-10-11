@@ -4,13 +4,12 @@ import { AttributesController } from './attributes.controller';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Variant } from './entities/variant.entity';
 import { Attribute } from './entities/attribute.entity';
+import { Store } from 'src/stores/entities/store.entity';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([
-    Variant, Attribute
-  ])],
+  imports: [TypeOrmModule.forFeature([Variant, Attribute, Store])],
   controllers: [AttributesController],
   providers: [AttributesService],
-  exports: [AttributesService]
+  exports: [AttributesService],
 })
 export class AttributesModule {}

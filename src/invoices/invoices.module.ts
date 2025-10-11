@@ -12,6 +12,7 @@ import { OrdersModule } from 'src/orders/orders.module';
 import { Product } from 'src/products/entities/product.entity';
 import { ProductVariant } from 'src/products/entities/product-variants.entity';
 import { ProductAddon } from 'src/products/entities/product-addon.entity';
+import { NotificationsModule } from 'src/notifications/notifications.module';
 
 @Module({
   imports: [
@@ -24,13 +25,13 @@ import { ProductAddon } from 'src/products/entities/product-addon.entity';
       OrderReturnReason,
       Product,
       ProductVariant,
-      ProductAddon
+      ProductAddon,
     ]),
     forwardRef(() => OrdersModule),
+    forwardRef(() => NotificationsModule),
   ],
   controllers: [InvoicesController],
   providers: [InvoicesService],
   exports: [InvoicesService],
 })
 export class InvoicesModule {}
-

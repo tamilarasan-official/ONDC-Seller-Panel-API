@@ -1,6 +1,14 @@
-import { Column, Entity, Index, OneToMany, PrimaryGeneratedColumn } from 'typeorm';
+import {
+  Column,
+  Entity,
+  Index,
+  ManyToOne,
+  OneToMany,
+  PrimaryGeneratedColumn,
+} from 'typeorm';
 import { Variant } from './variant.entity';
 import { CategoryAttribute } from 'src/category/entities/category-attribute.entity';
+import { Store } from 'src/stores/entities/store.entity';
 
 @Entity()
 export class Attribute {
@@ -26,10 +34,19 @@ export class Attribute {
   })
   variants: Variant[];
 
-  @OneToMany(() => CategoryAttribute, (categoryAttribute) => categoryAttribute.attribute, {
-    cascade: true,
-    eager: true,
-  })
+  @OneToMany(
+    () => CategoryAttribute,
+    (categoryAttribute) => categoryAttribute.attribute,
+    {
+      cascade: true,
+      eager: true,
+    },
+  )
   categoryAttributes: CategoryAttribute[];
-  
+
+  @ManyToOne(() => Store, (store) => store.attributes, {
+    onDelete: 'CASCADE',
+    nullable: true,
+  })
+  store: Store;
 }

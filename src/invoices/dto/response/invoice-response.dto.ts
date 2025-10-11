@@ -2,13 +2,30 @@ import { CustomerResponseDto } from 'src/customers/dto/response/customer-respons
 import { OrderCancelReasonResponseDto } from 'src/order-cancel-reasons/dto/response/order-cancel-reason-response.dto';
 import { OrderReturnReasonResponseDto } from 'src/order-return-reasons/dto/response/order-return-reason-response.dto';
 import { ShippingAddressResponseDto } from 'src/orders/dto/response/order-response.dto';
+import { AuditLogResponseDto } from 'src/audit-logs/dto/response/audit-log-response.dto';
 
+class customer {
+  id: number;
+  name: string;
+  email: string;
+  phone: string;
+}
+
+class AddressResponseDto {
+  name: string;
+  email: string;
+  phone: string;
+  address1: string;
+  address2: string;
+  address3: string;
+}
 export class InvoiceResponseDto {
   id: number;
   order_id: number;
   code: string;
-  customer: CustomerResponseDto;
-  shipping: ShippingAddressResponseDto;
+  customer: customer;
+  billing_address: AddressResponseDto;
+  shipping_address: AddressResponseDto;
   store: object;
   payment_method: string;
   invoice_date: Date;
@@ -24,13 +41,16 @@ export class InvoiceResponseDto {
   items: InvoiceItemResponseDto[];
   external_reference_value: string;
   is_from_buyer: boolean;
+  timeline: AuditLogResponseDto[];
+  preparation_time?: string;
 }
 
 export class InvoiceItemResponseDto {
   id: number;
   invoice_id: number;
   order_item_id: number;
-  product_id: number | string;;
+  product_type: string;
+  product_id: number | string;
   product_name: string;
   quantity: number;
   original_price: number;
@@ -49,9 +69,20 @@ export class InvoiceItemResponseDto {
 export class InvoiceListResponseDto {
   id: number;
   order_id: number;
-  customer_name: string;
+  customer: customer;
+  billing_address: AddressResponseDto;
+  shipping_address: AddressResponseDto;
   payment_method: string;
   invoice_date: Date;
   total_amount: number;
   status: string;
+  type: string;
+  sub_total: number;
+  tax_amount: number;
+  discount_amount: number;
+  cgst: number;
+  sgst: number;
+  items: InvoiceItemResponseDto[];
+  cancel_reason?: OrderCancelReasonResponseDto | null;
+  preparation_time?: string;
 }

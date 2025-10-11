@@ -13,6 +13,14 @@ import { Role } from 'src/roles/entities/role.entity';
 import { UserRole } from 'src/config/constants';
 import { MailService } from 'src/shared/mail.service';
 import { ConfigService } from '@nestjs/config';
+import { OtpService } from '../otp/otp.service';
+import { OtpPurpose } from '../otp/entities/otp-verification.entity';
+import { AccountDeletionRequest, DeletionRequestStatus, DeletionRequestSource } from './entities/account-deletion-request.entity';
+import { 
+  WebDeletionRequestDto, 
+  ReviewDeletionRequestDto,
+  DeletionRequestResponseDto 
+} from './dto/account-deletion-request.dto';
 
 @Injectable()
 export class UsersService {
@@ -25,10 +33,13 @@ export class UsersService {
     private readonly roleRepository: Repository<Role>,
     @InjectRepository(Store)
     private readonly storeRepository: Repository<Store>,
+    @InjectRepository(AccountDeletionRequest)
+    private readonly deletionRequestRepository: Repository<AccountDeletionRequest>,
     private dataSource: DataSource,
     private readonly mailService: MailService,
     private readonly configService: ConfigService,
-  ) {}
+    private readonly otpService: OtpService,
+  ) { }
 
   async create(createUserDto: CreateUserDto) {
     // const plainPassword = 'Store@Valar2025'
@@ -106,15 +117,28 @@ export class UsersService {
   }
 
   async createUser(createUserDto: CreateUserDto) {
+    // STEP 1: Verify OTP first before any database operations
+    const otpVerificationResult = await this.otpService.verifyOtp({
+      phone_number: createUserDto.phone_number,
+      otp: createUserDto.otp,
+      purpose: OtpPurpose.REGISTRATION,
+    });
+
+    if (!otpVerificationResult.success || !otpVerificationResult.verified) {
+      throw new ResponseDto(
+        false,
+        otpVerificationResult.message || 'OTP verification failed',
+        400,
+      );
+    }
+
+    // STEP 2: Continue with existing user creation logic
     const queryRunner = this.dataSource.createQueryRunner();
 
     await queryRunner.connect();
     await queryRunner.startTransaction();
 
     try {
-      const plainPassword = Math.random().toString(36).slice(-8);
-      const hashedPassword = await bcrypt.hash(plainPassword, 10);
-
       const existingUser: any = await queryRunner.manager.findOne(
         this.userRepository.target,
         {
@@ -141,14 +165,6 @@ export class UsersService {
           );
         }
 
-        await queryRunner.manager.update(
-          this.userRepository.target,
-          existingUser.id,
-          {
-            password: hashedPassword,
-          },
-        );
-
         await queryRunner.commitTransaction();
 
         return new ResponseDto(
@@ -157,7 +173,6 @@ export class UsersService {
           200,
           {
             user_id: existingUser.id,
-            password: plainPassword,
           },
         );
       }
@@ -177,9 +192,7 @@ export class UsersService {
         name: UserRole[3],
         email: createUserDto.email,
         phone_number: createUserDto.phone_number,
-        password: hashedPassword,
         roles: [role],
-        status: 'active',
       });
 
       const savedUser = await queryRunner.manager.save(user);
@@ -217,7 +230,6 @@ export class UsersService {
 
       return new ResponseDto(true, 'User created successfully', 200, {
         user_id: savedUser.id,
-        password: plainPassword,
       });
     } catch (error) {
       if (queryRunner.isTransactionActive) {
@@ -234,13 +246,13 @@ export class UsersService {
     }
   }
 
-  async findAll(page: number = 1, limit: number = 10, user: any) {
+  async findAll(page: number = 1, limit: number = 10, user: any, orgCode: string) {
     const query = this.userRepository
       .createQueryBuilder('user')
       .leftJoinAndSelect('user.roles', 'roles')
       .leftJoinAndSelect('user.stores', 'stores')
       .leftJoinAndSelect('stores.store', 'store')
-
+      .where('store.organization_code = :orgCode', { orgCode })
       .orderBy('user.id', 'DESC')
       .skip((page - 1) * limit)
       .take(limit);
@@ -276,112 +288,159 @@ export class UsersService {
     });
   }
 
-  async findOne(id: number) {
-    const user = await this.userRepository.findOne({
-      where: { id },
-      relations: ['roles', 'stores', 'stores.store'],
-    });
+  async findOne(id: number, orgCode: string) {
+    const user = await this.userRepository
+      .createQueryBuilder('user')
+      .leftJoinAndSelect('user.roles', 'roles')
+      .leftJoinAndSelect('user.stores', 'userStores')
+      .leftJoinAndSelect('userStores.store', 'store', 'store.organization_code = :orgCode', { orgCode })
+      .where('user.id = :id', { id })
+      .getOne();
+
     if (!user) {
       return new ResponseDto(false, 'User not found', 404);
     }
 
-    const result = DtoFactory.userDto(user);
+    const store_ids =
+      user.stores?.map((userStore) => userStore.store?.id).filter(id => id !== undefined) || [];
+
+    const result = DtoFactory.userDto({
+      ...user,
+      stores: user.stores?.map((userStore) => ({
+        id: userStore.store?.id,
+        user,
+        store: { 
+          id: userStore.store?.id,
+          name: userStore.store?.name
+        } as Store
+      })).filter(store => store.id !== undefined) || [],
+    } as User);
 
     return new ResponseDto(true, 'User retrieved successfully', 200, result);
   }
 
-  async update(id: number, updateUserDto: UpdateUserDto) {
+  async update(id: number, updateUserDto: UpdateUserDto, orgCode?: string) {
     const { stores, role, ...restDto } = updateUserDto;
 
-    const user = await this.userRepository.findOne({
-      where: { id },
-    });
-    if (!user) {
-      return new ResponseDto(false, 'User not found', 404);
-    }
-
-    Object.assign(user, restDto);
-    await this.userRepository.save(user);
-
-    if (role) {
-      const userRole = await this.roleRepository.findOne({
-        where: { id: role },
+    // Use transaction for atomicity
+    return await this.dataSource.transaction(async (manager) => {
+      const user = await manager.findOne(User, {
+        where: { id },
       });
-      if (!userRole) {
-        return new ResponseDto(false, 'Role not found', 404);
+      if (!user) {
+        return new ResponseDto(false, 'User not found', 404);
       }
-      user.roles = [userRole];
 
-      this.userRepository.save(user);
-    }
+      // Update basic user fields
+      Object.assign(user, restDto);
+      await manager.save(User, user);
 
-    if (stores && Array.isArray(stores)) {
-      await this.userStoreRepository.delete({ user });
-
-      for (const storeId of stores) {
-        const store = await this.storeRepository.findOne({
-          where: { id: storeId },
+      // Update role if provided
+      if (role) {
+        const userRole = await manager.findOne(Role, {
+          where: { id: role },
         });
-        if (!store) {
-          return new ResponseDto(false, 'Store not found', 404);
+        if (!userRole) {
+          return new ResponseDto(false, 'Role not found', 404);
         }
-
-        const userStore = this.userStoreRepository.create({
-          user,
-          store,
-        });
-        await this.userStoreRepository.save(userStore);
+        user.roles = [userRole];
+        await manager.save(User, user);
       }
-    }
 
-    return new ResponseDto(true, 'User updated successfully', 200);
+      // Update store associations if provided
+      if (stores && Array.isArray(stores)) {
+        // Delete existing user-store associations
+        await manager.delete(UserStore, { user });
+
+        // Create new associations
+        for (const storeId of stores) {
+          const store = await manager.findOne(Store, {
+            where: { id: storeId },
+          });
+
+          if (!store) {
+            return new ResponseDto(false, 'Store not found', 404);
+          }
+
+          // Validate store ownership by organization
+          if (orgCode && store.organization_code !== orgCode) {
+            return new ResponseDto(false, 'Store does not belong to the specified organization', 403);
+          }
+
+          const userStore = manager.create(UserStore, {
+            user,
+            store,
+          });
+          await manager.save(UserStore, userStore);
+        }
+      }
+
+      return new ResponseDto(true, 'User updated successfully', 200);
+    });
   }
 
   remove(id: number) {
     return `This action removes a #${id} user`;
   }
 
-  async findByEmail(email: string) {
-    const user = await this.userRepository.findOne({
-      where: { email },
-      loadRelationIds: { relations: ['roles'] },
-      relations: ['stores', 'stores.store'],
-    });
-
+  async findByEmail(email: string, orgCode: string) {
+    const user = await this.userRepository
+      .createQueryBuilder('user')
+      .leftJoinAndSelect('user.roles', 'roles')
+      .leftJoinAndSelect('user.stores', 'userStores')
+      .leftJoinAndSelect('userStores.store', 'store', 'store.organization_code = :orgCode', { orgCode })
+      .where('user.email = :email', { email })
+      .getOne();
+    
     if (!user) return null;
 
+    const role_ids =
+      user.roles?.map((role) => role.id).filter(id => id !== undefined) || [];
+
     const store_ids =
-      user.stores?.map((userStore) => userStore.store?.id) || [];
+      user.stores?.map((userStore) => userStore.store?.id).filter(id => id !== undefined) || [];
 
     return {
       ...user,
+      roles: role_ids,
       store_ids,
     };
   }
 
-  async findByEmailOrMobile(email: string, phone_number: string) {
-    const user = await this.userRepository.findOne({
-      where: [{ email: email }, { phone_number: phone_number }],
-      loadRelationIds: { relations: ['roles'] },
-      relations: ['stores', 'stores.store'],
-    });
+  async findByEmailOrMobile(orgCode: string, email?: string, phone_number?: string) {
+    const user = await this.userRepository
+    .createQueryBuilder('user')
+    .leftJoinAndSelect('user.roles', 'roles')
+    .leftJoinAndSelect('user.stores', 'userStores')
+    .leftJoinAndSelect('userStores.store', 'store', 'store.organization_code = :orgCode', { orgCode })
+    .where('user.email = :email', { email })
+    .orWhere('user.phone_number = :phone_number', { phone_number })
+    .getOne();
 
     if (!user) return null;
 
+    const role_ids =
+      user.roles?.map((role) => role.id).filter(id => id !== undefined) || [];
+
     const store_ids =
-      user.stores?.map((userStore) => userStore.store?.id) || [];
+    user.stores?.map((userStore) => userStore.store?.id).filter(id => id !== undefined) || [];
 
     return {
       ...user,
+      roles: role_ids,
       store_ids,
     };
   }
 
-  async profile(user: any) {
-    const profile = await this.userRepository.findOne({
-      where: { id: user.id },
-      relations: ['roles', 'stores', 'stores.store'],
-    });
+  async profile(user: any, orgCode: string) {
+    // Get user with all relations first
+    const profile = await this.userRepository
+      .createQueryBuilder('user')
+      .leftJoinAndSelect('user.roles', 'roles')
+      .leftJoinAndSelect('user.stores', 'userStores')
+      .leftJoinAndSelect('userStores.store', 'store', 'store.organization_code = :orgCode', { orgCode })
+      .where('user.id = :userId', { userId: user.id })
+      .getOne();
 
     if (!profile) {
       return new ResponseDto(false, 'User not found', 404);
@@ -441,5 +500,264 @@ export class UsersService {
     await this.userRepository.save(profile);
 
     return new ResponseDto(true, 'Profile updated successfully', 200);
+  }
+
+  async accountDelete(userId: number, currentUser: any) {
+    // Security check: Only allow users to delete their own account or admin users
+    if (currentUser.id !== userId && !this.isAdmin(currentUser.roles)) {
+      return new ResponseDto(false, 'Unauthorized to delete this account', 403);
+    }
+
+    // Use transaction for atomicity
+    return await this.dataSource.transaction(async (manager) => {
+      // Find the user to delete
+      const user = await manager.findOne(User, {
+        where: { id: userId, status: 'active' },
+        relations: ['stores', 'roles']
+      });
+
+      if (!user) {
+        return new ResponseDto(false, 'User not found or already deleted', 404);
+      }
+
+      // Prevent deletion of the last admin user
+      if (this.isAdmin(user.roles)) {
+        const adminCount = await manager.count(User, {
+          where: { status: 'active' },
+          relations: ['roles']
+        });
+        
+        // This is a simplified check - you might want more sophisticated logic
+        if (adminCount <= 1) {
+          return new ResponseDto(false, 'Cannot delete the last admin user', 400);
+        }
+      }
+
+      // Perform soft deletion
+      await this.performAccountDeletion(manager, user);
+
+      return new ResponseDto(true, 'Account deleted successfully', 200);
+    });
+  }
+
+  private async performAccountDeletion(manager: any, user: User) {
+    const deletionTimestamp = new Date();
+    
+    // 1. Soft delete user account (anonymize sensitive data)
+    await manager.update(User, user.id, {
+      status: 'deleted',
+      email: `deleted_${user.id}_${Date.now()}@deleted.local`,
+      phone_number: null,
+      password: 'DELETED',
+      reset_token: null,
+      last_login_at: null,
+      max_attempt: null,
+      updated_at: deletionTimestamp
+    });
+
+    // 2. Remove user-store associations
+    await manager.delete(UserStore, { user: { id: user.id } });
+
+    // 3. Remove user-role associations
+    await manager.query(
+      'DELETE FROM user_roles WHERE user_id = $1',
+      [user.id]
+    );
+
+    // 4. Log deletion for audit purposes (if you have audit logging)
+    try {
+      // This assumes you have some form of audit logging
+      // Adjust based on your actual audit system
+      console.log(`Account deleted: User ID ${user.id}, Email: ${user.email}, Time: ${deletionTimestamp}`);
+    } catch (error) {
+      console.error('Error logging account deletion:', error);
+      // Don't fail the deletion process for logging errors
+    }
+  }
+
+  private isAdmin(roles: Role[]): boolean {
+    // Check if user has admin role - adjust based on your role system
+    return roles && roles.some(role => 
+      role.name.toLowerCase().includes('admin') || 
+      role.name.toLowerCase().includes('super')
+    );
+  }
+
+  // Account Deletion Request Methods
+
+  async requestAccountDeletionWeb(webDeletionDto: WebDeletionRequestDto, req: any) {
+    const { email, phone_number, reason } = webDeletionDto;
+
+    // Find user by both email and phone number (both must match)
+    const user = await this.userRepository.findOne({
+      where: { 
+        email, 
+        phone_number, 
+        status: 'active' 
+      }
+    });
+
+    if (!user) {
+      return new ResponseDto(false, 'User not found with the provided email and phone number combination', 404);
+    }
+
+    // Check if there's already a pending request
+    const existingRequest = await this.deletionRequestRepository.findOne({
+      where: { 
+        user: { id: user.id }, 
+        status: DeletionRequestStatus.PENDING 
+      }
+    });
+
+    if (existingRequest) {
+      return new ResponseDto(false, 'You already have a pending deletion request', 400);
+    }
+
+    // Create deletion request
+    const deletionRequest = this.deletionRequestRepository.create({
+      user,
+      reason,
+      source: DeletionRequestSource.WEB,
+      ip_address: req.ip || req.connection?.remoteAddress,
+      user_agent: req.get('User-Agent'),
+    });
+
+    await this.deletionRequestRepository.save(deletionRequest);
+
+    return new ResponseDto(
+      true, 
+      'Account deletion request submitted successfully. We will notify you once the deletion request is approved by our team.',
+      200,
+      {
+        request_id: deletionRequest.id,
+        status: deletionRequest.status,
+        submitted_at: deletionRequest.created_at
+      }
+    );
+  }
+
+
+  async getAllDeletionRequests(page: number = 1, limit: number = 10, status?: DeletionRequestStatus) {
+    const queryBuilder = this.deletionRequestRepository
+      .createQueryBuilder('request')
+      .leftJoinAndSelect('request.user', 'user')
+      .leftJoinAndSelect('request.reviewed_by', 'reviewer')
+      .orderBy('request.created_at', 'DESC');
+
+    if (status) {
+      queryBuilder.where('request.status = :status', { status });
+    }
+
+    const [requests, total] = await queryBuilder
+      .skip((page - 1) * limit)
+      .take(limit)
+      .getManyAndCount();
+
+    const formattedRequests = requests.map(request => this.formatDeletionRequest(request));
+
+    return new ResponseDto(true, 'Deletion requests retrieved successfully', 200, {
+      requests: formattedRequests,
+      pagination: {
+        current_page: page,
+        per_page: limit,
+        total,
+        total_pages: Math.ceil(total / limit)
+      }
+    });
+  }
+
+  async reviewDeletionRequest(requestId: number, reviewDto: ReviewDeletionRequestDto, currentUser: any) {
+    const request = await this.deletionRequestRepository.findOne({
+      where: { id: requestId },
+      relations: ['user', 'reviewed_by']
+    });
+
+    if (!request) {
+      return new ResponseDto(false, 'Deletion request not found', 404);
+    }
+
+    if (request.status !== DeletionRequestStatus.PENDING) {
+      return new ResponseDto(false, 'This request has already been reviewed', 400);
+    }
+
+    // Update request with review
+    request.status = reviewDto.status;
+    request.admin_notes = reviewDto.admin_notes;
+    request.reviewed_by = { id: currentUser.id } as User;
+    request.reviewed_at = new Date();
+
+    // If approved, proceed with account deletion
+    if (reviewDto.status === DeletionRequestStatus.APPROVED) {
+      await this.dataSource.transaction(async (manager) => {
+        // Perform account deletion
+        await this.performAccountDeletion(manager, request.user);
+        
+        // Mark request as completed
+        request.status = DeletionRequestStatus.COMPLETED;
+        request.completed_at = new Date();
+        
+        await manager.save(AccountDeletionRequest, request);
+      });
+
+      return new ResponseDto(true, 'Deletion request approved and account deleted successfully', 200);
+    } else {
+      await this.deletionRequestRepository.save(request);
+      return new ResponseDto(true, 'Deletion request reviewed successfully', 200);
+    }
+  }
+
+  async getDeletionRequestById(requestId: number) {
+    const request = await this.deletionRequestRepository.findOne({
+      where: { id: requestId },
+      relations: ['user', 'reviewed_by']
+    });
+
+    if (!request) {
+      return new ResponseDto(false, 'Deletion request not found', 404);
+    }
+
+    return new ResponseDto(true, 'Deletion request retrieved successfully', 200, 
+      this.formatDeletionRequest(request)
+    );
+  }
+
+  async getUserDeletionRequests(userId: number) {
+    const requests = await this.deletionRequestRepository.find({
+      where: { user: { id: userId } },
+      relations: ['reviewed_by'],
+      order: { created_at: 'DESC' }
+    });
+
+    const formattedRequests = requests.map(request => this.formatDeletionRequest(request));
+
+    return new ResponseDto(true, 'User deletion requests retrieved successfully', 200, {
+      requests: formattedRequests
+    });
+  }
+
+  private formatDeletionRequest(request: AccountDeletionRequest): DeletionRequestResponseDto {
+    return {
+      id: request.id,
+      user: {
+        id: request.user.id,
+        name: request.user.name,
+        email: request.user.email,
+        phone_number: request.user.phone_number
+      },
+      reason: request.reason,
+      status: request.status,
+      source: request.source,
+      ip_address: request.ip_address,
+      reviewed_by: request.reviewed_by ? {
+        id: request.reviewed_by.id,
+        name: request.reviewed_by.name,
+        email: request.reviewed_by.email
+      } : undefined,
+      admin_notes: request.admin_notes,
+      reviewed_at: request.reviewed_at,
+      completed_at: request.completed_at,
+      created_at: request.created_at,
+      updated_at: request.updated_at
+    };
   }
 }

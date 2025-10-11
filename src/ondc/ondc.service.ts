@@ -1,4 +1,10 @@
-import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  Injectable,
+  BadRequestException,
+  NotFoundException,
+  Controller, Post, Body, HttpStatus, Get, Param, Query, Res
+} from '@nestjs/common';
+import { Response } from 'express';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Store } from 'src/stores/entities/store.entity';
 import { Brackets, In, Repository } from 'typeorm';
@@ -6,12 +12,20 @@ import { ProductSearchDto, StoreSearchDto } from './dto/search.dto';
 import {
   DAYS,
   DELIVERY_TYPES,
+  DELIVERY_CHARGE_TYPE,
+  DELIVERY_CHARGE_ACQUIRED_BY,
   DELIVERY_CHARGE_TYPES,
 } from 'src/config/constants';
 import { Product } from 'src/products/entities/product.entity';
 import { DeliveryChargesDto } from './dto/delivery.charges.dto';
 import { postToLogistics } from 'src/shared/utils/util';
 import { ResponseDto } from 'src/shared/response.dto';
+import { TransactionSearchDto } from './dto/transaction.search.dto';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model } from 'mongoose';
+import { OndcTransactionLog } from './schemas/ondc-transaction-log.schema';
+import { City } from './schemas/city.schema';
+import { Parser as Json2csvParser } from 'json2csv';
 
 @Injectable()
 export class OndcService {
@@ -21,6 +35,12 @@ export class OndcService {
 
     @InjectRepository(Product)
     private readonly productRepository: Repository<Product>,
+
+    @InjectModel(OndcTransactionLog.name)
+    private ondcTransactionLogModel: Model<OndcTransactionLog>,
+
+    @InjectModel(City.name)
+    private cityModel: Model<City>,
   ) { }
 
   async fetchStores(storeSearchDto: StoreSearchDto) {
@@ -82,7 +102,9 @@ export class OndcService {
     }
 
     if (partner_code) {
-      query.andWhere('store.organization_code = :partner_code', { partner_code });
+      query.andWhere('store.organization_code = :partner_code', {
+        partner_code,
+      });
     }
 
     if (city && city.length > 0) {
@@ -113,6 +135,18 @@ export class OndcService {
         delivery_type: DELIVERY_TYPES.find(
           (type) => type.id === store.config.delivery_type,
         )?.name as unknown as number,
+        delivery_charge_type: DELIVERY_CHARGE_TYPE.find(
+          (type) => type.id === store.config.delivery_charge_type,
+        )?.name as unknown as number,
+        delivery_charges_acquired_by: DELIVERY_CHARGE_ACQUIRED_BY.find(
+          (type) => type.id === store.config.delivery_charges_acquired_by,
+        )?.name as unknown as number,
+        zones: store.config.zones && store.config.zones.map(zone => ({
+          ...zone,
+          cities: zone.cities && zone.cities.map(city => ({
+            ...city
+          }))
+        }))
       },
       deliveryType: store.deliveryType && {
         ...store.deliveryType,
@@ -150,14 +184,39 @@ export class OndcService {
         'product_variant_combinations.attribute',
         'product_variant_combinations_attribute',
       )
+      .leftJoinAndSelect(
+        'product.customization_categories',
+        'customization_categories',
+      )
+      .leftJoinAndSelect(
+        'customization_categories.addons',
+        'customization_category_addons',
+        'customization_category_addons.is_deleted = false',
+      )
+      .leftJoinAndSelect(
+        'customization_category_addons.addon',
+        'customization_addon_product',
+      )
+      .leftJoinAndSelect(
+        'customization_categories.config',
+        'customization_category_config',
+      )
+      .leftJoinAndSelect(
+        'product.additional_information',
+        'product_additional_information',
+      )
       .where('product.storeId = :store_id', { store_id })
-      .andWhere('product.status = :status', { status: true })
+      .andWhere('product.status = :status', { status: true });
 
     if (product_ids && product_ids.length > 0) {
-      query.andWhere(new Brackets((qb) => {
-        qb.where('product.fid IN (:...product_ids)', { product_ids }
-        ).orWhere('product_variants.fid IN (:...product_ids)', { product_ids });
-      }));
+      query.andWhere(
+        new Brackets((qb) => {
+          qb.where('product.fid IN (:...product_ids)', { product_ids }).orWhere(
+            'product_variants.fid IN (:...product_ids)',
+            { product_ids },
+          );
+        }),
+      );
     }
 
     if (last_updated_at) {
@@ -168,30 +227,56 @@ export class OndcService {
 
     const products = await query.getMany();
 
-    return products.map(product => {
-
+    return products.map((product) => {
       product.category = {
         id: product.category.id,
         name: product.category.name,
         description: product.category.description,
         icon: product.category.icon,
-        parent: product.category.category
+        parent: product.category.category,
       } as any;
 
       if (product.variants) {
-        product.variants = product.variants.map(variant => {
+        product.variants = product.variants.map((variant) => {
           if (variant.combinations && variant.combinations.length > 0) {
             const sortedCombinations = [...variant.combinations].sort((a, b) =>
-              a.attribute.name.localeCompare(b.attribute.name)
+              a.attribute.name.localeCompare(b.attribute.name),
             );
 
-            const variantValues = sortedCombinations.map(combo => combo.variant.name);
-            variant['formatted_name'] = `${product.name} - ${variantValues.join(' ')}`;
+            const variantValues = sortedCombinations.map(
+              (combo) => combo.variant.name,
+            );
+            variant['formatted_name'] =
+              `${product.name} - ${variantValues.join(' ')}`;
           }
           return variant;
         });
       }
-      return product;
+      if (
+        product.customization_categories &&
+        product.customization_categories.length > 0
+      ) {
+        product.customization_categories = product.customization_categories.map(
+          (category) => {
+            return {
+              ...category,
+              addons: category.addons
+                ? category.addons.map((addon) => ({
+                  ...addon.addon,
+                  fid: addon.fid,
+                  is_default: addon.is_default,
+                  is_deleted: addon.is_deleted,
+                }))
+                : [],
+              config: category.config,
+            };
+          },
+        ) as any;
+      }
+
+      // Remove product.addons from result - addons are only in customization_categories
+      const { addons, ...productWithoutAddons } = product ?? {};
+      return productWithoutAddons;
     });
   }
 
@@ -207,14 +292,16 @@ export class OndcService {
     }
 
     if (!delivery_address || !delivery_address.pin_code) {
-      throw new BadRequestException('Delivery address with pin code is required');
+      throw new BadRequestException(
+        'Delivery address with pin code is required',
+      );
     }
 
     // TODO: Implement in future, to check the area is serviceable or not based on delivery type
     const query = this.storeRepository
       .createQueryBuilder('store')
       .leftJoinAndSelect('store.address', 'address')
-      // .leftJoinAndSelect('store.config', 'config') 
+      // .leftJoinAndSelect('store.config', 'config')
       .where('store.id = :store_id', { store_id });
 
     const store = await query.getOne();
@@ -223,7 +310,7 @@ export class OndcService {
       throw new NotFoundException('Store not found');
     }
 
-    if(store.status !== 'active') {
+    if (store.status !== 'active') {
       throw new BadRequestException('Store is not active');
     }
 
@@ -244,18 +331,112 @@ export class OndcService {
 
     const response = await postToLogistics(
       'goswift/shipments/calculate-rate',
-      params,false
+      params,
+      false,
     );
 
-    if (!response || response.success==false || !response.data) {
-      throw new BadRequestException('Failed to fetch delivery charges from logistics');
+    if (!response || response.success == false || !response.data) {
+      throw new BadRequestException(
+        'Failed to fetch delivery charges from logistics',
+      );
     }
-    
+
     const deliveryCharge = response?.data?.total || 0;
 
-    return ResponseDto.successResponse("Delivery charges fetched successfully", {
-      amount: deliveryCharge
-    });
+    return ResponseDto.successResponse(
+      'Delivery charges fetched successfully',
+      {
+        amount: deliveryCharge,
+      },
+    );
   }
 
+  async fetchTransactions(transactionSearchDto: TransactionSearchDto, download: boolean = false, req?: Request) {
+    const { transaction_id, action, city, page, page_size, start_date, end_date } = transactionSearchDto;
+
+    if (!transaction_id && !action && !city && !start_date && !end_date) {
+      throw new BadRequestException('Either transaction_id or action or city or start_date or end_date is required');
+    }
+
+    if (!page || !page_size) {
+      throw new BadRequestException('Page and page_size are required');
+    }
+
+    const iso_start_date = new Date(`${start_date}T00:00:00.000Z`).toISOString();
+    const iso_end_date = new Date(`${end_date}T23:59:59.999Z`).toISOString();
+
+    let query: any = {};
+    if (transaction_id) query.transaction_id = transaction_id;
+    if (action) query.action = action;
+    if (city) {
+      const cityData = await this.cityModel.findOne({ city: { $regex: new RegExp(city, 'i') } });
+      if (cityData) {
+        query['payload.context.city'] = `std:${cityData.std_code}`
+      } else {
+        return new ResponseDto(false, 'City not found', 404);
+      }
+    }
+
+    if (start_date && end_date) query.createdAt = { $gte: iso_start_date, $lte: iso_end_date };
+    if (start_date && !end_date) query.createdAt = { $gte: iso_start_date };
+    if (!start_date && end_date) query.createdAt = { $lte: iso_end_date };
+
+    const options: any = {
+      page: page,
+      limit: page_size,
+      sort: { createdAt: -1 },
+    };
+
+    const log = await (this.ondcTransactionLogModel as any).paginate(query, options);
+    if (!log.docs.length) {
+      return new ResponseDto(false, 'Log not found', 404);
+    }
+
+    const pagination = {
+      total: log.totalDocs,
+      total_pages: log.totalPages,
+      page_size: log.limit,
+      current_page: log.page,
+      prev_page: log.prevPage ? log.prevPage : null,
+      // next_page_url: `${req?.protocol}://${req?.get('host')}${req?.originalUrl}?page=${log.page + 1}&page_size=${log.limit}`, // log.page + 1
+      // prev_page_url: log.prevPage ? `${req?.protocol}://${req?.get('host')}${req?.originalUrl}?page=${log.page - 1}&page_size=${log.limit}` : ''  //log.page - 1,
+    };
+
+
+    const docs = log.docs.map((doc) => {
+      return {
+        transaction_id: doc.transaction_id,
+        action: doc.action,
+        buyer_id: doc.bap_id,
+        city,
+        status: doc.status,
+        created_at: doc.createdAt,
+        payload: doc.payload,
+      };
+    }) || [];
+
+    if (docs.length === 0) {
+      return new ResponseDto(false, 'No data found', 404);
+    }
+
+    if (download) {
+      const fields = ['transaction_id', 'action', 'buyer_id', 'city', 'status', 'created_at', 'payload'];
+      const headers = ['Transaction ID', 'Action', 'Buyer ID', 'City', 'Status', 'Created At', 'Payload'];
+      docs.unshift(headers);
+      const json2csvParser = new Json2csvParser({ fields });
+      const csv = json2csvParser.parse(docs);
+      return new ResponseDto(true, 'CSV generated successfully', 200, { 
+        csv,
+        filename: 'transactions.csv',
+        contentType: 'text/csv'
+      });
+    } else {
+      return new ResponseDto(true, 'Transactions retrieved successfully', 200, { transactions: docs, pagination });
+    }
+
+  }
+
+  async getTransactionLogs(page: number = 1, limit: number = 10) {
+    return await (this.ondcTransactionLogModel as any).paginate({}, { page, limit });
+  }
 }

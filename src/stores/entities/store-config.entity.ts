@@ -3,6 +3,7 @@ import { Column } from 'typeorm';
 import { Store } from './store.entity';
 import { StoreConfigPincode } from './store-config-pincode.entity';
 import { StoreConfigZone } from './store-config-zone.entity';
+import { StoreConfigProductTimings } from './store-config-product-timing.entity';
 
 @Entity()
 export class StoreConfig {
@@ -30,8 +31,20 @@ export class StoreConfig {
   @Column({ type: 'integer', nullable: false })
   delivery_type: number;
 
+  @Column({ type: 'integer', nullable: false, default: 1 })
+  delivery_charge_type: number;
+
+  @Column({ type: 'integer', nullable: false, default: 1 })
+  delivery_charges_acquired_by: number;
+
   @Column({ type: 'varchar', length: 255, nullable: true })
   delivery_tat: string;
+
+  @Column({ type: 'varchar', length: 100, nullable: true })
+  order_preparation_time: string;
+
+  @Column({ type: 'decimal', precision: 5, scale: 2, default: 0.0 })
+  order_commission_percentage: number;
 
   @OneToOne(() => Store, (store) => store.config, {
     onDelete: 'CASCADE',
@@ -60,4 +73,16 @@ export class StoreConfig {
     },
   )
   zones: StoreConfigZone[];
+
+  @OneToMany(
+    () => StoreConfigProductTimings,
+    (productTimings) => productTimings.config,
+    {
+      cascade: true,
+      eager: true,
+    },
+  )
+  productTimings: StoreConfigProductTimings[];
+
+  
 }

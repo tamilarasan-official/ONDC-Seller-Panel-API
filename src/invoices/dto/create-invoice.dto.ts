@@ -1,9 +1,7 @@
 import { IsInt, IsNumber, IsString, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 
-export class CreateInvoiceDto {
-
-}
+export class CreateInvoiceDto {}
 
 class WeightDto {
   @IsNumber()

@@ -1,4 +1,11 @@
-import { Column, Entity, JoinColumn, ManyToOne, OneToMany, PrimaryGeneratedColumn } from 'typeorm';
+import {
+  Column,
+  Entity,
+  JoinColumn,
+  ManyToOne,
+  OneToMany,
+  PrimaryGeneratedColumn,
+} from 'typeorm';
 import { Order } from './order.entity';
 import { Product } from 'src/products/entities/product.entity';
 import { InvoiceItem } from 'src/invoices/entities/invoice-item.entity';
@@ -19,21 +26,21 @@ export class OrderItem {
 
   @ManyToOne(() => Product, {
     nullable: false,
-    onDelete: 'CASCADE'
+    onDelete: 'CASCADE',
   })
   @JoinColumn({ name: 'product_id' })
   product: Product;
 
   @ManyToOne(() => ProductVariant, {
     nullable: true,
-    onDelete: 'SET NULL'
+    onDelete: 'SET NULL',
   })
   @JoinColumn({ name: 'product_variant_id' })
   product_variant?: ProductVariant;
 
   @ManyToOne(() => ProductAddon, {
     nullable: true,
-    onDelete: 'SET NULL'
+    onDelete: 'SET NULL',
   })
   @JoinColumn({ name: 'product_addon_id' })
   product_addon?: ProductAddon;
@@ -43,6 +50,9 @@ export class OrderItem {
 
   @Column({ type: 'varchar', length: 255 })
   product_name: string;
+
+  @Column({ type: 'varchar', length: 100, nullable: true })
+  product_type: string;
 
   @Column({ type: 'integer', nullable: false })
   quantity: number;
@@ -56,7 +66,7 @@ export class OrderItem {
   @Column({ type: 'varchar', length: 20, nullable: false })
   discount_type: string;
 
-  @Column({ type: 'decimal', precision: 10, scale: 2, nullable: false})
+  @Column({ type: 'decimal', precision: 10, scale: 2, nullable: false })
   discount_value: number;
 
   @Column({ type: 'decimal', precision: 10, scale: 2, nullable: false })
@@ -80,4 +90,12 @@ export class OrderItem {
   @Column({ type: 'integer', default: 0 })
   returned_quantity: number;
 
+  @Column({ type: 'integer', default: 0 })
+  return_window: number;
+
+  @Column({ type: 'boolean', default: false})
+  is_returnable: boolean;
+
+  @Column({ type: 'boolean', default: false})
+  is_cancellable: boolean;
 }

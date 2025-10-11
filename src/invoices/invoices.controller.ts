@@ -1,11 +1,29 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete, Query, StreamableFile, NotFoundException, Header } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Patch,
+  Param,
+  Delete,
+  Query,
+  StreamableFile,
+  NotFoundException,
+  Header,
+} from '@nestjs/common';
 import { InvoicesService } from './invoices.service';
 import { GenerateInvoiceDto } from 'src/orders/dto/generate-invoice.dto';
 import { UpdateInvoiceStatusDto } from './dto/update-invoice-status.dto';
-import { CreateLogisticDto, CreateShipmentDimensionsDto } from './dto/create-invoice.dto';
-import { createReadStream, existsSync, unlink } from 'fs';
+import {
+  CreateLogisticDto,
+  CreateShipmentDimensionsDto,
+} from './dto/create-invoice.dto';
+import { createReadStream, existsSync } from 'fs';
 import { Readable } from 'typeorm/platform/PlatformTools';
 import { promisify } from 'util';
+import { ResponseDto } from 'src/shared/response.dto';
+import { unlink } from 'fs/promises';
+import * as path from 'path';
 
 const unlinkAsync = promisify(unlink);
 
@@ -24,16 +42,18 @@ export class InvoicesController {
   }
 
   @Post('create-shipment')
-  async createShipment(@Body()
-  createShipmentDimensionsDto: CreateShipmentDimensionsDto
+  async createShipment(
+    @Body()
+    createShipmentDimensionsDto: CreateShipmentDimensionsDto,
   ) {
     return this.invoicesService.createShipment(createShipmentDimensionsDto);
   }
 
   @Get(':invoiceid/packing-label')
   @Header('Content-Type', 'application/pdf')
-  async getPackingLabel(@Param('invoiceid') invoiceId: number): Promise<StreamableFile> 
-  {
+  async getPackingLabel(
+    @Param('invoiceid') invoiceId: number,
+  ): Promise<StreamableFile> {
     const filePath = await this.invoicesService.getTrackingDetails(invoiceId);
 
     if (!existsSync(filePath)) {
@@ -65,18 +85,65 @@ export class InvoicesController {
   }
 
   @Get()
-  findAll(@Query('page') page: number = 1, @Query('limit') limit: number = 10, @Query('type') type: string = 'bill', @Query('store_id') store_id: number) {
-    return this.invoicesService.findAll(page, limit, type, store_id);
+  findAll(
+    @Query('page') page: number,
+    @Query('limit') limit: number,
+    @Query('type') type: string = 'bill',
+    @Query('store_id') store_id: number,
+    @Query() filters,
+  ) {
+    return this.invoicesService.findAll(page, limit, filters, type, store_id);
   }
 
   @Get(':id')
   findOne(@Param('id') id: number) {
-    return this.invoicesService.findOne(+id);
+    return this.invoicesService.findOneLightweight(+id);
   }
 
   @Patch(':id')
-  updateStatus(@Param('id') id: number, @Body() updateInvoiceStatusDto: UpdateInvoiceStatusDto) {
+  updateStatus(
+    @Param('id') id: number,
+    @Body() updateInvoiceStatusDto: UpdateInvoiceStatusDto,
+  ) {
     return this.invoicesService.updateStatus(+id, updateInvoiceStatusDto);
   }
 
+  @Get('order/:orderid')
+  async getInvoicesByOrderId(@Param('orderid') orderId: number) {
+    console.log('orderId: ', orderId);
+    return this.invoicesService.findByOrderId(orderId);
+  }
+
+  @Get('pdf/:invoiceid/download')
+  async downloadInvoice(
+    @Param('invoiceid') invoiceid: number,
+  ) {
+    console.log('invoiceId: ', invoiceid);
+    // 1. Generate invoice PDF file
+    const filePath = await this.invoicesService.generateInvoicePdfById(invoiceid);
+
+    if (!existsSync(filePath)) {
+      throw new NotFoundException('Invoice not found');
+    }
+
+    // 2. Stream file
+    const fileStream = createReadStream(filePath);
+
+    // 3. Wrap stream to listen for close event (delete file after download)
+    const monitoredStream = new Readable().wrap(fileStream);
+    monitoredStream.on('close', async () => {
+      try {
+        await unlink(filePath);
+        console.log(`Deleted file after download: ${filePath}`);
+      } catch (err) {
+        console.error(`Failed to delete file: ${filePath}`, err);
+      }
+    });
+
+    // 4. Return file with headers
+    return new StreamableFile(monitoredStream, {
+      type: 'application/pdf',
+      disposition: `attachment; filename="invoice-${path.basename(filePath)}"`,
+    });
+  }
 }

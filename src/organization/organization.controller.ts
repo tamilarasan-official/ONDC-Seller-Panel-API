@@ -5,15 +5,14 @@ import { OrganizationService } from './organization.service';
 export class OrganizationController {
   constructor(private readonly organizationService: OrganizationService) {}
 
-
   @Get()
   async findAll() {
     return this.organizationService.findAll();
   }
 
-  @Get(':id')
-  async findOne(@Param('id') id: string) {
-    return this.organizationService.findOne(+id);
+  @Get(':code')
+  async findByCode(@Param('code') orgCode: string) {
+    return this.organizationService.findByCode(orgCode);
   }
 
 }

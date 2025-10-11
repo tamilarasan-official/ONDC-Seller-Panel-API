@@ -1,5 +1,4 @@
 import {
-
   IsDecimal,
   IsEmail,
   IsLatitude,
@@ -10,7 +9,6 @@ import {
   Length,
 } from 'class-validator';
 import { Unique } from 'typeorm';
-
 
 export class CreateStoreAddressDto {
   @IsString()

@@ -20,6 +20,7 @@ import { StockService } from 'src/shared/stock.service';
 import { ProductVariant } from 'src/products/entities/product-variants.entity';
 import { ProductAddon } from 'src/products/entities/product-addon.entity';
 import { MailService } from 'src/shared/mail.service';
+import { NotificationsModule } from 'src/notifications/notifications.module';
 
 @Module({
   imports: [
@@ -37,13 +38,13 @@ import { MailService } from 'src/shared/mail.service';
       OrderReturnReason,
       ProductInventory,
       ProductVariant,
-      ProductAddon
+      ProductAddon,
     ]),
     forwardRef(() => InvoicesModule),
+    forwardRef(() => NotificationsModule),
   ],
   controllers: [OrdersController],
   providers: [OrdersService, StockService, MailService],
   exports: [OrdersService],
 })
 export class OrdersModule {}
-

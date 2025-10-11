@@ -5,6 +5,7 @@ import {
   IsBoolean,
   IsDate,
   IsEmail,
+  IsEnum,
   IsLatitude,
   IsLongitude,
   IsNotEmpty,
@@ -72,17 +73,14 @@ export class StoreAddressDto {
   @IsLongitude()
   longitude: number;
 
-  @IsOptional()
   @IsString()
-  owner_phone_number?: string;
+  owner_phone_number: string;
 
-  @IsOptional()
   @IsString()
-  owner_email?: string;
+  owner_email: string;
 
-  @IsOptional()
   @IsString()
-  owner_name?: string;
+  owner_name: string;
 }
 
 export class RegisterStoreAddressDto {
@@ -186,9 +184,31 @@ export class StoreConfigDto {
   @IsOptional()
   delivery_type: number;
 
+  @IsNumber()
+  @Type(() => Number)
+  @IsOptional()
+  delivery_charge_type: number;
+
+  @IsNumber()
+  @Type(() => Number)
+  @IsOptional()
+  delivery_charges_acquired_by: number;
+
   @IsString()
   @IsOptional()
   delivery_tat?: string;
+
+  @IsString()
+  @IsOptional()
+  @Matches(/^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?$/, {
+    message: 'order_preparation_time must be in ISO8601 duration format (e.g., PT30M, PT2H30M, PT1H30M30S)'
+  })
+  order_preparation_time?: string;
+
+  @IsNumber()
+  @Type(() => Number)
+  @IsOptional()
+  order_commission_percentage?: number;
 
   @IsArray()
   @IsOptional()
@@ -206,6 +226,11 @@ export class StoreConfigDto {
   @ValidateNested({ each: true })
   @Type(() => StoreZoneDto)
   zones?: StoreZoneDto[];
+
+  @IsOptional()
+  @ValidateNested({ each: true })
+  @Type(() => ProductTimingDto)
+  product_timings?: ProductTimingDto[];
 }
 
 export class StoreZoneCityDto {
@@ -217,6 +242,22 @@ export class StoreZoneCityDto {
   @IsOptional()
   @IsString({ each: true })
   pincodes: string[];
+
+  @IsEnum(['FREE', 'FIXED', 'API'])
+  @IsOptional()
+  charge_mode?: string;
+
+  @ValidateIf((o) => o.charge_mode === 'FIXED')
+  @IsNumber()
+  @Type(() => Number)
+  @IsNotEmpty({ message: 'Fixed charge is required when charge mode is FIXED' })
+  @Transform(({ obj, value }) => {
+    if (obj.charge_mode !== 'FIXED') {
+      return 0;
+    }
+    return value;
+  })
+  fixed_charge?: number;
 }
 
 export class StoreZoneDto {
@@ -330,7 +371,6 @@ export class StoreTimingDto {
 }
 
 export class StoreDeliveryChargeDto {
-
   @IsOptional()
   @IsNumber()
   @Type(() => Number)
@@ -353,7 +393,6 @@ export class StoreDeliveryChargeDto {
   @IsNumber()
   @Type(() => Number)
   maximum?: number;
-
 }
 
 export class StoreDeliveryChargeTypeDto {
@@ -376,6 +415,29 @@ export class StoreDeliveryChargeTypeDto {
   @ValidateNested({ each: true })
   @Type(() => StoreDeliveryChargeDto)
   deliveryCharges?: StoreDeliveryChargeDto[];
+}
+
+export class ProductTimingDto {
+  @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  id?: number;
+
+  @IsOptional()
+  @IsString()
+  name: string;
+
+  @Transform(({ value }) => value === 'true' || value === true)
+  @IsBoolean()
+  status: boolean;
+
+  @IsNotEmpty()
+  @IsString()
+  start_time?: string;
+
+  @IsNotEmpty()
+  @IsString()
+  end_time?: string;
 }
 
 export class CreateStoreDto {
@@ -554,7 +616,4 @@ export class RegisterStoreDto {
   @IsNumber()
   @Type(() => Number)
   user_id: number;
-
-  @IsNotEmpty()
-  password: string;
 }

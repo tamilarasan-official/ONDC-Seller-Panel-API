@@ -28,11 +28,12 @@ export class OrdersController {
 
   @Get()
   findAll(
-    @Query('page') page: number = 1,
-    @Query('limit') limit: number = 10,
+    @Query('page') page: number,
+    @Query('limit') limit: number,
     @Query('store_id') storeId: number,
+    @Query() filters,
   ) {
-    return this.ordersService.findAll(page, limit, +storeId);
+    return this.ordersService.findAll(page, limit, filters, storeId);
   }
 
   @Get(':id')

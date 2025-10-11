@@ -1,11 +1,20 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete, Query } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Patch,
+  Param,
+  Delete,
+  Query,
+} from '@nestjs/common';
 import { SettlementsService } from './settlements.service';
 import { CreateSettlementDto } from './dto/create-settlement.dto';
 import { UpdateSettlementDto } from './dto/update-settlement.dto';
 
 @Controller('settlements')
 export class SettlementsController {
-  constructor(private readonly settlementsService: SettlementsService) {}
+  constructor(private readonly settlementsService: SettlementsService) { }
 
   @Post()
   create(@Body() createSettlementDto: CreateSettlementDto) {
@@ -13,11 +22,14 @@ export class SettlementsController {
   }
 
   @Get()
-  findAll(
-    @Query('page') page: number = 1,
-    @Query('limit') limit: number = 10
-  ) {
+  findAll(@Query('page') page: number = 1, @Query('limit') limit: number = 10) {
     return this.settlementsService.findAll(page, limit);
+  }
+
+  @Get('eligible-order-settlement')
+  getEligibleOrders(@Query('store_id') store_id?: string) {
+    const parsedStoreId = store_id ? Number(store_id) : undefined;
+    return this.settlementsService.getEligibleOrdersForSettlement(parsedStoreId);
   }
 
   @Get(':id')
@@ -26,8 +38,10 @@ export class SettlementsController {
   }
 
   @Patch(':id')
-  update(@Param('id') id: string, @Body() updateSettlementDto: UpdateSettlementDto) {
+  update(
+    @Param('id') id: string,
+    @Body() updateSettlementDto: UpdateSettlementDto,
+  ) {
     return this.settlementsService.update(+id, updateSettlementDto);
   }
-
 }

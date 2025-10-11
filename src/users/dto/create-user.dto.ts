@@ -5,7 +5,10 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  Length,
+  IsPhoneNumber,
 } from 'class-validator';
+import { ApiProperty } from '@nestjs/swagger';
 
 export class CreateUserDto {
   @IsOptional()
@@ -16,9 +19,23 @@ export class CreateUserDto {
   @IsNotEmpty()
   email: string;
 
-  @IsOptional()
+  @ApiProperty({
+    description: 'Phone number with country code',
+    example: '+919876543210',
+  })
   @IsString()
+  @IsNotEmpty()
+  @IsPhoneNumber('IN')
   phone_number: string;
+
+  @ApiProperty({
+    description: '4-digit OTP for phone verification',
+    example: '1234',
+  })
+  @IsString()
+  @IsOptional()
+  @Length(4, 4)
+  otp: string;
 
   @IsOptional()
   @IsArray({ each: false })
@@ -54,5 +71,4 @@ export class ChangePasswordDto {
   @IsString()
   @IsNotEmpty()
   confirm_password: string;
-
 }
