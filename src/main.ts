@@ -29,6 +29,7 @@ async function bootstrap() {
     'https://ondc.valardigital.in',
     'https://admin.valardigital.in',
     'https://seller.valardigital.in',
+    'https://seller.tazty.in',
     'http://localhost:3000',
     'http://localhost:3001',
   ];
