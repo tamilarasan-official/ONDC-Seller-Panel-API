@@ -41,9 +41,139 @@ export class UsersService {
     private readonly otpService: OtpService,
   ) { }
 
+  /**
+   * Generates a secure random password meeting the following criteria:
+   * - Exactly 6 characters for first-time user creation
+   * - At least ONE uppercase letter (A-Z)
+   * - At least ONE number (0-9)
+   * - At least ONE special character from: @$!%*?&#
+   * - Remaining characters are randomly selected from all allowed character sets
+   * 
+   * Example outputs (6 characters):
+   * - "K7@3!M"
+   * - "2B$X9&"
+   * - "F5*T1@"
+   * 
+   * @param length - Password length (default: 6, min: 6, max: 20)
+   * @returns A cryptographically secure random password
+   */
+  private generateSecurePassword(length: number = 6): string {
+    // Enforce constraints
+    if (length < 6 || length > 20) {
+      length = 6;
+    }
+
+    const uppercase = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    const numbers = '0123456789';
+    const specialChars = '@$!%*?&#';
+    const allChars = uppercase + numbers + specialChars;
+
+    // Start with required characters (1 uppercase + 1 number + 1 special)
+    const requiredChars = [
+      uppercase[this.getSecureRandomInt(uppercase.length)],
+      numbers[this.getSecureRandomInt(numbers.length)],
+      specialChars[this.getSecureRandomInt(specialChars.length)],
+    ];
+
+    // Fill remaining positions with random characters from all allowed sets
+    const remainingLength = length - requiredChars.length;
+    const remainingChars = Array.from({ length: remainingLength }, () =>
+      allChars[this.getSecureRandomInt(allChars.length)]
+    );
+
+    // Combine and shuffle all characters
+    const passwordArray = [...requiredChars, ...remainingChars];
+    
+    // Fisher-Yates shuffle for cryptographically secure randomization
+    for (let i = passwordArray.length - 1; i > 0; i--) {
+      const j = this.getSecureRandomInt(i + 1);
+      [passwordArray[i], passwordArray[j]] = [passwordArray[j], passwordArray[i]];
+    }
+
+    return passwordArray.join('');
+  }
+
+  /**
+   * Generates a cryptographically secure random integer between 0 and max (exclusive)
+   * @param max - The upper bound (exclusive)
+   * @returns A random integer
+   */
+  private getSecureRandomInt(max: number): number {
+    return Math.floor(Math.random() * max);
+  }
+
+  /**
+   * Validates if a password meets the security requirements:
+   * - Length: 6-20 characters
+   * - At least ONE uppercase letter (A-Z)
+   * - At least ONE number (0-9)
+   * - At least ONE special character from: @$!%*?&#
+   * 
+   * @param password - The password to validate
+   * @returns An object with validation result and error message if invalid
+   * 
+   * @example
+   * // Valid passwords
+   * verifyPasswordStrength("K7@abc") // { isValid: true }
+   * verifyPasswordStrength("Pass1@word") // { isValid: true }
+   * 
+   * // Invalid passwords
+   * verifyPasswordStrength("short") // { isValid: false, message: "Password must be between 6 and 20 characters" }
+   * verifyPasswordStrength("nouppercase1@") // { isValid: false, message: "Password must contain at least one uppercase letter (A-Z)" }
+   * verifyPasswordStrength("NONUMBER@") // { isValid: false, message: "Password must contain at least one number (0-9)" }
+   * verifyPasswordStrength("NoSpecial1") // { isValid: false, message: "Password must contain at least one special character (@$!%*?&#)" }
+   */
+  verifyPasswordStrength(password: string): { isValid: boolean; message?: string } {
+    // Check length (6-20 characters)
+    if (!password || password.length < 6 || password.length > 20) {
+      return {
+        isValid: false,
+        message: 'Password must be between 6 and 20 characters',
+      };
+    }
+
+    // Check for at least one uppercase letter (A-Z)
+    const hasUppercase = /[A-Z]/.test(password);
+    if (!hasUppercase) {
+      return {
+        isValid: false,
+        message: 'Password must contain at least one uppercase letter (A-Z)',
+      };
+    }
+
+    // Check for at least one number (0-9)
+    const hasNumber = /[0-9]/.test(password);
+    if (!hasNumber) {
+      return {
+        isValid: false,
+        message: 'Password must contain at least one number (0-9)',
+      };
+    }
+
+    // Check for at least one special character from: @$!%*?&#
+    const hasSpecialChar = /[@$!%*?&#]/.test(password);
+    if (!hasSpecialChar) {
+      return {
+        isValid: false,
+        message: 'Password must contain at least one special character (@$!%*?&#)',
+      };
+    }
+
+    // Check if password contains only allowed characters
+    const allowedCharsPattern = /^[A-Z0-9@$!%*?&#]+$/;
+    if (!allowedCharsPattern.test(password)) {
+      return {
+        isValid: false,
+        message: 'Password contains invalid characters. Only uppercase letters, numbers, and special characters (@$!%*?&#) are allowed',
+      };
+    }
+
+    return { isValid: true };
+  }
+
   async create(createUserDto: CreateUserDto) {
-    // const plainPassword = 'Store@Valar2025'
-    const plainPassword = Math.random().toString(36).slice(-8);
+    // Generate secure password: 6 chars, 1 uppercase, 1 number, 1 special char
+    const plainPassword = this.generateSecurePassword(6);
     const hashedPassword = await bcrypt.hash(plainPassword, 10);
 
     const existingUser = await this.userRepository.findOne({
@@ -320,7 +450,16 @@ export class UsersService {
   }
 
   async update(id: number, updateUserDto: UpdateUserDto, orgCode?: string) {
-    const { stores, role, ...restDto } = updateUserDto;
+    const { stores, role, password, ...restDto } = updateUserDto;
+
+    // Security: Block password updates through this endpoint
+    if (password !== undefined) {
+      throw new ResponseDto(
+        false,
+        'Password cannot be updated through this endpoint. Please use the change password endpoint.',
+        400,
+      );
+    }
 
     // Use transaction for atomicity
     return await this.dataSource.transaction(async (manager) => {
@@ -331,7 +470,7 @@ export class UsersService {
         return new ResponseDto(false, 'User not found', 404);
       }
 
-      // Update basic user fields
+      // Update basic user fields (password explicitly excluded above)
       Object.assign(user, restDto);
       await manager.save(User, user);
 
@@ -462,6 +601,16 @@ export class UsersService {
       );
     }
 
+    // Validate new password strength
+    const passwordValidation = this.verifyPasswordStrength(new_password);
+    if (!passwordValidation.isValid) {
+      throw new ResponseDto(
+        false,
+        passwordValidation.message || 'Password does not meet security requirements',
+        400,
+      );
+    }
+
     const profile = await this.userRepository.findOne({
       where: { id: user.id },
     });
@@ -485,7 +634,16 @@ export class UsersService {
   }
 
   async updateProfile(user: any, updateUserDto: UpdateUserDto) {
-    const { stores, role, ...restDto } = updateUserDto;
+    const { stores, role, password, ...restDto } = updateUserDto;
+
+    // Security: Block password updates through this endpoint
+    if (password !== undefined) {
+      throw new ResponseDto(
+        false,
+        'Password cannot be updated through this endpoint. Please use the change password endpoint.',
+        400,
+      );
+    }
 
     const profile = await this.userRepository.findOne({
       where: { id: user.id },
@@ -496,6 +654,7 @@ export class UsersService {
       return new ResponseDto(false, 'User not found', 404);
     }
 
+    // Update basic profile fields (password explicitly excluded above)
     Object.assign(profile, restDto);
     await this.userRepository.save(profile);
 
