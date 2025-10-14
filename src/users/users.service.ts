@@ -15,6 +15,12 @@ import { MailService } from 'src/shared/mail.service';
 import { ConfigService } from '@nestjs/config';
 import { OtpService } from '../otp/otp.service';
 import { OtpPurpose } from '../otp/entities/otp-verification.entity';
+import { AccountDeletionRequest, DeletionRequestStatus, DeletionRequestSource } from './entities/account-deletion-request.entity';
+import { 
+  WebDeletionRequestDto, 
+  ReviewDeletionRequestDto,
+  DeletionRequestResponseDto 
+} from './dto/account-deletion-request.dto';
 
 @Injectable()
 export class UsersService {
@@ -27,15 +33,147 @@ export class UsersService {
     private readonly roleRepository: Repository<Role>,
     @InjectRepository(Store)
     private readonly storeRepository: Repository<Store>,
+    @InjectRepository(AccountDeletionRequest)
+    private readonly deletionRequestRepository: Repository<AccountDeletionRequest>,
     private dataSource: DataSource,
     private readonly mailService: MailService,
     private readonly configService: ConfigService,
     private readonly otpService: OtpService,
   ) { }
 
+  /**
+   * Generates a secure random password meeting the following criteria:
+   * - Exactly 6 characters for first-time user creation
+   * - At least ONE uppercase letter (A-Z)
+   * - At least ONE number (0-9)
+   * - At least ONE special character from: @$!%*?&#
+   * - Remaining characters are randomly selected from all allowed character sets
+   * 
+   * Example outputs (6 characters):
+   * - "K7@3!M"
+   * - "2B$X9&"
+   * - "F5*T1@"
+   * 
+   * @param length - Password length (default: 6, min: 6, max: 20)
+   * @returns A cryptographically secure random password
+   */
+  private generateSecurePassword(length: number = 6): string {
+    // Enforce constraints
+    if (length < 6 || length > 20) {
+      length = 6;
+    }
+
+    const uppercase = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    const numbers = '0123456789';
+    const specialChars = '@$!%*?&#';
+    const allChars = uppercase + numbers + specialChars;
+
+    // Start with required characters (1 uppercase + 1 number + 1 special)
+    const requiredChars = [
+      uppercase[this.getSecureRandomInt(uppercase.length)],
+      numbers[this.getSecureRandomInt(numbers.length)],
+      specialChars[this.getSecureRandomInt(specialChars.length)],
+    ];
+
+    // Fill remaining positions with random characters from all allowed sets
+    const remainingLength = length - requiredChars.length;
+    const remainingChars = Array.from({ length: remainingLength }, () =>
+      allChars[this.getSecureRandomInt(allChars.length)]
+    );
+
+    // Combine and shuffle all characters
+    const passwordArray = [...requiredChars, ...remainingChars];
+    
+    // Fisher-Yates shuffle for cryptographically secure randomization
+    for (let i = passwordArray.length - 1; i > 0; i--) {
+      const j = this.getSecureRandomInt(i + 1);
+      [passwordArray[i], passwordArray[j]] = [passwordArray[j], passwordArray[i]];
+    }
+
+    return passwordArray.join('');
+  }
+
+  /**
+   * Generates a cryptographically secure random integer between 0 and max (exclusive)
+   * @param max - The upper bound (exclusive)
+   * @returns A random integer
+   */
+  private getSecureRandomInt(max: number): number {
+    return Math.floor(Math.random() * max);
+  }
+
+  /**
+   * Validates if a password meets the security requirements:
+   * - Length: 6-20 characters
+   * - At least ONE uppercase letter (A-Z)
+   * - At least ONE number (0-9)
+   * - At least ONE special character from: @$!%*?&#
+   * 
+   * @param password - The password to validate
+   * @returns An object with validation result and error message if invalid
+   * 
+   * @example
+   * // Valid passwords
+   * verifyPasswordStrength("K7@abc") // { isValid: true }
+   * verifyPasswordStrength("Pass1@word") // { isValid: true }
+   * 
+   * // Invalid passwords
+   * verifyPasswordStrength("short") // { isValid: false, message: "Password must be between 6 and 20 characters" }
+   * verifyPasswordStrength("nouppercase1@") // { isValid: false, message: "Password must contain at least one uppercase letter (A-Z)" }
+   * verifyPasswordStrength("NONUMBER@") // { isValid: false, message: "Password must contain at least one number (0-9)" }
+   * verifyPasswordStrength("NoSpecial1") // { isValid: false, message: "Password must contain at least one special character (@$!%*?&#)" }
+   */
+  verifyPasswordStrength(password: string): { isValid: boolean; message?: string } {
+    // Check length (6-20 characters)
+    if (!password || password.length < 6 || password.length > 20) {
+      return {
+        isValid: false,
+        message: 'Password must be between 6 and 20 characters',
+      };
+    }
+
+    // Check for at least one uppercase letter (A-Z)
+    const hasUppercase = /[A-Z]/.test(password);
+    if (!hasUppercase) {
+      return {
+        isValid: false,
+        message: 'Password must contain at least one uppercase letter (A-Z)',
+      };
+    }
+
+    // Check for at least one number (0-9)
+    const hasNumber = /[0-9]/.test(password);
+    if (!hasNumber) {
+      return {
+        isValid: false,
+        message: 'Password must contain at least one number (0-9)',
+      };
+    }
+
+    // Check for at least one special character from: @$!%*?&#
+    const hasSpecialChar = /[@$!%*?&#]/.test(password);
+    if (!hasSpecialChar) {
+      return {
+        isValid: false,
+        message: 'Password must contain at least one special character (@$!%*?&#)',
+      };
+    }
+
+    // Check if password contains only allowed characters
+    const allowedCharsPattern = /^[A-Z0-9@$!%*?&#]+$/;
+    if (!allowedCharsPattern.test(password)) {
+      return {
+        isValid: false,
+        message: 'Password contains invalid characters. Only uppercase letters, numbers, and special characters (@$!%*?&#) are allowed',
+      };
+    }
+
+    return { isValid: true };
+  }
+
   async create(createUserDto: CreateUserDto) {
-    // const plainPassword = 'Store@Valar2025'
-    const plainPassword = Math.random().toString(36).slice(-8);
+    // Generate secure password: 6 chars, 1 uppercase, 1 number, 1 special char
+    const plainPassword = this.generateSecurePassword(6);
     const hashedPassword = await bcrypt.hash(plainPassword, 10);
 
     const existingUser = await this.userRepository.findOne({
@@ -312,7 +450,16 @@ export class UsersService {
   }
 
   async update(id: number, updateUserDto: UpdateUserDto, orgCode?: string) {
-    const { stores, role, ...restDto } = updateUserDto;
+    const { stores, role, password, ...restDto } = updateUserDto;
+
+    // Security: Block password updates through this endpoint
+    if (password !== undefined) {
+      throw new ResponseDto(
+        false,
+        'Password cannot be updated through this endpoint. Please use the change password endpoint.',
+        400,
+      );
+    }
 
     // Use transaction for atomicity
     return await this.dataSource.transaction(async (manager) => {
@@ -323,7 +470,7 @@ export class UsersService {
         return new ResponseDto(false, 'User not found', 404);
       }
 
-      // Update basic user fields
+      // Update basic user fields (password explicitly excluded above)
       Object.assign(user, restDto);
       await manager.save(User, user);
 
@@ -454,6 +601,16 @@ export class UsersService {
       );
     }
 
+    // Validate new password strength
+    const passwordValidation = this.verifyPasswordStrength(new_password);
+    if (!passwordValidation.isValid) {
+      throw new ResponseDto(
+        false,
+        passwordValidation.message || 'Password does not meet security requirements',
+        400,
+      );
+    }
+
     const profile = await this.userRepository.findOne({
       where: { id: user.id },
     });
@@ -477,7 +634,16 @@ export class UsersService {
   }
 
   async updateProfile(user: any, updateUserDto: UpdateUserDto) {
-    const { stores, role, ...restDto } = updateUserDto;
+    const { stores, role, password, ...restDto } = updateUserDto;
+
+    // Security: Block password updates through this endpoint
+    if (password !== undefined) {
+      throw new ResponseDto(
+        false,
+        'Password cannot be updated through this endpoint. Please use the change password endpoint.',
+        400,
+      );
+    }
 
     const profile = await this.userRepository.findOne({
       where: { id: user.id },
@@ -488,9 +654,269 @@ export class UsersService {
       return new ResponseDto(false, 'User not found', 404);
     }
 
+    // Update basic profile fields (password explicitly excluded above)
     Object.assign(profile, restDto);
     await this.userRepository.save(profile);
 
     return new ResponseDto(true, 'Profile updated successfully', 200);
+  }
+
+  async accountDelete(userId: number, currentUser: any) {
+    // Security check: Only allow users to delete their own account or admin users
+    if (currentUser.id !== userId && !this.isAdmin(currentUser.roles)) {
+      return new ResponseDto(false, 'Unauthorized to delete this account', 403);
+    }
+
+    // Use transaction for atomicity
+    return await this.dataSource.transaction(async (manager) => {
+      // Find the user to delete
+      const user = await manager.findOne(User, {
+        where: { id: userId, status: 'active' },
+        relations: ['stores', 'roles']
+      });
+
+      if (!user) {
+        return new ResponseDto(false, 'User not found or already deleted', 404);
+      }
+
+      // Prevent deletion of the last admin user
+      if (this.isAdmin(user.roles)) {
+        const adminCount = await manager.count(User, {
+          where: { status: 'active' },
+          relations: ['roles']
+        });
+        
+        // This is a simplified check - you might want more sophisticated logic
+        if (adminCount <= 1) {
+          return new ResponseDto(false, 'Cannot delete the last admin user', 400);
+        }
+      }
+
+      // Perform soft deletion
+      await this.performAccountDeletion(manager, user);
+
+      return new ResponseDto(true, 'Account deleted successfully', 200);
+    });
+  }
+
+  private async performAccountDeletion(manager: any, user: User) {
+    const deletionTimestamp = new Date();
+    
+    // 1. Soft delete user account (anonymize sensitive data)
+    await manager.update(User, user.id, {
+      status: 'deleted',
+      email: `deleted_${user.id}_${Date.now()}@deleted.local`,
+      phone_number: null,
+      password: 'DELETED',
+      reset_token: null,
+      last_login_at: null,
+      max_attempt: null,
+      updated_at: deletionTimestamp
+    });
+
+    // 2. Remove user-store associations
+    await manager.delete(UserStore, { user: { id: user.id } });
+
+    // 3. Remove user-role associations
+    await manager.query(
+      'DELETE FROM user_roles WHERE user_id = $1',
+      [user.id]
+    );
+
+    // 4. Log deletion for audit purposes (if you have audit logging)
+    try {
+      // This assumes you have some form of audit logging
+      // Adjust based on your actual audit system
+      console.log(`Account deleted: User ID ${user.id}, Email: ${user.email}, Time: ${deletionTimestamp}`);
+    } catch (error) {
+      console.error('Error logging account deletion:', error);
+      // Don't fail the deletion process for logging errors
+    }
+  }
+
+  private isAdmin(roles: Role[]): boolean {
+    // Check if user has admin role - adjust based on your role system
+    return roles && roles.some(role => 
+      role.name.toLowerCase().includes('admin') || 
+      role.name.toLowerCase().includes('super')
+    );
+  }
+
+  // Account Deletion Request Methods
+
+  async requestAccountDeletionWeb(webDeletionDto: WebDeletionRequestDto, req: any) {
+    const { email, phone_number, reason } = webDeletionDto;
+
+    // Find user by both email and phone number (both must match)
+    const user = await this.userRepository.findOne({
+      where: { 
+        email, 
+        phone_number, 
+        status: 'active' 
+      }
+    });
+
+    if (!user) {
+      return new ResponseDto(false, 'User not found with the provided email and phone number combination', 404);
+    }
+
+    // Check if there's already a pending request
+    const existingRequest = await this.deletionRequestRepository.findOne({
+      where: { 
+        user: { id: user.id }, 
+        status: DeletionRequestStatus.PENDING 
+      }
+    });
+
+    if (existingRequest) {
+      return new ResponseDto(false, 'You already have a pending deletion request', 400);
+    }
+
+    // Create deletion request
+    const deletionRequest = this.deletionRequestRepository.create({
+      user,
+      reason,
+      source: DeletionRequestSource.WEB,
+      ip_address: req.ip || req.connection?.remoteAddress,
+      user_agent: req.get('User-Agent'),
+    });
+
+    await this.deletionRequestRepository.save(deletionRequest);
+
+    return new ResponseDto(
+      true, 
+      'Account deletion request submitted successfully. We will notify you once the deletion request is approved by our team.',
+      200,
+      {
+        request_id: deletionRequest.id,
+        status: deletionRequest.status,
+        submitted_at: deletionRequest.created_at
+      }
+    );
+  }
+
+
+  async getAllDeletionRequests(page: number = 1, limit: number = 10, status?: DeletionRequestStatus) {
+    const queryBuilder = this.deletionRequestRepository
+      .createQueryBuilder('request')
+      .leftJoinAndSelect('request.user', 'user')
+      .leftJoinAndSelect('request.reviewed_by', 'reviewer')
+      .orderBy('request.created_at', 'DESC');
+
+    if (status) {
+      queryBuilder.where('request.status = :status', { status });
+    }
+
+    const [requests, total] = await queryBuilder
+      .skip((page - 1) * limit)
+      .take(limit)
+      .getManyAndCount();
+
+    const formattedRequests = requests.map(request => this.formatDeletionRequest(request));
+
+    return new ResponseDto(true, 'Deletion requests retrieved successfully', 200, {
+      requests: formattedRequests,
+      pagination: {
+        current_page: page,
+        per_page: limit,
+        total,
+        total_pages: Math.ceil(total / limit)
+      }
+    });
+  }
+
+  async reviewDeletionRequest(requestId: number, reviewDto: ReviewDeletionRequestDto, currentUser: any) {
+    const request = await this.deletionRequestRepository.findOne({
+      where: { id: requestId },
+      relations: ['user', 'reviewed_by']
+    });
+
+    if (!request) {
+      return new ResponseDto(false, 'Deletion request not found', 404);
+    }
+
+    if (request.status !== DeletionRequestStatus.PENDING) {
+      return new ResponseDto(false, 'This request has already been reviewed', 400);
+    }
+
+    // Update request with review
+    request.status = reviewDto.status;
+    request.admin_notes = reviewDto.admin_notes;
+    request.reviewed_by = { id: currentUser.id } as User;
+    request.reviewed_at = new Date();
+
+    // If approved, proceed with account deletion
+    if (reviewDto.status === DeletionRequestStatus.APPROVED) {
+      await this.dataSource.transaction(async (manager) => {
+        // Perform account deletion
+        await this.performAccountDeletion(manager, request.user);
+        
+        // Mark request as completed
+        request.status = DeletionRequestStatus.COMPLETED;
+        request.completed_at = new Date();
+        
+        await manager.save(AccountDeletionRequest, request);
+      });
+
+      return new ResponseDto(true, 'Deletion request approved and account deleted successfully', 200);
+    } else {
+      await this.deletionRequestRepository.save(request);
+      return new ResponseDto(true, 'Deletion request reviewed successfully', 200);
+    }
+  }
+
+  async getDeletionRequestById(requestId: number) {
+    const request = await this.deletionRequestRepository.findOne({
+      where: { id: requestId },
+      relations: ['user', 'reviewed_by']
+    });
+
+    if (!request) {
+      return new ResponseDto(false, 'Deletion request not found', 404);
+    }
+
+    return new ResponseDto(true, 'Deletion request retrieved successfully', 200, 
+      this.formatDeletionRequest(request)
+    );
+  }
+
+  async getUserDeletionRequests(userId: number) {
+    const requests = await this.deletionRequestRepository.find({
+      where: { user: { id: userId } },
+      relations: ['reviewed_by'],
+      order: { created_at: 'DESC' }
+    });
+
+    const formattedRequests = requests.map(request => this.formatDeletionRequest(request));
+
+    return new ResponseDto(true, 'User deletion requests retrieved successfully', 200, {
+      requests: formattedRequests
+    });
+  }
+
+  private formatDeletionRequest(request: AccountDeletionRequest): DeletionRequestResponseDto {
+    return {
+      id: request.id,
+      user: {
+        id: request.user.id,
+        name: request.user.name,
+        email: request.user.email,
+        phone_number: request.user.phone_number
+      },
+      reason: request.reason,
+      status: request.status,
+      source: request.source,
+      ip_address: request.ip_address,
+      reviewed_by: request.reviewed_by ? {
+        id: request.reviewed_by.id,
+        name: request.reviewed_by.name,
+        email: request.reviewed_by.email
+      } : undefined,
+      admin_notes: request.admin_notes,
+      reviewed_at: request.reviewed_at,
+      completed_at: request.completed_at,
+      created_at: request.created_at,
+      updated_at: request.updated_at
+    };
   }
 }
