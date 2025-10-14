@@ -15,18 +15,7 @@ export enum SettledByType {
     STORE = 'store',
 }
 
-export enum SettlementStatus {
-    DRAFT = 'Draft',
-    READY = 'Ready',
-    INVOICED = 'Invoiced',
-    DISBURSEMENT_IN_PROGRESS = 'Disbursement_In_Progress',
-    PARTIALLY_SETTLED = 'Partially_Settled',
-    SETTLED = 'Settled',
-    VOIDED = 'Voided',
-    FAILED = 'Failed',
-}
-
-@Entity('order_settlements')
+@Entity('order_settlement')
 export class OrderSettlement {
     @PrimaryGeneratedColumn()
     id: number;
@@ -56,8 +45,8 @@ export class OrderSettlement {
     @Column({ type: 'decimal', precision: 12, scale: 2, nullable: false })
     net_payout: number;
 
-    @Column({ type: 'varchar', length: 50, default: 'Draft' })
-    settlement_status: SettlementStatus;
+    @Column({ type: 'varchar', length: 255, default: 'pending' })
+    settled_status: string;
 
     @Column({ type: 'varchar', length: 255, nullable: false })
     settled_by: string;

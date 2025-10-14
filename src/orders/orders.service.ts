@@ -34,6 +34,8 @@ import { ProductAddon } from 'src/products/entities/product-addon.entity';
 import { FilterDto } from 'src/filters/dto/create-filter.dto';
 import { MailService } from 'src/shared/mail.service';
 import { NotificationsService } from 'src/notifications/notifications.service';
+import { StoreConfig } from 'src/stores/entities/store-config.entity';
+import { OrderSettlement, SettledByType } from 'src/settlements/entities/order-settlement.entity';
 @Injectable()
 export class OrdersService {
   // Customer matching configuration
@@ -560,6 +562,30 @@ export class OrdersService {
         await this.generateInvoice(generateInvoiceDto);
       }
 
+      const storeConfig = await queryRunner.manager.findOne(StoreConfig, {
+        where: { store: { id: store.id } },
+      });
+
+      const gross = Number(savedOrder.total_amount);
+      const commissionRate = Number(storeConfig?.order_commission_percentage ?? 0);
+
+      const sellerCommission = (gross * commissionRate) / 100;
+      const gst = (sellerCommission * 18) / 100;
+      const tcs = (gross * 1) / 100;
+      const charges = sellerCommission + gst + tcs;
+      const netPayout = gross - charges;
+
+      const orderSettlement = queryRunner.manager.create(OrderSettlement, {
+        order: savedOrder,
+        payment_type: savedOrder.payment_method,
+        settled_by_type: SettledByType.SELLER,
+        charges,
+        gross,
+        net_payout: netPayout,
+      });
+
+      await queryRunner.manager.save(orderSettlement);
+
       // Commit the transaction
       await queryRunner.commitTransaction();
 
@@ -677,7 +703,7 @@ export class OrdersService {
         { search },
       );
     }
-    
+
     query.skip((page - 1) * limit).take(limit);
 
     query.orderBy('order.id', 'DESC');
@@ -773,7 +799,7 @@ export class OrdersService {
     if (!store) {
       throw new ResponseDto(false, `Store with id ${store_id} not found`, 404);
     }
-    
+
     let items_unavailable: { product_id: string, name: string }[] = [];
     const cartItems = await Promise.all(
       items.map(async (item) => {
@@ -848,7 +874,7 @@ export class OrdersService {
           }
         }
 
-        if(product.status === false) {
+        if (product.status === false) {
           items_unavailable.push({
             product_id: item.product_id.toString(),
             name: product.name,

@@ -1,5 +1,23 @@
 import { Type } from 'class-transformer';
-import { IsNotEmpty, IsNumber, IsOptional, IsString } from 'class-validator';
+import { IsArray, IsNotEmpty, IsNumber, IsOptional, IsString, ValidateNested } from 'class-validator';
+
+import { IsEnum } from 'class-validator';
+
+export enum SettlementStatus {
+  Draft = 'draft',
+  Ready = 'ready',
+  Invoiced = 'invoiced',
+  DisbursementInProgress = 'disbursement_in_progress',
+  PartiallySettled = 'partially_settled',
+  Settled = 'settled',
+  Voided = 'voided',
+  Failed = 'failed',
+}
+
+export class UpdateSettlementStatusDto {
+  @IsEnum(SettlementStatus)
+  status: SettlementStatus;
+}
 
 export class CreateSettlementDto {
   @IsNotEmpty()
@@ -53,3 +71,24 @@ export class CreateSettlementDto {
   @IsString()
   status: string;
 }
+
+export class CreateStoreSettlementDetailDto {
+  @IsNumber()
+  orderId: number;
+}
+
+export class CreateStoreSettlementDto {
+  @IsNumber()
+  storeId: number;
+
+  @IsString()
+  @IsNotEmpty()
+  settlement_type: string;
+
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => CreateStoreSettlementDetailDto)
+  details: CreateStoreSettlementDetailDto[];
+}
+
+
