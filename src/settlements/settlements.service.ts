@@ -174,15 +174,6 @@ export class SettlementsService {
       .andWhere('os.settled_status = :settledStatus')
       .getQuery();
 
-    // const settledOrders = await this.orderSettlementRepository
-    //   .createQueryBuilder()
-    //   .select('os.orderId')
-    //   .from('order_settlement', 'os')
-    //   .where('os.settled_status = :status', { status: 'settled' })
-    //   .getRawMany();
-
-    // // console.log('Already settled order IDs:', settledOrders.map(s => s.orderId));
-
     if (storeId) {
       mainQB.andWhere('o."storeId" = :storeId', { storeId });
     }
