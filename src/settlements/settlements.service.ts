@@ -173,7 +173,6 @@ export class SettlementsService {
       .where('os.orderId = o.id')
       .andWhere('os.settled_status = :settledStatus')
       .getQuery();
-    console.log('settledOrdersSubQuery: ', settledOrdersSubQuery);
 
     // const settledOrders = await this.orderSettlementRepository
     //   .createQueryBuilder()
