@@ -11,6 +11,7 @@ import {
   NotFoundException,
   UseGuards,
   Req,
+  Logger,
 } from '@nestjs/common';
 import { SettlementsService } from './settlements.service';
 import { CreateSettlementDto, CreateStoreSettlementDto, UpdateSettlementStatusDto } from './dto/create-settlement.dto';
@@ -23,6 +24,8 @@ import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 
 @Controller('settlements')
 export class SettlementsController {
+  private readonly logger = new Logger(SettlementsController.name);
+  
   constructor(private readonly settlementsService: SettlementsService) { }
 
   @Post()
@@ -99,9 +102,9 @@ export class SettlementsController {
     monitoredStream.on('close', async () => {
       try {
         await unlink(filePath);
-        console.log(`Deleted file after download: ${filePath}`);
+        this.logger.log(`Deleted file after download: ${filePath}`);
       } catch (err) {
-        console.error(`Failed to delete file: ${filePath}`, err);
+        this.logger.error(`Failed to delete file: ${filePath}`, err);
       }
     });
 

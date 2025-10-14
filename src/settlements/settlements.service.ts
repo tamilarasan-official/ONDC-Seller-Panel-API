@@ -599,7 +599,7 @@ export class SettlementsService {
     const orders = settlement.details.map((d) => {
       const os = orderSettlements.find((o) => o.order.id === d.order.id);
       return {
-        orderId: d.id,
+        orderId: d.order.id,
         orderAmount: d.settle_amount,
         gross: os?.gross ?? 0,
         charges: os?.charges ?? 0,
