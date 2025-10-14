@@ -873,6 +873,7 @@ export class DashboardService {
 
   async getOrderDashboardStats(
     storeId: number,
+    orgCode: string,
     fromDate?: Date,
     toDate?: Date,
     groupBy: 'day' | 'week' | 'month' | 'time' = 'day',
@@ -880,15 +881,14 @@ export class DashboardService {
 
     const qb = this.orderRepository
       .createQueryBuilder('o')
-      .andWhere('o.storeId = :storeId', { storeId });
+      .leftJoin('o.store', 'store')
+      .andWhere('o.storeId = :storeId AND store.organization_code = :orgCode', { storeId, orgCode });
 
     if (fromDate && toDate) {
-      const from = new Date(fromDate.setHours(0, 0, 0, 0));
-      const to = new Date(toDate.setHours(23, 59, 59, 999));
-
+      // Use the dates as provided by controller (already timezone-adjusted)
       qb.andWhere('o.created_at BETWEEN :from AND :to', {
-        from: from,
-        to: to,
+        from: fromDate,
+        to: toDate,
       });
     }
 
@@ -906,14 +906,8 @@ export class DashboardService {
 
     const productQB = this.productRepository
       .createQueryBuilder('p')
-      .where('p.storeId = :storeId', { storeId });
-
-    if (fromDate && toDate) {
-      const from = new Date(fromDate.setHours(0, 0, 0, 0));
-      const to = new Date(toDate.setHours(23, 59, 59, 999));
-
-      productQB.andWhere('p.created_at BETWEEN :from AND :to', { from, to });
-    }
+      .leftJoin('p.store', 'store')
+      .where('p.storeId = :storeId AND store.organization_code = :orgCode', { storeId, orgCode });
 
     const productTotals = await productQB
       .select([
@@ -927,9 +921,8 @@ export class DashboardService {
     let revenue_trend: { x: string; y?: string; value: number }[] = [];
 
     if (groupBy === 'time') {
-      const today = new Date();
-      const from = new Date(today.setHours(0, 0, 0, 0));
-      const to = new Date(today.setHours(23, 59, 59, 999));
+      const from = fromDate || new Date();
+      const to = toDate || new Date();
 
       const slots: string[] = [];
       for (let hour = 0; hour < 24; hour++) {
@@ -950,21 +943,23 @@ export class DashboardService {
     END
   `;
 
-      const orderRows = await this.orderRepository
-        .createQueryBuilder('o')
-        .leftJoin('o.order_items', 'oi')
-        .select([`${hourCase} as slot`, `SUM(oi.quantity) as total_quantity`])
-        .where('o.storeId = :storeId', { storeId })
+        const orderRows = await this.orderRepository
+          .createQueryBuilder('o')
+          .leftJoin('o.order_items', 'oi')
+          .leftJoin('o.store', 'store')
+          .select([`${hourCase} as slot`, `SUM(oi.quantity) as total_quantity`])
+          .where('o.storeId = :storeId AND store.organization_code = :orgCode', { storeId, orgCode })
         .andWhere('o.created_at BETWEEN :from AND :to', { from, to })
         .andWhere('o.status = :status', { status: 'completed' })
         .groupBy('slot')
         .orderBy('slot', 'ASC')
         .getRawMany();
 
-      const revenueRows = await this.orderRepository
-        .createQueryBuilder('o')
-        .select([`${hourCase} as slot`, `SUM(o.total_amount) as total_revenue`])
-        .where('o.storeId = :storeId', { storeId })
+        const revenueRows = await this.orderRepository
+          .createQueryBuilder('o')
+          .leftJoin('o.store', 'store')
+          .select([`${hourCase} as slot`, `SUM(o.total_amount) as total_revenue`])
+          .where('o.storeId = :storeId AND store.organization_code = :orgCode', { storeId, orgCode })
         .andWhere('o.created_at BETWEEN :from AND :to', { from, to })
         .andWhere('o.status = :status', { status: 'completed' })
         .groupBy('slot')
@@ -1017,23 +1012,21 @@ export class DashboardService {
       .createQueryBuilder('o')
       .leftJoin('o.order_items', 'oi')
       .leftJoin('oi.product', 'product')
+      .leftJoin('o.store', 'store')
       .select([
         'product.id as product_id',
         'product.name as product_name',
         'SUM(oi.quantity) as total_quantity_sold',
         'SUM(oi.price * oi.quantity) as total_revenue',
       ])
-      .where('o.storeId = :storeId', { storeId })
+      .where('o.storeId = :storeId AND store.organization_code = :orgCode', { storeId, orgCode })
       .andWhere('o.status = :status', { status: 'completed' });
 
     // Apply date range filtering if provided
     if (fromDate && toDate) {
-      const from = new Date(fromDate.setHours(0, 0, 0, 0));
-      const to = new Date(toDate.setHours(23, 59, 59, 999));
-
       topSellingQuery = topSellingQuery.andWhere('o.created_at BETWEEN :from AND :to', {
-        from: from,
-        to: to,
+        from: fromDate,
+        to: toDate,
       });
     }
 
