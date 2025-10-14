@@ -571,7 +571,6 @@ export class SettlementsService {
   }
 
   async generateSettlementInvoice(id: number) {
-    console.log('id: ', id);
     const settlement = await this.storeSettlementRepository.findOne({
       where: { id: id },
       relations: ['store', 'details', 'details.order'],
