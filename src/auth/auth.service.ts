@@ -34,37 +34,12 @@ export class AuthService {
     private readonly userRepository: Repository<User>,
   ) { }
 
-  async login(loginDto: LoginDto, orgCode: string) {
-    const user = await this.usersService.findByEmail(loginDto.email, orgCode);
-    if (!user) {
-      throw new ResponseDto(false, 'Invalid email', 400);
-    }
-
-    const valid = await bcrypt.compare(loginDto.password, user.password);
-    if (!valid) {
-      throw new ResponseDto(false, 'Invalid password', 400);
-    }
-
-    const payload = {
-      id: user.id,
-      email: user.email,
-      roles: user.roles ? user.roles : [],
-      stores: user.store_ids ? user.store_ids : [],
-    };
-
-    Logger.log(`User ${user.email} logged in successfully`, 'AuthService');
-
-    if (user.store_ids.length === 0 && [3, 4].includes(user.roles[0])) {
-      throw new ResponseDto(false, 'Access denied. User does not belong to any store. Please contact the support team.', 400);
-    } else {
-      return new ResponseDto(true, 'Authenticated successfully', 200, {
-        access_token: generateAccessToken(payload),
-        refresh_token: generateRefreshToken(payload),
-      });
-    }
-  }
-
   async userLogin(userLoginDto: UserLoginDto, orgCode: string) {
+
+    if(!this.usersService.verifyPasswordStrength(userLoginDto.password).isValid) {
+      throw new ResponseDto(false, this.usersService.verifyPasswordStrength(userLoginDto.password).message || 'Password does not meet security requirements', 400);
+    }
+
     const user = await this.usersService.findByEmailOrMobile(
       orgCode,
       userLoginDto.email,
@@ -72,7 +47,7 @@ export class AuthService {
     );
 
     if (!user) {
-      throw new ResponseDto(false, 'Invalid email', 400);
+      throw new ResponseDto(false, 'User not found', 400);
     }
 
     const valid = await bcrypt.compare(userLoginDto.password, user.password);
@@ -221,6 +196,14 @@ export class AuthService {
       throw new ResponseDto(
         false,
         'New password and confirm password do not match',
+        400,
+      );
+    }
+
+    if(!this.usersService.verifyPasswordStrength(resetPasswordDto.new_password).isValid) {
+      throw new ResponseDto(
+        false,
+        this.usersService.verifyPasswordStrength(resetPasswordDto.new_password).message || 'Password does not meet security requirements',
         400,
       );
     }

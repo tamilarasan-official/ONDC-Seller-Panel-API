@@ -11,12 +11,18 @@ export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
   @Post('login')
-  async login(@Body() loginDto: LoginDto, @Req() req) {
+  async login(@Body() loginDto: UserLoginDto, @Req() req) {
     const orgCode = req.headers['org-code'];
     if(!orgCode) {
       return new ResponseDto(false, 'Organization code is required', 400);
     }
-    return this.authService.login(loginDto, orgCode);
+    if(!loginDto.email && !loginDto.phone_number) {
+      return new ResponseDto(false, 'Email or phone number is required', 400);
+    }
+    if(!loginDto.password) {
+      return new ResponseDto(false, 'Password is required', 400);
+    }
+    return this.authService.userLogin(loginDto, orgCode);
   }
 
   @Post('user-login')
@@ -24,6 +30,12 @@ export class AuthController {
     const orgCode = req.headers['org-code'];
     if(!orgCode) {
       return new ResponseDto(false, 'Organization code is required', 400);
+    }
+    if(!userLoginDto.email && !userLoginDto.phone_number) {
+      return new ResponseDto(false, 'Email or phone number is required', 400);
+    }
+    if(!userLoginDto.password) {
+      return new ResponseDto(false, 'Password is required', 400);
     }
     return this.authService.userLogin(userLoginDto, orgCode);
   }
