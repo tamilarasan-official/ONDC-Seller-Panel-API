@@ -1020,7 +1020,8 @@ export class DashboardService {
         'SUM(oi.price * oi.quantity) as total_revenue',
       ])
       .where('o.storeId = :storeId AND store.organization_code = :orgCode', { storeId, orgCode })
-      .andWhere('o.status = :status', { status: 'completed' });
+      .andWhere('o.status = :status', { status: 'completed' })
+      .andWhere('oi.product_name = product.name');
 
     // Apply date range filtering if provided
     if (fromDate && toDate) {
@@ -1035,6 +1036,8 @@ export class DashboardService {
       .orderBy('SUM(oi.quantity)', 'DESC')
       .limit(5)
       .getRawMany();
+
+    console.log(topSellingQuery.getQueryAndParameters());
 
     return {
       totals: {
