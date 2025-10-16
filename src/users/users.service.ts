@@ -463,15 +463,6 @@ export class UsersService {
   async update(id: number, updateUserDto: UpdateUserDto, orgCode?: string) {
     const { stores, role, password, ...restDto } = updateUserDto;
 
-    // Security: Block password updates through this endpoint
-    if (password && !this.verifyPasswordStrength(password).isValid) {
-      throw new ResponseDto(
-        false,
-        this.verifyPasswordStrength(password).message || 'Password does not meet security requirements',
-        400,
-      );
-    }
-
     // Use transaction for atomicity
     return await this.dataSource.transaction(async (manager) => {
       const user = await manager.findOne(User, {
