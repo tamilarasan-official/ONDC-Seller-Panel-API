@@ -7,13 +7,25 @@ import {
   Param,
   Delete,
   Query,
+  StreamableFile,
+  NotFoundException,
+  UseGuards,
+  Req,
+  Logger,
 } from '@nestjs/common';
 import { SettlementsService } from './settlements.service';
-import { CreateSettlementDto } from './dto/create-settlement.dto';
+import { CreateSettlementDto, CreateStoreSettlementDto, UpdateSettlementStatusDto } from './dto/create-settlement.dto';
 import { UpdateSettlementDto } from './dto/update-settlement.dto';
+import { createReadStream, existsSync } from 'fs';
+import { Readable } from 'typeorm/platform/PlatformTools';
+import { unlink } from 'fs/promises';
+import * as path from 'path';
+import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 
 @Controller('settlements')
 export class SettlementsController {
+  private readonly logger = new Logger(SettlementsController.name);
+  
   constructor(private readonly settlementsService: SettlementsService) { }
 
   @Post()
@@ -44,4 +56,63 @@ export class SettlementsController {
   ) {
     return this.settlementsService.update(+id, updateSettlementDto);
   }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('store-settlement')
+  storeSettlement(@Body() createStoreSettlementDto: CreateStoreSettlementDto, @Req() req,
+  ) {
+    return this.settlementsService.storeSettlementCreate(createStoreSettlementDto, req.user);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Patch('store-settlement/:id')
+  updateStoreSettlement(
+    @Param('id') id: number,
+    @Body() dto: CreateStoreSettlementDto,
+    @Req() req
+  ) {
+    return this.settlementsService.storeSettlementUpdate(id, dto, req.user);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Patch('store-settlement-status/:id')
+  updateSettlementStatus(
+    @Param('id') id: number,
+    @Body() dto: UpdateSettlementStatusDto,
+    @Req() req
+  ) {
+    return this.settlementsService.updateSettlementStatus(id, dto, req.user);
+  }
+
+  @Post('store-settlement-invoice/:id')
+  async generateInvoice(
+    @Param('id') id: number,
+  ) {
+    const filePath = await this.settlementsService.generateSettlementInvoice(id);
+
+    if (!existsSync(filePath)) {
+      throw new NotFoundException('Invoice not found');
+    }
+
+    // 2. Stream file
+    const fileStream = createReadStream(filePath);
+
+    // 3. Wrap stream to listen for close event (delete file after download)
+    const monitoredStream = new Readable().wrap(fileStream);
+    monitoredStream.on('close', async () => {
+      try {
+        await unlink(filePath);
+        this.logger.log(`Deleted file after download: ${filePath}`);
+      } catch (err) {
+        this.logger.error(`Failed to delete file: ${filePath}`, err);
+      }
+    });
+
+    // 4. Return file with headers
+    return new StreamableFile(monitoredStream, {
+      type: 'application/pdf',
+      disposition: `attachment; filename="invoice-${path.basename(filePath)}"`,
+    });
+  }
+
 }

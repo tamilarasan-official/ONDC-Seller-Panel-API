@@ -1,5 +1,5 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
-import { CreateSettlementDto } from './dto/create-settlement.dto';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { CreateSettlementDto, CreateStoreSettlementDto, UpdateSettlementStatusDto } from './dto/create-settlement.dto';
 import { UpdateSettlementDto } from './dto/update-settlement.dto';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Settlement } from './entities/settlement.entity';
@@ -9,8 +9,12 @@ import { Store } from 'src/stores/entities/store.entity';
 import { ResponseDto } from 'src/shared/response.dto';
 import { AuditLog } from 'src/audit-logs/entities/audit-log.entity';
 import { Invoice } from 'src/invoices/entities/invoice.entity';
-import { OrderSettlement } from './entities/order-settlement.entity';
 import { InvoiceItem } from 'src/invoices/entities/invoice-item.entity';
+import { StoreSettlementDetail } from './entities/store-settlement-details.entity';
+import { StoreSettlement } from './entities/store-settlement.entity';
+import { PdfService } from 'src/shared/utils/pdf.service';
+import * as path from 'path';
+import { OrderSettlement } from './entities/order-settlement.entity';
 
 @Injectable()
 export class SettlementsService {
@@ -29,6 +33,15 @@ export class SettlementsService {
 
     @InjectRepository(InvoiceItem)
     private readonly invoiceItemRepository: Repository<InvoiceItem>,
+
+    @InjectRepository(StoreSettlementDetail)
+    private readonly storeSettlementDetailRepository: Repository<StoreSettlementDetail>,
+
+    @InjectRepository(StoreSettlement)
+    private readonly storeSettlementRepository: Repository<StoreSettlement>,
+
+    @InjectRepository(OrderSettlement)
+    private readonly orderSettlementRepository: Repository<OrderSettlement>,
   ) { }
 
   async create(createSettlementDto: CreateSettlementDto) {
@@ -131,6 +144,7 @@ export class SettlementsService {
       updateSettlementDto,
     );
   }
+
   async getEligibleOrdersForSettlement(storeId?: number) {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
@@ -152,6 +166,13 @@ export class SettlementsService {
         'completed_orders_log.order_id = o.id'
       )
       .where('o.status IN (:...status)')
+
+    const settledOrdersSubQuery = mainQB.subQuery()
+      .select('1')
+      .from('order_settlement', 'os')
+      .where('os.orderId = o.id')
+      .andWhere('os.settled_status = :settledStatus')
+      .getQuery();
 
     if (storeId) {
       mainQB.andWhere('o."storeId" = :storeId', { storeId });
@@ -194,11 +215,13 @@ export class SettlementsService {
       .andWhere(`NOT EXISTS (${invoiceReturnWindowSubQuery})`)
       .andWhere(`NOT EXISTS (${returnWindowSubQuery})`)
       .andWhere(`NOT EXISTS (${invoiceStatusSubQuery})`)
+      .andWhere(`NOT EXISTS (${settledOrdersSubQuery})`)
       .setParameters({
         type: 'order',
         status: ['completed', 'cancelled'],
         invoiceType: 'invoice',
         badStatuses: ['rejected', 'return-delivered', 'liquidated'],
+        settledStatus: 'settled',
       });
 
     const orderRows: any[] = await mainQB
@@ -340,5 +363,327 @@ export class SettlementsService {
       200,
       { settlements }
     );
+  }
+
+  async storeSettlementCreate(storeSettlementCreate: CreateStoreSettlementDto, user?: any) {
+    const store = await this.storeRepository.findOneBy({ id: storeSettlementCreate.storeId });
+    if (!store) {
+      throw new NotFoundException(`Store with id ${storeSettlementCreate.storeId} not found`);
+    }
+
+    const orderIds = storeSettlementCreate.details?.map((d) => d.orderId) || [];
+    if (orderIds.length === 0) {
+      throw new BadRequestException('No order IDs provided in details');
+    }
+
+    const orders = await this.orderRepository.find({
+      where: { id: In(orderIds) },
+    });
+
+    if (orders.length !== orderIds.length) {
+      const foundIds = orders.map((o) => o.id);
+      const missingIds = orderIds.filter((id) => !foundIds.includes(id));
+      throw new NotFoundException(`Orders not found: ${missingIds.join(', ')}`);
+    }
+
+    const orderSettlements = await this.orderSettlementRepository.find({
+      where: { order: { id: In(orderIds) } },
+      relations: ['order'],
+    });
+
+    if (orderSettlements.length !== orderIds.length) {
+      const foundIds = orderSettlements.map((os) => os.order.id);
+      const missingIds = orderIds.filter((id) => !foundIds.includes(id));
+      throw new NotFoundException(`Order settlements not found for: ${missingIds.join(', ')}`);
+    }
+
+    const orderMap = new Map(orders.map((o) => [o.id, o]));
+    const orderSettlementMap = new Map(orderSettlements.map((os) => [os.order.id, os]));
+
+    let totalGross = 0;
+    let totalNetPayout = 0;
+
+    const details = storeSettlementCreate.details.map((d) => {
+      const order = orderMap.get(d.orderId);
+      const os = orderSettlementMap.get(d.orderId);
+
+      if (!order || !os) {
+        throw new NotFoundException(`Missing data for order ${d.orderId}`);
+      }
+
+      totalGross += Number(os.gross) || 0;
+      totalNetPayout += Number(os.net_payout) || 0;
+
+      return this.storeSettlementDetailRepository.create({
+        settlement: { id: 0 } as any, // assign later
+        order: { id: order.id } as any,
+        settle_amount: Number(order.total_amount),
+      });
+    });
+
+    const settlement = this.storeSettlementRepository.create({
+      store,
+      gross_amount: totalGross,
+      settlement_amount: totalNetPayout,
+      settlement_type: storeSettlementCreate.settlement_type,
+      created_by: user?.id,
+      updated_by: user?.id,
+    });
+
+    const savedSettlement = await this.storeSettlementRepository.save(settlement);
+
+    details.forEach((detail) => (detail.settlement = { id: savedSettlement.id } as any));
+    await this.storeSettlementDetailRepository.save(details);
+
+    savedSettlement.details = details;
+    return savedSettlement;
+  }
+
+  async storeSettlementUpdate(id: number, dto: CreateStoreSettlementDto, user?: any) {
+    const settlement = await this.storeSettlementRepository.findOne({
+      where: { id },
+      relations: ['details', 'store'],
+    });
+
+    if (!settlement) {
+      throw new NotFoundException(`Settlement with id ${id} not found`);
+    }
+
+    const orderIds = dto.details?.map((d) => d.orderId) || [];
+
+    if (!orderIds.length) {
+      throw new BadRequestException('No order IDs provided in details');
+    }
+
+    await this.storeSettlementDetailRepository.delete({ settlement: { id } });
+
+    const orders = await this.orderRepository.find({
+      where: { id: In(orderIds) },
+    });
+
+    if (orders.length !== orderIds.length) {
+      const foundIds = orders.map((o) => o.id);
+      const missingIds = orderIds.filter((id) => !foundIds.includes(id));
+      throw new NotFoundException(`Orders not found: ${missingIds.join(', ')}`);
+    }
+
+    const orderSettlements = await this.orderSettlementRepository.find({
+      where: { order: { id: In(orderIds) } },
+      relations: ['order'],
+    });
+
+    if (orderSettlements.length !== orderIds.length) {
+      const foundIds = orderSettlements.map((os) => os.order.id);
+      const missingIds = orderIds.filter((id) => !foundIds.includes(id));
+      throw new NotFoundException(`Order settlements not found for: ${missingIds.join(', ')}`);
+    }
+
+    const orderMap = new Map(orders.map((o) => [o.id, o]));
+    const orderSettlementMap = new Map(orderSettlements.map((os) => [os.order.id, os]));
+
+    let totalGross = 0;
+    let totalNetPayout = 0;
+
+    const newDetails = dto.details.map((d) => {
+      const order = orderMap.get(d.orderId);
+      const os = orderSettlementMap.get(d.orderId);
+
+      if (!order || !os) {
+        throw new NotFoundException(`Missing data for order ${d.orderId}`);
+      }
+
+      totalGross += Number(os.gross) || 0;
+      totalNetPayout += Number(os.net_payout) || 0;
+
+      return this.storeSettlementDetailRepository.create({
+        settlement: { id } as any,
+        order: { id: order.id } as any,
+        settle_amount: Number(order.total_amount),
+      });
+    });
+
+    await this.storeSettlementDetailRepository.save(newDetails);
+
+    settlement.gross_amount = totalGross;
+    settlement.settlement_amount = totalNetPayout;
+    settlement.settlement_type = dto.settlement_type ?? settlement.settlement_type;
+    settlement.updated_by = user?.id;
+    settlement.details = newDetails;
+
+    const updatedSettlement = await this.storeSettlementRepository.save(settlement);
+
+    return updatedSettlement;
+  }
+
+  async updateSettlementStatus(id: number, dto: UpdateSettlementStatusDto, user?: any) {
+    const settlement = await this.storeSettlementRepository.findOne({
+      where: { id },
+    });
+
+    if (!settlement) {
+      throw new NotFoundException(`Settlement with id ${id} not found`);
+    }
+
+    const validTransitions: Record<string, string[]> = {
+      draft: ['ready', 'voided'],
+      ready: ['invoiced', 'voided'],
+      invoiced: ['disbursement_in_progress', 'failed'],
+      disbursement_in_progress: ['partially_settled', 'settled', 'failed'],
+      partially_settled: ['settled', 'failed'],
+      failed: ['disbursement_in_progress', 'voided'],
+    };
+
+    const current = settlement.settlement_status.toLowerCase();
+    const next = dto.status.toLowerCase();
+
+    if (current === next) {
+      throw new BadRequestException(`Settlement is already in status '${next}'`);
+    }
+
+    // Validate allowed transition (optional, but recommended)
+    if (
+      validTransitions[current] &&
+      !validTransitions[current].includes(next)
+    ) {
+      throw new BadRequestException(
+        `Cannot transition from '${current}' to '${next}'`,
+      );
+    }
+
+    settlement.settlement_status = dto.status;
+    settlement.updated_by = user?.id;
+
+    await this.storeSettlementRepository.save(settlement);
+
+    return {
+      message: `Settlement #${id} status updated to '${dto.status}'`,
+      settlement,
+    };
+  }
+
+  async generateSettlementInvoice(id: number) {
+    const settlement = await this.storeSettlementRepository.findOne({
+      where: { id: id },
+      relations: ['store', 'details', 'details.order'],
+    });
+
+    if (!settlement) throw new NotFoundException(`Settlement with id ${id} not found`);
+
+    if (settlement.settlement_status !== 'invoiced')
+      throw new NotFoundException(`Settlement ${id} cannot generate invoice because status is '${settlement.settlement_status}'`);
+
+    const pdfPath = await this.generateInvoiceForSettlement(settlement);
+
+    return pdfPath;
+  }
+
+  private async generateInvoiceForSettlement(settlement: StoreSettlement) {
+    const invoiceNumber = `INV-${settlement.id}-${Date.now()}`;
+    const invoiceDate = new Date().toLocaleDateString();
+
+    const store = await this.storeRepository.findOne({
+      where: { id: settlement.store.id },
+      relations: ['address', 'kycDocument'],
+    });
+
+    if (!store) {
+      throw new NotFoundException(`Store not found for settlement ID ${settlement.id}`);
+    }
+
+    const orderIds = settlement.details.map((d) => d.order.id);
+    const orderSettlements = await this.orderSettlementRepository.find({
+      where: { order: { id: In(orderIds) } },
+      relations: ['order'],
+    });
+
+    const orders = settlement.details.map((d) => {
+      const os = orderSettlements.find((o) => o.order.id === d.order.id);
+      return {
+        orderId: d.order.id,
+        orderAmount: d.settle_amount,
+        gross: os?.gross ?? 0,
+        charges: os?.charges ?? 0,
+        tcsAmount: os?.tcs_amount ?? 0,
+        netPayout: os?.net_payout ?? 0,
+        settledBy: os?.settled_by ?? '-',
+        paymentType: os?.payment_type ?? '-',
+      };
+    });
+
+    const totalGross = orders.reduce((sum, o) => sum + Number(o.gross), 0);
+    const totalCharges = orders.reduce((sum, o) => sum + Number(o.charges), 0);
+    const totalTcsAmount = orders.reduce((sum, o) => sum + Number(o.tcsAmount), 0);
+    const totalNetPayout = orders.reduce((sum, o) => sum + Number(o.netPayout), 0);
+
+    const address = store.address;
+    const kyc = store.kycDocument;
+
+    const invoiceData: any = {
+      invoiceNumber,
+      invoiceDate,
+      entity_name: store.name,
+      trade_name: store.display_name,
+      merchant_id: store.organization_code,
+      restaurant_id: store.id,
+      gstin: store.gst_no ?? '-',
+      pan: kyc?.owner_pan_card ?? kyc?.pan_card ?? '-',
+      cin: store.udhayam_id ?? '-',
+      email: address?.email ?? '-',
+      address: `${address?.address1 ?? ''}, ${address?.address2 ?? ''}, ${address?.city ?? ''} - ${address?.pincode ?? ''}`,
+      state: address?.state ?? '-',
+      state_code: this.getStateCode(address?.state),
+      place_of_supply: address?.state ?? '-',
+      storeLogo: store.logo ?? '',
+      storeName: store.name,
+      storeId: store.id,
+      settlementType: settlement.settlement_type,
+      orders,
+      grossAmount: totalGross.toFixed(2),
+      totalCharges: totalCharges.toFixed(2),
+      totalTcsAmount: totalTcsAmount.toFixed(2),
+      settlementAmount: totalNetPayout.toFixed(2),
+    };
+
+    const pdf = new PdfService();
+    const outputPath = path.resolve(process.cwd(), "out", `settlement-invoice-${settlement.id}.pdf`);
+    await pdf.generatePdfFromTemplate("settlement-invoice", invoiceData, undefined, outputPath);
+
+    return outputPath;
+  }
+
+  private getStateCode(stateName?: string): string {
+    if (!stateName) return '-';
+    const stateCodes: Record<string, string> = {
+      'Andhra Pradesh': '37',
+      'Arunachal Pradesh': '12',
+      'Assam': '18',
+      'Bihar': '10',
+      'Chhattisgarh': '22',
+      'Delhi': '07',
+      'Goa': '30',
+      'Gujarat': '24',
+      'Haryana': '06',
+      'Himachal Pradesh': '02',
+      'Jharkhand': '20',
+      'Karnataka': '29',
+      'Kerala': '32',
+      'Madhya Pradesh': '23',
+      'Maharashtra': '27',
+      'Manipur': '14',
+      'Meghalaya': '17',
+      'Mizoram': '15',
+      'Nagaland': '13',
+      'Odisha': '21',
+      'Punjab': '03',
+      'Rajasthan': '08',
+      'Sikkim': '11',
+      'Tamil Nadu': '33',
+      'Telangana': '36',
+      'Tripura': '16',
+      'Uttar Pradesh': '09',
+      'Uttarakhand': '05',
+      'West Bengal': '19',
+    };
+    return stateCodes[stateName] ?? '-';
   }
 }

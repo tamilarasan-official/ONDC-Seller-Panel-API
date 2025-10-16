@@ -72,10 +72,10 @@ export class DashboardService {
 
     // Build SQL fragments using validated values
     const buildFragments = (period: string) => {
-      const dateTruncExpr = useToChar 
+      const dateTruncExpr = useToChar
         ? `DATE_TRUNC('${period}', ${safeColumnAlias})`
         : `DATE_TRUNC('${period}', ${safeColumnAlias} AT TIME ZONE '${safeTimezone}')`;
-      
+
       const selectExpr = useToChar
         ? `TO_CHAR(${dateTruncExpr}, 'YYYY-MM-DD') as period`
         : `${dateTruncExpr} AS date`;
@@ -668,7 +668,7 @@ export class DashboardService {
     let sales_over_time: { x: string; y: number }[] = [];
     if (start && end) {
       const dateTruncFragments = this.getSecureDateTruncFragments(groupBy, 'o.created_at');
-      
+
       const salesOverTimeRaw = await applyDateRange(
         this.storeRepository
           .createQueryBuilder('store')
@@ -740,7 +740,7 @@ export class DashboardService {
 
     if (start && end) {
       const dateTruncFragments = this.getSecureDateTruncFragments(groupBy, 'inv.created_at');
-      
+
       const invoiceRaw = await applyDateRange(
         this.invoiceRepository
           .createQueryBuilder('inv')
@@ -873,15 +873,19 @@ export class DashboardService {
 
   async getOrderDashboardStats(
     storeId: number,
+    orgCode: string,
     fromDate?: Date,
     toDate?: Date,
     groupBy: 'day' | 'week' | 'month' | 'time' = 'day',
   ): Promise<any> {
+
     const qb = this.orderRepository
       .createQueryBuilder('o')
-      .andWhere('o.storeId = :storeId', { storeId });
+      .leftJoin('o.store', 'store')
+      .andWhere('o.storeId = :storeId AND store.organization_code = :orgCode', { storeId, orgCode });
 
     if (fromDate && toDate) {
+      // Use the dates as provided by controller (already timezone-adjusted)
       qb.andWhere('o.created_at BETWEEN :from AND :to', {
         from: fromDate,
         to: toDate,
@@ -900,57 +904,85 @@ export class DashboardService {
       ])
       .getRawOne();
 
+    const productQB = this.productRepository
+      .createQueryBuilder('p')
+      .leftJoin('p.store', 'store')
+      .where('p.storeId = :storeId AND store.organization_code = :orgCode', { storeId, orgCode });
+
+    const productTotals = await productQB
+      .select([
+        `COUNT(p.id) as total_products`,
+        `COUNT(CASE WHEN p.status = true THEN 1 END) as active_products`,
+        `COUNT(CASE WHEN p.status = false THEN 1 END) as inactive_products`,
+      ])
+      .getRawOne();
+
     let order_trend: { x: string; y?: string; value: number }[] = [];
     let revenue_trend: { x: string; y?: string; value: number }[] = [];
 
     if (groupBy === 'time') {
-      const fromDate = new Date();
-      const toDate = new Date();
-      const from = new Date(fromDate.setHours(0, 0, 0, 0));
-      const to = new Date(toDate.setHours(23, 59, 59, 999));
+      const from = fromDate || new Date();
+      const to = toDate || new Date();
 
-      const slotCase = `
-      CASE
-        WHEN EXTRACT(HOUR FROM o.created_at) BETWEEN 6 AND 8 THEN '6 AM'
-        WHEN EXTRACT(HOUR FROM o.created_at) BETWEEN 9 AND 11 THEN '9 AM'
-        WHEN EXTRACT(HOUR FROM o.created_at) BETWEEN 12 AND 14 THEN '12 PM'
-        WHEN EXTRACT(HOUR FROM o.created_at) BETWEEN 15 AND 17 THEN '3 PM'
-        WHEN EXTRACT(HOUR FROM o.created_at) BETWEEN 18 AND 20 THEN '6 PM'
-        ELSE '9 PM'
-      END
-    `;
+      const slots: string[] = [];
+      for (let hour = 0; hour < 24; hour++) {
+        const start = hour.toString().padStart(2, '0');
+        const end = (hour + 1).toString().padStart(2, '0');
+        slots.push(`${start}:00-${end}:00`);
+      }
 
-      const orderRows = await this.orderRepository
-        .createQueryBuilder('o')
-        .leftJoin('o.order_items', 'oi')
-        .select([`${slotCase} as slot`, `SUM(oi.quantity) as total_quantity`])
-        .where('o.storeId = :storeId', { storeId })
+      const hourCase = `
+    CASE
+      ${slots
+          .map(slot => {
+            const [start] = slot.split(':');
+            return `WHEN EXTRACT(HOUR FROM o.created_at) = ${start} THEN '${slot}'`;
+          })
+          .join(' ')}
+      ELSE '23:00-00:00'
+    END
+  `;
+
+        const orderRows = await this.orderRepository
+          .createQueryBuilder('o')
+          .leftJoin('o.order_items', 'oi')
+          .leftJoin('o.store', 'store')
+          .select([`${hourCase} as slot`, `SUM(oi.quantity) as total_quantity`])
+          .where('o.storeId = :storeId AND store.organization_code = :orgCode', { storeId, orgCode })
         .andWhere('o.created_at BETWEEN :from AND :to', { from, to })
         .andWhere('o.status = :status', { status: 'completed' })
-        .groupBy(slotCase)
+        .groupBy('slot')
+        .orderBy('slot', 'ASC')
         .getRawMany();
 
-      const revenueRows = await this.orderRepository
-        .createQueryBuilder('o')
-        .select([`${slotCase} as slot`, `SUM(o.total_amount) as total_revenue`])
-        .where('o.storeId = :storeId', { storeId })
+        const revenueRows = await this.orderRepository
+          .createQueryBuilder('o')
+          .leftJoin('o.store', 'store')
+          .select([`${hourCase} as slot`, `SUM(o.total_amount) as total_revenue`])
+          .where('o.storeId = :storeId AND store.organization_code = :orgCode', { storeId, orgCode })
         .andWhere('o.created_at BETWEEN :from AND :to', { from, to })
         .andWhere('o.status = :status', { status: 'completed' })
-        .groupBy(slotCase)
+        .groupBy('slot')
+        .orderBy('slot', 'ASC')
         .getRawMany();
 
-      const slots = ['6 AM', '9 AM', '12 PM', '3 PM', '6 PM', '9 PM'];
+      const orderMap = new Map(orderRows.map(r => [r.slot, Number(r.total_quantity ?? 0)]));
+      const revenueMap = new Map(revenueRows.map(r => [r.slot, Number(r.total_revenue ?? 0)]));
 
-      const orderMap = new Map<string, number>();
-      for (const r of orderRows) orderMap.set(r.slot, Number(r.total_quantity ?? 0));
+      order_trend = slots
+        .filter(slot => (orderMap.get(slot) ?? 0) > 0)
+        .map(slot => ({
+          x: slot,
+          value: orderMap.get(slot) ?? 0,
+        }));
 
-      const revenueMap = new Map<string, number>();
-      for (const r of revenueRows) revenueMap.set(r.slot, Number(r.total_revenue ?? 0));
-
-      order_trend = slots.map(slot => ({ x: slot, value: orderMap.get(slot) ?? 0 }));
-      revenue_trend = slots.map(slot => ({ x: slot, value: revenueMap.get(slot) ?? 0 }));
+      revenue_trend = slots
+        .filter(slot => (revenueMap.get(slot) ?? 0) > 0)
+        .map(slot => ({
+          x: slot,
+          value: revenueMap.get(slot) ?? 0,
+        }));
     } else {
-      // Use secure helper method to build DATE_TRUNC fragments
       const dateTruncFragments = this.getSecureDateTruncFragments(groupBy, 'o.created_at', 'Asia/Kolkata', true);
 
       order_trend = await qb
@@ -980,14 +1012,16 @@ export class DashboardService {
       .createQueryBuilder('o')
       .leftJoin('o.order_items', 'oi')
       .leftJoin('oi.product', 'product')
+      .leftJoin('o.store', 'store')
       .select([
         'product.id as product_id',
         'product.name as product_name',
         'SUM(oi.quantity) as total_quantity_sold',
         'SUM(oi.price * oi.quantity) as total_revenue',
       ])
-      .where('o.storeId = :storeId', { storeId })
-      .andWhere('o.status = :status', { status: 'completed' });
+      .where('o.storeId = :storeId AND store.organization_code = :orgCode', { storeId, orgCode })
+      .andWhere('o.status = :status', { status: 'completed' })
+      .andWhere('oi.product_name = product.name');
 
     // Apply date range filtering if provided
     if (fromDate && toDate) {
@@ -1003,6 +1037,8 @@ export class DashboardService {
       .limit(5)
       .getRawMany();
 
+    console.log(topSellingQuery.getQueryAndParameters());
+
     return {
       totals: {
         total_orders: Number(totals.total_orders),
@@ -1012,9 +1048,15 @@ export class DashboardService {
         revenue: Number(totals.revenue ?? 0),
         average_order_value: Number(totals.average_order_value ?? 0),
       },
+      product_totals: {
+        total_products: Number(productTotals.total_products ?? 0),
+        active_products: Number(productTotals.active_products ?? 0),
+        inactive_products: Number(productTotals.inactive_products ?? 0),
+      },
       order_trend,
       revenue_trend,
       topSellingItems,
     };
   }
+
 }
