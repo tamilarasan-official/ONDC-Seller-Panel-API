@@ -10,7 +10,7 @@ import {
 } from '@nestjs/common';
 import { OrdersService } from './orders.service';
 import { CreateOrderDto } from './dto/create-order.dto';
-import { UpdateOrderDto } from './dto/update-order.dto';
+import { PreparationTimeDto, UpdateOrderDto } from './dto/update-order.dto';
 import { CartDto } from './dto/cart.dto';
 import {
   GenerateInvoiceDto,
@@ -64,5 +64,10 @@ export class OrdersController {
   @Post('return')
   returnInvoice(@Body() returnInvoiceDto: ReturnInvoiceDto) {
     return this.ordersService.returnInvoice(returnInvoiceDto);
+  }
+
+  @Post('preparation-time')
+  preparationTime(@Body() preparationTimeDto: PreparationTimeDto) {
+    return this.ordersService.preparationTime(preparationTimeDto);
   }
 }
