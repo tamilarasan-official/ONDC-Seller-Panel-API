@@ -6,7 +6,7 @@ import {
   forwardRef,
 } from '@nestjs/common';
 import { CreateOrderDto } from './dto/create-order.dto';
-import { UpdateOrderDto } from './dto/update-order.dto';
+import { PreparationTimeDto, UpdateOrderDto } from './dto/update-order.dto';
 import { CartDto } from './dto/cart.dto';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Product } from 'src/products/entities/product.entity';
@@ -855,6 +855,19 @@ export class OrdersService {
     return `This action updates a #${id} order`;
   }
 
+  async preparationTime(preparationTimeDto: PreparationTimeDto) {
+    const { order_id, preparation_time } = preparationTimeDto;
+    const order = await this.orderRepository.findOne({ where: { id: order_id } });
+    if (!order) {
+      throw new ResponseDto(false, `Order with id ${order_id} not found`, 404);
+    }
+
+    order.preparation_time = preparation_time;
+    await this.orderRepository.save(order);
+
+    return new ResponseDto(true, `Preparation time updated successfully`, 200);
+  }
+  
   remove(id: number) {
     return `This action removes a #${id} order`;
   }
