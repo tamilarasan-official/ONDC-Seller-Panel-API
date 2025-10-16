@@ -120,7 +120,7 @@ export class OrdersService {
         phone: createOrderDto.contact_number,
         name: createOrderDto.billing.name,
       };
-      
+
       if (createOrderDto.billing.email) {
         whereCondition.email = createOrderDto.billing.email;
       } else {
@@ -145,7 +145,7 @@ export class OrdersService {
             existingCustomer.name.toLowerCase(),
             createOrderDto.billing.name.toLowerCase()
           );
-          
+
           // If names are very similar (above threshold), consider it the same customer
           if (nameMatch > OrdersService.CUSTOMER_NAME_SIMILARITY_THRESHOLD) {
             customer = existingCustomer;
@@ -165,19 +165,19 @@ export class OrdersService {
       } else {
         // Update existing customer information if it has changed
         let customerUpdated = false;
-        
+
         // Update display_name to reflect latest name used
         if ((customer.display_name || '') !== createOrderDto.billing.name) {
           customer.display_name = createOrderDto.billing.name;
           customerUpdated = true;
         }
-        
+
         // Update email if provided and different
         if (createOrderDto.billing.email && customer.email !== createOrderDto.billing.email) {
           customer.email = createOrderDto.billing.email;
           customerUpdated = true;
         }
-        
+
         if (customerUpdated) {
           await queryRunner.manager.save(customer);
         }
@@ -187,8 +187,8 @@ export class OrdersService {
 
       // Handle shipping address - reuse existing or create new
       let shippingAddress = await this.findOrCreateShippingAddress(
-        queryRunner, 
-        customer, 
+        queryRunner,
+        customer,
         createOrderDto.shipping
       );
 
@@ -244,6 +244,12 @@ export class OrdersService {
           state: createOrderDto.shipping.address.state,
           pincode: createOrderDto.shipping.address.pincode,
         },
+        // Payment Information
+        transaction_id: createOrderDto.transaction_id,
+        transaction_amount: createOrderDto.transaction_amount,
+        currency: createOrderDto.currency,
+        collected_by: createOrderDto.collected_by,
+        buyer_app_settlement_config: createOrderDto.buyer_app_settlement_config,
       });
 
       await queryRunner.manager.save(order);
@@ -282,7 +288,7 @@ export class OrdersService {
             { customer: { id: customer.id }, is_primary: true },
             { is_primary: false }
           );
-          
+
           billingAddress.is_primary = true;
           await queryRunner.manager.save(billingAddress);
         }
@@ -530,6 +536,130 @@ export class OrdersService {
 
       const savedOrder = await queryRunner.manager.save(order);
 
+      const isCODPayment = savedOrder.payment_method?.toLowerCase() === 'cash' || savedOrder.payment_method?.toLowerCase() === 'cod' ? true : false;
+
+      const storeConfig = await queryRunner.manager.findOne(StoreConfig, {
+        where: { store: { id: store.id } },
+      });
+
+      const haveSettlements = false; // not fully implemented yet
+      if (haveSettlements) {
+
+        // Total customer payment (gross amount to be split)
+        const totalCustomerPayment = Number(savedOrder.total_amount);
+
+        // Extract delivery charges from total (GST inclusive)
+        const deliveryChargesInclusive = Number(savedOrder.shipping_charge || 0);
+
+        // Calculate delivery charges excluding GST (GST inclusive to exclusive conversion)
+        const deliveryGstRate = 18; // 18% GST rate
+        const deliveryCharges = deliveryChargesInclusive / (1 + deliveryGstRate / 100);
+        const deliveryGst = deliveryChargesInclusive - deliveryCharges;
+
+        // Product value (excluding delivery charges)
+        const productValue = totalCustomerPayment - deliveryChargesInclusive;
+
+        const commissionRate = Number(storeConfig?.order_commission_percentage ?? 0);
+
+        // Calculate platform commission (8% of product value)
+        const platformCommission = (productValue * commissionRate) / 100;
+
+        // Calculate GST on commission (18% tax on commission)
+        const commissionGst = (platformCommission * 18) / 100;
+
+        // Calculate TCS (1% Tax Collected at Source on product value)
+        const tcs = (productValue * 1) / 100;
+
+        // Calculate ONDC Buyer App Finder Fee (if applicable)
+        let buyerAppFinderFee = 0;
+        if (savedOrder.buyer_app_settlement_config && savedOrder.buyer_app_settlement_config.buyer_app_finder_fee_type === 'percent') {
+          buyerAppFinderFee = (productValue * parseFloat(savedOrder.buyer_app_settlement_config.buyer_app_finder_fee_amount)) / 100;
+        }
+
+        // Payment gateway charges (1.5% of total customer payment) if payment method is not cash or cod
+        const paymentGatewayRate = isCODPayment ? 0 : 1.5;
+        const paymentGatewayCharges = (totalCustomerPayment * paymentGatewayRate) / 100;
+        const paymentGatewayGst = (paymentGatewayCharges * 18) / 100;
+
+        // Store charges (processing fee)
+        const storeCharges = 0; // Can be configured per store
+
+        // Government dues calculation
+        const productGst = Number(savedOrder.tax_amount || 0); // Fetch from order.tax_amount
+        const totalGst = productGst + commissionGst + deliveryGst + paymentGatewayGst;
+        const totalTcs = tcs;
+        const totalGovernmentDues = totalGst + totalTcs;
+
+        // Seller net settlement calculation
+        const sellerTotalDeductions = platformCommission + commissionGst + tcs;
+        const sellerNetSettlement = productValue - sellerTotalDeductions;
+
+        // Platform net earnings calculation (excluding delivery charges - handled by logistics)
+        const platformNetEarnings = platformCommission - paymentGatewayCharges - totalGovernmentDues;
+
+        // Create multiple settlement records - one for each settlement type
+
+        // 1. Buyer App Settlement (if buyer app finder fee exists)
+        if (buyerAppFinderFee > 0) {
+          const buyerAppSettlement = queryRunner.manager.create(OrderSettlement, {
+            order: savedOrder,
+            payment_type: savedOrder.payment_method,
+            settled_by_type: SettledByType.BUYER,
+            gross: totalCustomerPayment, // Total customer payment
+            charges: buyerAppFinderFee, // Buyer app finder fee
+            net_payout: buyerAppFinderFee, // Buyer app receives this amount
+            tcs_amount: 0, // No TCS on buyer app fee
+            settled_by: SettledByType.BUYER,
+            settled_status: isCODPayment ? 'pending' : 'completed',
+          });
+          await queryRunner.manager.save(buyerAppSettlement);
+        }
+
+        const storeGross = totalCustomerPayment - deliveryChargesInclusive - buyerAppFinderFee - paymentGatewayCharges;
+        // 2. Store Settlement (Product Owner)
+        const storeSettlement = queryRunner.manager.create(OrderSettlement, {
+          order: savedOrder,
+          payment_type: savedOrder.payment_method,
+          settled_by_type: SettledByType.STORE, // Store who owns the product
+          gross: totalCustomerPayment, // Total customer payment
+          charges: sellerTotalDeductions, // Platform commission + GST + TCS
+          net_payout: sellerNetSettlement, // Store receives this amount
+          tcs_amount: tcs,
+          settled_by: SettledByType.SELLER,
+          settled_status: 'pending',
+        });
+        await queryRunner.manager.save(storeSettlement);
+
+        // 3. Logistics Settlement (Delivery provider)
+        const logisticsSettlement = queryRunner.manager.create(OrderSettlement, {
+          order: savedOrder,
+          payment_type: savedOrder.payment_method,
+          settled_by_type: SettledByType.LOGISTICS, // Logistics provider
+          gross: totalCustomerPayment, // Total customer payment
+          charges: deliveryGst, // GST on delivery charges (handled by logistics)
+          net_payout: deliveryCharges, // Logistics receives base delivery amount (excluding GST)
+          tcs_amount: 0, // No TCS on logistics
+          settled_by: SettledByType.LOGISTICS,
+          settled_status: 'pending',
+        });
+        await queryRunner.manager.save(logisticsSettlement);
+
+        // 4. Platform Settlement (Tazty/Valar earnings - handles government dues)
+        const platformSettlement = queryRunner.manager.create(OrderSettlement, {
+          order: savedOrder,
+          payment_type: savedOrder.payment_method,
+          settled_by_type: SettledByType.SELLER, // Tazty/Valar platform
+          gross: totalCustomerPayment, // Total customer payment
+          charges: paymentGatewayCharges + paymentGatewayGst + totalGovernmentDues, // Payment gateway + government dues
+          net_payout: platformNetEarnings, // Platform net earnings (after government dues)
+          tcs_amount: totalTcs, // TCS handled by platform
+          settled_by: SettledByType.SELLER,
+          settled_status: 'pending',
+        });
+        await queryRunner.manager.save(platformSettlement);
+
+      }
+
       // Commit the transaction
       await queryRunner.commitTransaction();
 
@@ -549,32 +679,6 @@ export class OrdersService {
         await this.generateInvoice(generateInvoiceDto);
       }
 
-      const storeConfig = await queryRunner.manager.findOne(StoreConfig, {
-        where: { store: { id: store.id } },
-      });
-
-      const gross = Number(savedOrder.total_amount);
-      const commissionRate = Number(storeConfig?.order_commission_percentage ?? 0);
-
-      const sellerCommission = (gross * commissionRate) / 100;
-      const gst = (sellerCommission * 18) / 100;
-      const tcs = (gross * 1) / 100;
-      const charges = sellerCommission + gst + tcs;
-      const netPayout = gross - charges;
-
-      const orderSettlement = queryRunner.manager.create(OrderSettlement, {
-        order: savedOrder,
-        payment_type: savedOrder.payment_method,
-        settled_by_type: SettledByType.SELLER,
-        charges,
-        gross,
-        net_payout: netPayout,
-      });
-
-      await queryRunner.manager.save(orderSettlement);
-
-      // Commit the transaction
-      await queryRunner.commitTransaction();
 
       // Send push notification to store users (after successful commit)
       try {

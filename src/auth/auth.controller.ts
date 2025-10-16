@@ -1,6 +1,6 @@
 import { Controller, Post, Body, Query, Get, Req } from '@nestjs/common';
 import { AuthService } from './auth.service';
-import { LoginDto, UserLoginDto } from './dto/login.dto';
+import { UserLoginDto } from './dto/login.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';

@@ -24,6 +24,10 @@ export class OrderSettlementDto {
   @IsNumber()
   net_payout: number;
 
+  // Detailed breakdown of charges
+  @IsNumber()
+  tcs_amount: number;
+
   @IsString()
   settlement_status: string;
 

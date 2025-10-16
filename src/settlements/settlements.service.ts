@@ -603,6 +603,7 @@ export class SettlementsService {
         orderAmount: d.settle_amount,
         gross: os?.gross ?? 0,
         charges: os?.charges ?? 0,
+        tcsAmount: os?.tcs_amount ?? 0,
         netPayout: os?.net_payout ?? 0,
         settledBy: os?.settled_by ?? '-',
         paymentType: os?.payment_type ?? '-',
@@ -611,6 +612,7 @@ export class SettlementsService {
 
     const totalGross = orders.reduce((sum, o) => sum + Number(o.gross), 0);
     const totalCharges = orders.reduce((sum, o) => sum + Number(o.charges), 0);
+    const totalTcsAmount = orders.reduce((sum, o) => sum + Number(o.tcsAmount), 0);
     const totalNetPayout = orders.reduce((sum, o) => sum + Number(o.netPayout), 0);
 
     const address = store.address;
@@ -638,11 +640,12 @@ export class SettlementsService {
       orders,
       grossAmount: totalGross.toFixed(2),
       totalCharges: totalCharges.toFixed(2),
+      totalTcsAmount: totalTcsAmount.toFixed(2),
       settlementAmount: totalNetPayout.toFixed(2),
     };
 
     const pdf = new PdfService();
-    const outputPath = path.resolve(process.cwd(), "output", `settlement-invoice-${settlement.id}.pdf`);
+    const outputPath = path.resolve(process.cwd(), "out", `settlement-invoice-${settlement.id}.pdf`);
     await pdf.generatePdfFromTemplate("settlement-invoice", invoiceData, undefined, outputPath);
 
     return outputPath;

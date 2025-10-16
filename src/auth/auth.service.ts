@@ -11,7 +11,7 @@ import {
   generateRefreshToken,
   verifyRefreshToken,
 } from '../shared/utils/jwt';
-import { LoginDto, UserLoginDto } from './dto/login.dto';
+import { UserLoginDto } from './dto/login.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { ResponseDto } from 'src/shared/response.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';

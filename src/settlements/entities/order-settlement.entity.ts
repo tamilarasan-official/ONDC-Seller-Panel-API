@@ -45,6 +45,10 @@ export class OrderSettlement {
     @Column({ type: 'decimal', precision: 12, scale: 2, nullable: false })
     net_payout: number;
 
+    // Detailed breakdown of charges for transparency and compliance
+    @Column({ type: 'decimal', precision: 12, scale: 2, nullable: false })
+    tcs_amount: number;
+
     @Column({ type: 'varchar', length: 255, default: 'pending' })
     settled_status: string;
 
