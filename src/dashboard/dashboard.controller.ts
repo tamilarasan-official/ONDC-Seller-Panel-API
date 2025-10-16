@@ -32,11 +32,13 @@ export class DashboardController {
 
   @Get('overview')
   async getOrderDashboardStats(
+    @Req() req,
     @Query('store_id', ParseIntPipe) store_id: number,
     @Query('from_date') from_date?: string,
     @Query('to_date') to_date?: string,
-    @Query('group_by') group_by: 'day' | 'week' | 'month' | 'time' = 'day',
+    @Query('group_by') group_by: 'day' | 'week' | 'month' | 'time' = 'day'
   ) {
+    const orgCode = req.headers['org-code'] || '';
     // Validate group_by parameter to prevent SQL injection
     const allowedGroupBy = ['day', 'week', 'month', 'time'];
     if (!allowedGroupBy.includes(group_by)) {
@@ -46,18 +48,22 @@ export class DashboardController {
     let from: Date | undefined;
     let to: Date | undefined;
 
-    // Validate and parse date parameters
+    // Validate and parse date parameters with proper timezone handling
     if (from_date) {
-      from = new Date(from_date);
+      // Parse date and set to start of day in IST (UTC+5:30)
+      const [year, month, day] = from_date.split('-').map(Number);
+      from = new Date(Date.UTC(year, month - 1, day - 1, 18, 30, 0, 0)); // Previous day 18:30 UTC = 00:00 IST
       if (isNaN(from.getTime())) {
-        throw new BadRequestException('Invalid from_date format. Use ISO 8601 format (YYYY-MM-DD or YYYY-MM-DDTHH:mm:ss.sssZ)');
+        throw new BadRequestException('Invalid from_date format. Use YYYY-MM-DD format');
       }
     }
 
     if (to_date) {
-      to = new Date(to_date);
+      // Parse date and set to end of day in IST (UTC+5:30)
+      const [year, month, day] = to_date.split('-').map(Number);
+      to = new Date(Date.UTC(year, month - 1, day, 18, 29, 59, 999)); // 18:29:59 UTC = 23:59:59 IST
       if (isNaN(to.getTime())) {
-        throw new BadRequestException('Invalid to_date format. Use ISO 8601 format (YYYY-MM-DD or YYYY-MM-DDTHH:mm:ss.sssZ)');
+        throw new BadRequestException('Invalid to_date format. Use YYYY-MM-DD format');
       }
     }
 
@@ -71,6 +77,16 @@ export class DashboardController {
       throw new BadRequestException('Both from_date and to_date must be provided together');
     }
 
-    return this.dashboardService.getOrderDashboardStats(store_id, from, to, group_by);
+    // Debug logging for date parsing
+    console.log('🗓️ Controller Date Debug:', {
+      input_from_date: from_date,
+      input_to_date: to_date,
+      parsed_from: from?.toISOString(),
+      parsed_to: to?.toISOString(),
+      store_id,
+      group_by
+    });
+
+    return this.dashboardService.getOrderDashboardStats(store_id, orgCode, from, to, group_by);
   }
 }

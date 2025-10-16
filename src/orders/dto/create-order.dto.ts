@@ -8,6 +8,7 @@ import {
   IsOptional,
   IsString,
   ValidateNested,
+  IsEnum,
 } from 'class-validator';
 
 class ItemsDto {
@@ -97,6 +98,28 @@ class ShippingDto {
   address: AddressDto;
 }
 
+class BuyerAppSettlementConfigDto {
+  @IsString()
+  @IsNotEmpty()
+  buyer_app_finder_fee_type: string;
+
+  @IsString()
+  @IsNotEmpty()
+  buyer_app_finder_fee_amount: string;
+
+  @IsString()
+  @IsNotEmpty()
+  settlement_basis: string;
+
+  @IsString()
+  @IsNotEmpty()
+  settlement_window: string;
+
+  @IsString()
+  @IsOptional()
+  withholding_amount?: string;
+}
+
 export class CreateOrderDto {
   @IsString()
   @IsNotEmpty()
@@ -156,4 +179,29 @@ export class CreateOrderDto {
   @IsString()
   @IsNotEmpty()
   external_order_no: string;
+
+  // Payment Information
+  @IsString()
+  @IsOptional()
+  transaction_id?: string;
+
+  @IsNumber()
+  @Type(() => Number)
+  @IsOptional()
+  transaction_amount?: number;
+
+  @IsString()
+  @IsOptional()
+  currency?: string='INR';
+
+  @IsEnum(['buyer', 'seller'], { message: 'collected_by must be either buyer or seller' })
+  @IsOptional()
+  collected_by?: 'buyer' | 'seller';
+
+  // ONDC Buyer App Settlement Configuration
+  @IsObject()
+  @ValidateNested()
+  @Type(() => BuyerAppSettlementConfigDto)
+  @IsOptional()
+  buyer_app_settlement_config?: BuyerAppSettlementConfigDto;
 }
