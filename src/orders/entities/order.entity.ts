@@ -134,6 +134,29 @@ export class Order {
     cascade: true,
   })
   timeline: AuditLog[];
+
+  // Payment Information
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  transaction_id: string;
+
+  @Column({ type: 'decimal', precision: 10, scale: 2, nullable: true })
+  transaction_amount: number;
+
+  @Column({ type: 'varchar', length: 10, nullable: true })
+  currency: string;
+
+  @Column({ type: 'varchar', length: 20, nullable: true })
+  collected_by: 'buyer' | 'seller';
+
+  // ONDC Buyer App Settlement Configuration
+  @Column({ type: 'jsonb', nullable: true })
+  buyer_app_settlement_config: {
+    buyer_app_finder_fee_type: string;
+    buyer_app_finder_fee_amount: string;
+    settlement_basis: string;
+    settlement_window: string;
+    withholding_amount?: string;
+  };
   
   @CreateDateColumn({ type: 'timestamp' })
   created_at: Date;

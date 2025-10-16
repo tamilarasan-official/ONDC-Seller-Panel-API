@@ -1,8 +1,10 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { MailerService } from '@nestjs-modules/mailer';
 
 @Injectable()
 export class MailService {
+  private readonly logger = new Logger(MailService.name);
+  
   constructor(private readonly mailerService: MailerService) {}
 
   async storeCreation(to: string, storeDetails: any) {
@@ -16,9 +18,9 @@ export class MailService {
         },
       });
 
-      console.log('Email sent successfully');
+      this.logger.log(`Store creation email sent successfully to ${to}`);
     } catch (error) {
-      console.error('Error sending email:', error);
+      this.logger.error(`Failed to send store creation email to ${to}:`, error);
     }
   }
 
@@ -34,9 +36,9 @@ export class MailService {
         },
       });
 
-      console.log('Email sent successfully');
+      this.logger.log(`Password reset email sent successfully to ${to}`);
     } catch (error) {
-      console.error('Error sending email:', error);
+      this.logger.error(`Failed to send password reset email to ${to}:`, error);
       throw error;
     }
   }
@@ -54,9 +56,9 @@ export class MailService {
         },
       });
 
-      console.log('Email sent successfully');
+      this.logger.log(`User creation email sent successfully to ${to}`);
     } catch (error) {
-      console.error('Error sending email:', error);
+      this.logger.error(`Failed to send user creation email to ${to}:`, error);
     }
   }
 
@@ -71,9 +73,9 @@ export class MailService {
         },
       });
 
-      console.log('Order notification email sent successfully');
+      this.logger.log(`Order notification email sent successfully to ${to}`);
     } catch (error) {
-      console.error('Error sending order notification email:', error);
+      this.logger.error(`Failed to send order notification email to ${to}:`, error);
     }
   }
 }

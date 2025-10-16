@@ -108,6 +108,7 @@ export class UsersService {
    * - At least ONE uppercase letter (A-Z)
    * - At least ONE number (0-9)
    * - At least ONE special character from: @$!%*?&#
+   * - Only letters (A-Z, a-z), numbers, and special characters are allowed
    * 
    * @param password - The password to validate
    * @returns An object with validation result and error message if invalid
@@ -116,6 +117,7 @@ export class UsersService {
    * // Valid passwords
    * verifyPasswordStrength("K7@abc") // { isValid: true }
    * verifyPasswordStrength("Pass1@word") // { isValid: true }
+   * verifyPasswordStrength("Valar@25") // { isValid: true }
    * 
    * // Invalid passwords
    * verifyPasswordStrength("short") // { isValid: false, message: "Password must be between 6 and 20 characters" }
@@ -123,7 +125,7 @@ export class UsersService {
    * verifyPasswordStrength("NONUMBER@") // { isValid: false, message: "Password must contain at least one number (0-9)" }
    * verifyPasswordStrength("NoSpecial1") // { isValid: false, message: "Password must contain at least one special character (@$!%*?&#)" }
    */
-  verifyPasswordStrength(password: string): { isValid: boolean; message?: string } {
+  public verifyPasswordStrength(password: string): { isValid: boolean; message?: string } {
     // Check length (6-20 characters)
     if (!password || password.length < 6 || password.length > 20) {
       return {
@@ -138,6 +140,15 @@ export class UsersService {
       return {
         isValid: false,
         message: 'Password must contain at least one uppercase letter (A-Z)',
+      };
+    }
+
+    // Check for at least one lowercase letter (a-z)
+    const hasLowercase = /[a-z]/.test(password);
+    if (!hasLowercase) {
+      return {
+        isValid: false,
+        message: 'Password must contain at least one lowercase letter (a-z)',
       };
     }
 
@@ -160,11 +171,11 @@ export class UsersService {
     }
 
     // Check if password contains only allowed characters
-    const allowedCharsPattern = /^[A-Z0-9@$!%*?&#]+$/;
+    const allowedCharsPattern = /^[A-Za-z0-9@$!%*?&#]+$/;
     if (!allowedCharsPattern.test(password)) {
       return {
         isValid: false,
-        message: 'Password contains invalid characters. Only uppercase letters, numbers, and special characters (@$!%*?&#) are allowed',
+        message: 'Password contains invalid characters. Only letters (A-Z, a-z), numbers, and special characters (@$!%*?&#) are allowed',
       };
     }
 
@@ -453,10 +464,10 @@ export class UsersService {
     const { stores, role, password, ...restDto } = updateUserDto;
 
     // Security: Block password updates through this endpoint
-    if (password !== undefined) {
+    if (password && !this.verifyPasswordStrength(password).isValid) {
       throw new ResponseDto(
         false,
-        'Password cannot be updated through this endpoint. Please use the change password endpoint.',
+        this.verifyPasswordStrength(password).message || 'Password does not meet security requirements',
         400,
       );
     }
@@ -635,15 +646,6 @@ export class UsersService {
 
   async updateProfile(user: any, updateUserDto: UpdateUserDto) {
     const { stores, role, password, ...restDto } = updateUserDto;
-
-    // Security: Block password updates through this endpoint
-    if (password !== undefined) {
-      throw new ResponseDto(
-        false,
-        'Password cannot be updated through this endpoint. Please use the change password endpoint.',
-        400,
-      );
-    }
 
     const profile = await this.userRepository.findOne({
       where: { id: user.id },
