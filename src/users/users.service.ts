@@ -45,32 +45,35 @@ export class UsersService {
    * Generates a secure random password meeting the following criteria:
    * - Exactly 6 characters for first-time user creation
    * - At least ONE uppercase letter (A-Z)
+   * - At least ONE lowercase letter (a-z)
    * - At least ONE number (0-9)
    * - At least ONE special character from: @$!%*?&#
    * - Remaining characters are randomly selected from all allowed character sets
    * 
    * Example outputs (6 characters):
-   * - "K7@3!M"
-   * - "2B$X9&"
-   * - "F5*T1@"
+   * - "K7@3!m"
+   * - "2B$X9b"
+   * - "F5*T1a@"
    * 
    * @param length - Password length (default: 6, min: 6, max: 20)
    * @returns A cryptographically secure random password
    */
-  private generateSecurePassword(length: number = 6): string {
+  public generateSecurePassword(length: number = 6): string {
     // Enforce constraints
     if (length < 6 || length > 20) {
       length = 6;
     }
 
     const uppercase = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    const lowercase = 'abcdefghijklmnopqrstuvwxyz';
     const numbers = '0123456789';
     const specialChars = '@$!%*?&#';
-    const allChars = uppercase + numbers + specialChars;
+    const allChars = uppercase + lowercase + numbers + specialChars;
 
-    // Start with required characters (1 uppercase + 1 number + 1 special)
+    // Start with required characters (1 uppercase + 1 lowercase + 1 number + 1 special)
     const requiredChars = [
       uppercase[this.getSecureRandomInt(uppercase.length)],
+      lowercase[this.getSecureRandomInt(lowercase.length)],
       numbers[this.getSecureRandomInt(numbers.length)],
       specialChars[this.getSecureRandomInt(specialChars.length)],
     ];
