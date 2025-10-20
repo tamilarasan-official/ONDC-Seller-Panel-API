@@ -25,7 +25,7 @@ export class User {
   @Column({ type: 'text', nullable: false })
   password: string;
 
-  @Column({ type: 'varchar', length: 10, nullable: true })
+  @Column({ type: 'varchar', length: 10, nullable: false, unique: true })
   phone_number: string;
 
   @Column({ type: 'varchar', length: 50, default: 'pending' })
