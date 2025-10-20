@@ -111,8 +111,9 @@ export class StoresService {
     await queryRunner.startTransaction();
 
     try {
+      let existingUser: User | null = null;
       if (createStoreDto.address) {
-        const existingAddress = await queryRunner.manager
+        existingUser = await queryRunner.manager
           .createQueryBuilder(User, 'user')
           .where('user.phone_number = :phone_number OR user.email = :email', {
             phone_number: createStoreDto.address.owner_phone_number,
@@ -121,15 +122,15 @@ export class StoresService {
           .setLock('pessimistic_read')
           .getOne();
 
-        if (existingAddress) {
-          throw new BadRequestException(
-            new ResponseDto(
-              false,
-              `Email or phone number already in use. Try logging in or using another.`,
-              400,
-            ),
-          );
-        }
+        // if (existingUser) {
+        //   throw new BadRequestException(
+        //     new ResponseDto(
+        //       false,
+        //       `Email or phone number already in use. Try logging in or using another.`,
+        //       400,
+        //     ),
+        //   );
+        // }
       }
 
       const { address, bankDetail, timing, deliveryType, config, ...restDto } =
@@ -177,16 +178,18 @@ export class StoresService {
         );
       }
 
-      // store.organization_code = 'valar';
+      // user creation and store mapping
+      let plainPassword = 'existing password';
+      if(!existingUser) {
+        const { plain } = await this.createStoreUser(
+          createStoreDto.address,
+          store,
+          queryRunner.manager,
+        );
+        plainPassword = plain;
+      }
       store.created_by = user.id;
       await queryRunner.manager.save(store);
-
-      // user creation and store mapping
-      const { plain } = await this.createStoreUser(
-        createStoreDto.address,
-        store,
-        queryRunner.manager,
-      );
 
       if (createStoreDto.address) {
         const storeAddress = queryRunner.manager.create(StoreAddress, {
@@ -327,19 +330,31 @@ export class StoresService {
 
       const createdStore = await this.findOne(store.id);
 
-
-
-      if (user.roles.includes(3)) {
-        const users = await this.userRepository.findOne({
+      if(existingUser) {
+        const userStore = this.userStoreRepository.create({ user: existingUser, store: store });
+        await this.userStoreRepository.save(userStore);
+      } 
+      
+      if (existingUser && existingUser.id !== user.id && user.roles.includes(3)) {
+        const userData = await this.userRepository.findOne({
           where: { id: user.id },
         });
 
-        if (!users) {
+        if (!userData) {
           return new ResponseDto(false, 'User not found', 404);
         }
 
-        const userStore = this.userStoreRepository.create({ user: users, store: store });
-        await this.userStoreRepository.save(userStore);
+        const userPermissions = await this.roleRepository.findOne({
+          where: { id: user.roles[0].id },
+        });
+        console.log('userPermissions: ', );
+        const storePermissions = (userPermissions?.permissions as any)?.stores?.create || false;
+        console.log('storePermissions: ', storePermissions);
+        
+        if(storePermissions) {
+          const userStore = this.userStoreRepository.create({ user: userData, store: store });
+          await this.userStoreRepository.save(userStore);
+        }
       }
 
       const baseUrl = `${process.env.FRONTEND_URL}`;
@@ -354,7 +369,7 @@ export class StoresService {
             email: createStoreDto.address.owner_email,
             category: store.category.name,
             created_at: store.created_at.toLocaleDateString('en-GB'),
-            password: plain,
+            password: plainPassword,
             baseUrl: baseUrl,
           })
           .catch((err) => {
@@ -395,7 +410,7 @@ export class StoresService {
   }
 
   async createStoreUser(address: any, store: Store, manager: EntityManager) {
-    const plainPassword = Math.random().toString(36).slice(-8);
+    const plainPassword = this.userService.generateSecurePassword(6);
     const hashedPassword = await bcrypt.hash(plainPassword, 10);
 
     const createUser = manager.create(User, {
