@@ -1,3 +1,4 @@
+import { Optional } from '@nestjs/common';
 import { ApiProperty } from '@nestjs/swagger';
 
 export class OtpResponseDto {
@@ -53,4 +54,17 @@ export class VerifyOtpResponseDto {
 
   @ApiProperty()
   timestamp: Date;
+}
+
+
+export class SmsResponseDto {
+  @ApiProperty()
+  success: boolean;
+
+  @ApiProperty()
+  message: string;
+
+  @ApiProperty()
+  @Optional()
+  failed_phone_number?: string[];
 }
