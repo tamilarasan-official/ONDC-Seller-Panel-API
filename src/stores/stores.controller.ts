@@ -35,6 +35,11 @@ export class StoresController {
     return this.storesService.create(createStoreDto, files, req.user,orgCode);
   }
 
+  @Get('owner-phone-numbers')
+  async getStoreOwnerPhoneNumbersList(){
+    return this.storesService.getOwnerPhoneNumbersList();
+  }
+
   @Post('registration')
   @UseInterceptors(AnyFilesInterceptor())
   createStore(

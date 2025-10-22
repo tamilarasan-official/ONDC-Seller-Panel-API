@@ -1365,4 +1365,20 @@ export class StoresService {
 
     return new ResponseDto(true, 'Image deleted successfully', 200);
   }
+
+  async getOwnerPhoneNumbersList(){
+    const store_address = await this.storeAddressRepository
+    .createQueryBuilder('store_address')
+    .where('store_address.owner_phone_number IS NOT NULL')
+    .getMany();
+    const phone_numbers = store_address
+      .map((address) => address.owner_phone_number)
+      .filter(phone => phone && phone.trim() !== ''); // Filter out null/empty phone numbers
+    
+    if(phone_numbers.length === 0) {
+      return new ResponseDto(false, 'No valid phone numbers found', 400);
+    }else{
+      return new ResponseDto(false, 'phone numbers found', 200, phone_numbers);
+    }
+  }
 }
