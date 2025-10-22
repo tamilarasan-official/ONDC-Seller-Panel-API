@@ -32,6 +32,8 @@ import {
   BulkProductUploadDto,
   BulkProductError,
   EXCEL_COLUMN_MAPPINGS,
+  CatalogRow,
+  MenuRow,
 } from './dto/bulk-product.dto';
 import { FieldAttributeService } from '../field-attribute/field-attribute.service';
 import { Category } from 'src/category/entities/category.entity';
@@ -2125,7 +2127,7 @@ export class ProductsService {
 
       const menu = await queryRunner.manager.findOne(Product, {
         where: { id },
-        relations: ['store', 
+        relations: ['store',
           // 'category', 
           'variants', 'additional_information', 'images'],
       });
@@ -2187,8 +2189,8 @@ export class ProductsService {
       const productDir = `stores/${menu.store.id}/products/${menu.id}`;
 
       const imageFiles = files.filter((f) => f.fieldname.startsWith('images'));
-      
-      if(menu.images.length >= 5){
+
+      if (menu.images.length >= 5) {
         throw new NotFoundException(
           new ResponseDto(false, 'Maximum upload limit reached', 404),
         );
@@ -2303,7 +2305,7 @@ export class ProductsService {
                 variant = await this.productVariantRepository.save(variant);
               }
               if (!variantData.id) {
-                
+
                 variant = this.productVariantRepository.create({
                   ...restVariant,
                   original_price: restVariant.price,
@@ -2476,4 +2478,146 @@ export class ProductsService {
       await queryRunner.release();
     }
   }
+
+  async fAndbBulkUpload(file: Express.Multer.File, storeId: number, orgCode?: string) {
+    if (!file) throw new BadRequestException('No file uploaded');
+
+    const workbook = XLSX.read(file.buffer, { type: 'buffer' });
+    const menuSheet = workbook.Sheets['Menu'];
+    const catalogSheet = workbook.Sheets['Catalog'];
+
+    if (!menuSheet || !catalogSheet)
+      throw new BadRequestException('Both Menu and Catalog sheets are required');
+
+    const normalizeHeaders = (data: any[]) =>
+      data.map((row) =>
+        Object.keys(row).reduce((acc, key) => {
+          const normalizedKey = key.toString().trim().toLowerCase().replace(/\s+/g, '');
+          acc[normalizedKey] = row[key];
+          return acc;
+        }, {} as Record<string, any>)
+      );
+
+    const menuData = normalizeHeaders(XLSX.utils.sheet_to_json(menuSheet, { range: 3 }));
+    const catalogData = normalizeHeaders(XLSX.utils.sheet_to_json(catalogSheet, { range: 2 }));
+
+    if (!menuData.length) throw new BadRequestException('Menu sheet is empty');
+    if (!catalogData.length) throw new BadRequestException('Catalog sheet is empty');
+
+    const queryRunner = this.dataSource.createQueryRunner();
+    await queryRunner.connect();
+    await queryRunner.startTransaction();
+
+    try {
+      const store = await this.storeRepository.findOne({
+        where: { id: storeId },
+        relations: ['category'],
+      });
+
+      if (!store)
+        throw new BadRequestException(`Store with id ${storeId} not found`);
+
+      if (store.organization_code !== orgCode)
+        throw new BadRequestException(
+          `Store with id ${storeId} does not belong to organization "${orgCode}"`
+        );
+
+      if (orgCode !== 'tazty' || store.category?.name !== 'F&B')
+        throw new BadRequestException('Store must belong to org "tazty" and category "F&B"');
+
+      const categories = Array.from(
+        new Set(
+          menuData.flatMap((r) => [
+            r['productcategory']?.trim(),
+            r['productsubcategory']?.trim(),
+          ]).filter(Boolean)
+        )
+      );
+
+      const existingCategories = await this.productCategoryRepository.find({
+        where: { store: { id: store.id }, name: In(categories) },
+      });
+
+      const newCategoryNames = categories.filter(
+        (name) => !existingCategories.some((c) => c.name === name)
+      );
+
+      const newCategories = newCategoryNames.map((name) =>
+        this.productCategoryRepository.create({
+          name,
+          store,
+          status: true,
+        })
+      );
+
+      if (newCategories.length)
+        await queryRunner.manager.save(this.productCategoryRepository.create(newCategories));
+
+      const allCategories = [...existingCategories, ...newCategories];
+      const categoryMap = new Map(allCategories.map((c) => [c.name.toLowerCase(), c]));
+
+      const productsToSave = catalogData.map((row, index) => {
+        const categoryName = String(row['productsubcategory'] ?? row['productcategory'] ?? '').trim().toLowerCase();
+        const category = categoryMap.get(categoryName);
+        if (!category) return null;
+
+        const price = Number(row['price'] ?? 0);
+        const gst = Number(row['gst_percentage'] ?? 0);
+
+        return this.productRepository.create({
+          name: String(row['productname'] ?? '').trim(),
+          short_description: row['description'] ?? '',
+          price,
+          reference_code: String(row['productcode'] ?? '').trim() || undefined,
+          gst_percentage: gst,
+          category,
+          status: String(row['status'] ?? 'active').trim().toLowerCase() === 'active',
+          store,
+          sequence: index + 1,
+        });
+      }).filter(Boolean);
+
+      const savedProducts = await queryRunner.manager.save(productsToSave);
+
+      const additionalInfos = savedProducts.map((product, index) => {
+        const row = catalogData[index];
+        const proteinCount = Number(row['proteincount'] ?? 0);
+        const carbCount = Number(row['carbohydratescount'] ?? 0);
+        const fatCount = Number(row['fatcount'] ?? 0);
+        const fiberCount = Number(row['fibercount'] ?? 0);
+        const calorieCount = Number(row['caloriecount'] ?? 0);
+        const weightPerServing = Number(row['weightperserving'] ?? 0);
+
+        return this.productAdditionalInformationRepository.create({
+          product: product!,
+          food_type: String(row['foodtype'] ?? 'veg').trim().toLowerCase(),
+          spice_levels: row['spicelevel'] ?? null,
+          frosting: row['frosting'] ?? null,
+          tags: row['tags'] ?? null,
+          nutritional_info: {
+            protein_count: { value: proteinCount.toString(), uom: 'grams' },
+            carbohydrates_count: { value: carbCount.toString(), uom: 'grams' },
+            fat_count: { value: fatCount.toString(), uom: 'grams' },
+            fiber_count: { value: fiberCount.toString(), uom: 'grams' },
+            calorie_count: { value: calorieCount.toString(), uom: 'kcal' },
+            weight_per_serving: { value: weightPerServing.toString(), uom: 'grams' },
+            food_timings: row['foodtimings'] ?? null,
+            number_of_people: row['numberofpeople'] ?? 1,
+            predefined_tags: row['predefinedtags'] ?? null,
+          },
+        });
+      });
+
+      await queryRunner.manager.save(additionalInfos);
+
+      await queryRunner.commitTransaction();
+      return { message: 'F&B Bulk Upload completed successfully' };
+    } catch (err) {
+      await queryRunner.rollbackTransaction();
+      throw new BadRequestException(`Error during import: ${err.message}`);
+    } finally {
+      await queryRunner.release();
+    }
+  }
+
 }
