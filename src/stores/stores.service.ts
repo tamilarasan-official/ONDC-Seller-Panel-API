@@ -178,6 +178,10 @@ export class StoresService {
         );
       }
 
+      // Save store first to get a valid ID
+      store.created_by = user.id;
+      await queryRunner.manager.save(store);
+
       // user creation and store mapping
       let plainPassword = 'existing password';
       if(!existingUser) {
@@ -188,8 +192,6 @@ export class StoresService {
         );
         plainPassword = plain;
       }
-      store.created_by = user.id;
-      await queryRunner.manager.save(store);
 
       if (createStoreDto.address) {
         const storeAddress = queryRunner.manager.create(StoreAddress, {
@@ -1364,5 +1366,21 @@ export class StoresService {
     await this.storeRepository.save(store);
 
     return new ResponseDto(true, 'Image deleted successfully', 200);
+  }
+
+  async getOwnerPhoneNumbersList(){
+    const store_address = await this.storeAddressRepository
+    .createQueryBuilder('store_address')
+    .where('store_address.owner_phone_number IS NOT NULL')
+    .getMany();
+    const phone_numbers = store_address
+      .map((address) => address.owner_phone_number)
+      .filter(phone => phone && phone.trim() !== ''); // Filter out null/empty phone numbers
+    
+    if(phone_numbers.length === 0) {
+      return new ResponseDto(false, 'No valid phone numbers found', 400);
+    }else{
+      return new ResponseDto(false, 'phone numbers found', 200, phone_numbers);
+    }
   }
 }
