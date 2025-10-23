@@ -11,11 +11,12 @@ import {
   OtpVerification,
   OtpPurpose,
 } from './entities/otp-verification.entity';
-import { AirtelSmsProvider } from './providers/airtel-sms.provider';
+import { AirtelSmsProvider, MessageType } from './providers/airtel-sms.provider';
 import { SendOtpDto, VerifyOtpDto } from './dto/send-otp.dto';
-import { OtpResponseDto, VerifyOtpResponseDto } from './dto/otp-response.dto';
+import { OtpResponseDto, SmsResponseDto, VerifyOtpResponseDto } from './dto/otp-response.dto';
 import { ResponseDto } from '../shared/response.dto';
 import { User } from 'src/users/entities/user.entity';
+import { SendSmsDto } from './dto/send-sms.dto';
 
 @Injectable()
 export class OtpService {
@@ -133,6 +134,9 @@ export class OtpService {
         smsResponse = await this.airtelSmsProvider.sendSms(
           cleanPhoneNumber,
           message,
+          MessageType.SERVICE_IMPLICIT,
+          "VALRCO",
+          "1007366283409731869"
         );
 
         if (smsResponse.messageRequestId) {
@@ -555,5 +559,41 @@ export class OtpService {
     throw new BadRequestException(
       `Invalid Indian mobile number: ${phoneNumber}`,
     );
+  }
+
+  async sendServiceSMS(SendSmsDto: SendSmsDto) : Promise<SmsResponseDto>{
+    try{
+      const { phone_numbers = [], message, message_type, templateId , header } = SendSmsDto;
+      const failedPhoneNumbers : string[]= [];
+
+      for(const phone of phone_numbers){
+        try {
+          const smsResponse = await this.airtelSmsProvider.sendSms(
+            phone, 
+            message, 
+            message_type, 
+            header, 
+            templateId);
+          if (smsResponse.messageRequestId) {
+            this.logger.log(
+              `SMS sent successfully to ${phone}`,
+            );
+          }else{
+            failedPhoneNumbers.push(phone);
+          }
+        } catch (error) {
+          this.logger.error(`Failed to send SMS to ${phone}:`, error.message);
+          failedPhoneNumbers.push(phone);
+        }
+      }
+      if(failedPhoneNumbers.length === 0){
+        return { success: true, message: 'SMS sent successfully'};
+      }else{
+        return { success: false, message: 'SMS failed for some numbers', failed_phone_number: failedPhoneNumbers };     
+      }
+    }catch(error){
+      this.logger.error(`Failed to send service SMS:`, error.message);
+      return { success: false, message: 'SMS sending failed', failed_phone_number: [] };
+    }
   }
 }

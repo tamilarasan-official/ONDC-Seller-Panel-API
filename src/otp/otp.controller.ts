@@ -2,8 +2,9 @@ import { Controller, Post, Body } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { OtpService } from './otp.service';
 import { SendOtpDto, VerifyOtpDto } from './dto/send-otp.dto';
-import { OtpResponseDto, VerifyOtpResponseDto } from './dto/otp-response.dto';
+import { OtpResponseDto, SmsResponseDto, VerifyOtpResponseDto } from './dto/otp-response.dto';
 import { ResponseDto } from '../shared/response.dto';
+import { SendSmsDto } from './dto/send-sms.dto';
 
 @ApiTags('OTP Verification')
 @Controller('otp')
@@ -57,4 +58,11 @@ export class OtpController {
       otpResponse
     );
   }
+
+  @Post('send-sms')
+  async sendWishes(@Body() sendSmsDto: SendSmsDto): Promise<ResponseDto<SmsResponseDto>>{
+    const smsResponse: SmsResponseDto = await this.otpService.sendServiceSMS(sendSmsDto);
+    return new ResponseDto(true, 'SMS sent successfully', 200, smsResponse);
+  }
+
 }

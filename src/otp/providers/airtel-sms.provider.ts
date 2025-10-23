@@ -10,7 +10,7 @@ export interface AirtelSmsRequest {
   dltTemplateId: string;
   entityId: string;
   message: string;
-  messageType: 'PROMOTIONAL' | 'TRANSACTIONAL' | 'SERVICE_IMPLICIT';
+  messageType: 'PROMOTIONAL' | 'TRANSACTIONAL' | 'SERVICE_IMPLICIT' | 'SERVICE_EXPLICIT';
   sourceAddress: string;
   urlShortenerParams?: {
     campaignId: string;
@@ -35,6 +35,12 @@ export interface AirtelSmsResponse {
   errorDescription?: string;
 }
 
+export enum MessageType {
+  PROMOTIONAL = 'PROMOTIONAL',
+  TRANSACTIONAL = 'TRANSACTIONAL',
+  SERVICE_IMPLICIT = 'SERVICE_IMPLICIT',
+  SERVICE_EXPLICIT = 'SERVICE_EXPLICIT',
+}
 @Injectable()
 export class AirtelSmsProvider {
   private readonly logger = new Logger(AirtelSmsProvider.name);
@@ -48,20 +54,19 @@ export class AirtelSmsProvider {
   async sendSms(
     phoneNumber: string,
     message: string,
+    messageType: MessageType,
+    header:string,
+    templateId: string,
   ): Promise<AirtelSmsResponse> {
     try {
       const cleanPhoneNumber = this.cleanPhoneNumber(phoneNumber);
 
       // Prepare Airtel SMS request
       const customerId = this.configService.get<string>('AIRTEL_CUSTOMER_ID');
-      const dltTemplateId = this.configService.get<string>(
-        'AIRTEL_DLT_TEMPLATE_ID',
-      );
       const entityId = this.configService.get<string>('AIRTEL_ENTITY_ID');
-      const sourceAddress =
-        this.configService.get<string>('AIRTEL_SOURCE_ADDRESS') || 'ONDC';
-
-      if (!customerId || !dltTemplateId || !entityId) {
+     
+      
+      if (!customerId || !templateId || !entityId) {
         throw new BadRequestException(
           'Missing required Airtel SMS configuration',
         );
@@ -70,11 +75,11 @@ export class AirtelSmsProvider {
       const requestBody: AirtelSmsRequest = {
         customerId: customerId,
         destinationAddress: [cleanPhoneNumber], // Changed to array
-        dltTemplateId: dltTemplateId,
+        dltTemplateId: templateId,
         entityId: entityId,
         message: message,
-        messageType: 'SERVICE_IMPLICIT',
-        sourceAddress: sourceAddress,
+        messageType: messageType || 'SERVICE_IMPLICIT',
+        sourceAddress: header,
       };
 
       this.logger.log(`Sending SMS to ${cleanPhoneNumber} via Airtel API`);
@@ -96,6 +101,7 @@ export class AirtelSmsProvider {
           .post(`${this.baseUrl}/send-prepaid-sms`, requestBody, {
             headers: {
               'Content-Type': 'application/json',
+              'Accept': 'application/json',
               Authorization: `Basic ${basicAuth}`,
             },
             timeout: 10000,
