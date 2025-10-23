@@ -178,6 +178,10 @@ export class StoresService {
         );
       }
 
+      // Save store first to get a valid ID
+      store.created_by = user.id;
+      await queryRunner.manager.save(store);
+
       // user creation and store mapping
       let plainPassword = 'existing password';
       if(!existingUser) {
@@ -188,8 +192,6 @@ export class StoresService {
         );
         plainPassword = plain;
       }
-      store.created_by = user.id;
-      await queryRunner.manager.save(store);
 
       if (createStoreDto.address) {
         const storeAddress = queryRunner.manager.create(StoreAddress, {

@@ -101,6 +101,7 @@ export class AirtelSmsProvider {
           .post(`${this.baseUrl}/send-prepaid-sms`, requestBody, {
             headers: {
               'Content-Type': 'application/json',
+              'Accept': 'application/json',
               Authorization: `Basic ${basicAuth}`,
             },
             timeout: 10000,
