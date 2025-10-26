@@ -25,10 +25,11 @@ import { BulkProductUploadDto } from './dto/bulk-product.dto';
 import { PredefineProductDto } from './dto/predefine-product.dto';
 import { CreateMenuDto, MenuListDto, UpdateMenuDto } from './dto/menu.dto';
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
+import { ApiConsumes } from '@nestjs/swagger';
 
 @Controller('products')
 export class ProductsController {
-  constructor(private readonly productsService: ProductsService) {}
+  constructor(private readonly productsService: ProductsService) { }
 
   @UseGuards(JwtAuthGuard)
   @Post()
@@ -164,4 +165,17 @@ export class ProductsController {
   ) {
     return this.productsService.updateMenu(+id, updateMenuDto, files);
   }
+
+  @Post('bulk-upload/fandb')
+  @UseInterceptors(FileInterceptor('file'))
+  @ApiConsumes('multipart/form-data')
+  async fandbBulkUpload(
+    @UploadedFile() file: Express.Multer.File,
+    @Body('store_id') store_id: number,
+    @Req() req
+  ) {
+    const orgCode = req.headers['org-code'] || '';
+    return this.productsService.fAndbBulkUpload(file, store_id, orgCode);
+  }
+
 }
