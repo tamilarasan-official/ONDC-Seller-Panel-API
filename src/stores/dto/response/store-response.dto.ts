@@ -3,6 +3,7 @@ import { CategoryViewResponseDto } from 'src/category/dto/response/category-resp
 export class StoreListResponseDto {
   id: number;
   name: string;
+  display_name: string;
   logo: string;
   address1: string;
   address2: string;
@@ -11,8 +12,14 @@ export class StoreListResponseDto {
   phone_number: string;
   email: string;
   status: string;
+  status_description: string;
   category: CategoryViewResponseDto;
   is_kyc_verified: boolean;
+  location_type: string;
+  store_role: string;
+  parent_store_id: number;
+  food_type: string;
+  buyer_app_visibility: boolean;
 }
 
 export class StoreBasicResponseDto {

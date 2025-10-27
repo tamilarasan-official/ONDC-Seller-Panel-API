@@ -83,8 +83,9 @@ export class StoresController {
     return this.storesService.updateStore(id, updateStoreDto, files, req.user, orgCode);
   }
 
-  @Delete(':id/delete-image')
-  async deleteImage(@Param('id') id: number) {
-    return this.storesService.deleteImage(id);
+  @Delete(':id/delete-image/:type')
+  async deleteImage(@Param('id') id: number, @Param('type') type: string, @Req() req) {
+    const orgCode = req.headers['org-code'] || '';
+    return this.storesService.deleteImage(id, type, orgCode);
   }
 }
