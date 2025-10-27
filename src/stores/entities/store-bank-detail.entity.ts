@@ -1,4 +1,4 @@
-import { Column, Entity, OneToOne, PrimaryGeneratedColumn } from 'typeorm';
+import { Column, Entity, OneToMany, PrimaryGeneratedColumn } from 'typeorm';
 import { Store } from './store.entity';
 
 @Entity()
@@ -30,8 +30,6 @@ export class StoreBankDetail {
   @Column({ type: 'varchar', length: 255, nullable: true })
   upi_id: string;
 
-  @OneToOne(() => Store, (store) => store.bankDetail, {
-    onDelete: 'CASCADE',
-  })
-  store: Store;
+  @OneToMany(() => Store, (store) => store.bankDetail)
+  stores: Store[];
 }

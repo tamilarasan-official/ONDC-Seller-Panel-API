@@ -23,6 +23,20 @@ import { Unique } from 'typeorm';
 import { ApiProperty } from '@nestjs/swagger';
 
 export class StoreAddressDto {
+
+  @IsEnum(['main', 'branch'])
+  @IsOptional()
+  @IsString()
+  address_type?: string;
+
+  @IsOptional()
+  @IsString()
+  display_name?: string;
+
+  @IsOptional()
+  @IsString()
+  fssai_no?: string;
+
   @IsString()
   @Length(10, 20)
   @IsNotEmpty()
@@ -72,21 +86,22 @@ export class StoreAddressDto {
   @IsOptional()
   @IsLongitude()
   longitude: number;
-
-  @IsString()
-  owner_phone_number: string;
-
-  @IsString()
-  owner_email: string;
-
-  @IsString()
-  owner_name: string;
 }
 
 export class RegisterStoreAddressDto {
+
+  @IsEnum(['main', 'branch'])
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
-  owner_name: string;
+  address_type?: string;
+
+  @IsOptional()
+  @IsString()
+  display_name?: string;
+
+  @IsOptional()
+  @IsString()
+  fssai_no?: string;
 
   @IsString()
   @Length(10, 20)
@@ -137,15 +152,6 @@ export class RegisterStoreAddressDto {
   @IsOptional()
   @IsLongitude()
   longitude: number;
-
-  @IsString()
-  @Length(10, 20)
-  @IsNotEmpty()
-  owner_phone_number: string;
-
-  @IsEmail()
-  @IsNotEmpty()
-  owner_email: string;
 }
 
 export class StoreConfigDto {
@@ -447,10 +453,6 @@ export class CreateStoreDto {
 
   @IsNotEmpty()
   @IsString()
-  display_name: string;
-
-  @IsNotEmpty()
-  @IsString()
   organization_code: string;
 
   @IsOptional()
@@ -460,10 +462,6 @@ export class CreateStoreDto {
   @IsOptional()
   @IsString()
   gst_no?: string;
-
-  @IsOptional()
-  @IsString()
-  fssai_no?: string;
 
   @Transform(({ value }) => value === 'true' || value === true)
   @IsBoolean()
@@ -491,9 +489,11 @@ export class CreateStoreDto {
   @IsUrl()
   website?: string;
 
-  @ValidateNested()
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
   @Type(() => StoreAddressDto)
-  address: StoreAddressDto;
+  addresses?: StoreAddressDto[];
 
   @ValidateNested()
   @Type(() => StoreConfigDto)
@@ -523,7 +523,37 @@ export class CreateStoreDto {
   store_type?: string;
 
   @IsOptional()
+  @IsEnum(['single', 'multi'])
+  @IsString()
   location_type: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  parent_store_id?: number;
+
+  @IsEnum(['main', 'branch'])
+  @IsOptional()
+  @IsString()
+  store_role?: string;
+
+  @IsOptional()
+  @IsString()
+  food_type?: string;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  store_tags?: string[];
+
+  @IsString()
+  owner_name: string;
+
+  @IsString()
+  owner_phone_number: string;
+
+  @IsString()
+  owner_email: string;
 }
 
 export class RegisterStoreDto {
@@ -533,19 +563,11 @@ export class RegisterStoreDto {
 
   @IsOptional()
   @IsString()
-  display_name?: string;
-
-  @IsOptional()
-  @IsString()
   logo?: string;
 
   @IsOptional()
   @IsString()
   gst_no?: string;
-
-  @IsOptional()
-  @IsString()
-  fssai_no?: string;
 
   @IsOptional()
   @IsString()
@@ -577,9 +599,11 @@ export class RegisterStoreDto {
   @IsUrl()
   website?: string;
 
-  @ValidateNested()
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
   @Type(() => RegisterStoreAddressDto)
-  address: RegisterStoreAddressDto;
+  addresses?: RegisterStoreAddressDto[];
 
   @IsOptional()
   @ValidateNested()
@@ -609,11 +633,41 @@ export class RegisterStoreDto {
   @IsNotEmpty()
   store_type: string;
 
-  @IsOptional()
-  location_type: string;
-
   @IsNotEmpty()
   @IsNumber()
   @Type(() => Number)
   user_id: number;
+
+  @IsOptional()
+  @IsEnum(['single', 'multi'])
+  @IsString()
+  location_type: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  parent_store_id?: number;
+
+  @IsEnum(['main', 'branch'])
+  @IsOptional()
+  @IsString()
+  store_role?: string;
+
+  @IsOptional()
+  @IsString()
+  food_type?: string;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  store_tags?: string[];
+
+  @IsString()
+  owner_name: string;
+
+  @IsString()
+  owner_phone_number: string;
+
+  @IsString()
+  owner_email: string;
 }

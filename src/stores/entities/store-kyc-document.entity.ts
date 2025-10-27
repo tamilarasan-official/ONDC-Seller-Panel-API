@@ -1,4 +1,4 @@
-import { Column, Entity, OneToOne, PrimaryGeneratedColumn } from 'typeorm';
+import { Column, Entity, OneToMany, PrimaryGeneratedColumn } from 'typeorm';
 import { Store } from './store.entity';
 
 @Entity()
@@ -24,8 +24,6 @@ export class StoreKYCDocument {
   @Column({ type: 'text', nullable: true })
   store_front_image: string;
 
-  @OneToOne(() => Store, (store) => store.kycDocument, {
-    onDelete: 'CASCADE',
-  })
-  store: Store;
+  @OneToMany(() => Store, (store) => store.kycDocument)
+  stores: Store[];
 }

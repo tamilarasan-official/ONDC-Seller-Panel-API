@@ -21,6 +21,7 @@ import { CustomersModule } from './customers/customers.module';
 import { OrdersModule } from './orders/orders.module';
 import { OrganizationModule } from './organization/organization.module';
 import { HandlebarsAdapter } from '@nestjs-modules/mailer/dist/adapters/handlebars.adapter';
+import * as Handlebars from 'handlebars';
 import { InvoicesModule } from './invoices/invoices.module';
 import { RolesModule } from './roles/roles.module';
 import { UsersModule } from './users/users.module';
@@ -48,27 +49,32 @@ import 'dotenv/config';
     MailerModule.forRootAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
-      useFactory: (configService: ConfigService) => ({
-        transport: {
-          host: configService.get<string>('MAILER_HOST'),
-          port: configService.get<number>('MAILER_PORT'),
-          secure: false,
-          auth: {
-            user: configService.get<string>('MAILER_USER'),
-            pass: configService.get<string>('MAILER_PASS'),
+      useFactory: (configService: ConfigService) => {
+        // Register Handlebars helpers
+        Handlebars.registerHelper('eq', (a: any, b: any) => a === b);
+        
+        return {
+          transport: {
+            host: configService.get<string>('MAILER_HOST'),
+            port: configService.get<number>('MAILER_PORT'),
+            secure: false,
+            auth: {
+              user: configService.get<string>('MAILER_USER'),
+              pass: configService.get<string>('MAILER_PASS'),
+            },
           },
-        },
-        defaults: {
-          from: `"No Reply" <${configService.get<string>('MAILER_FROM')}>`,
-        },
-        template: {
-          dir: join(__dirname, 'templates'),
-          adapter: new HandlebarsAdapter(),
-          options: {
-            strict: true,
+          defaults: {
+            from: `"No Reply" <${configService.get<string>('MAILER_FROM')}>`,
           },
-        },
-      }),
+          template: {
+            dir: join(__dirname, 'templates'),
+            adapter: new HandlebarsAdapter(),
+            options: {
+              strict: true,
+            },
+          },
+        };
+      },
     }),
     TypeOrmModule.forRootAsync({
       imports: [ConfigModule],

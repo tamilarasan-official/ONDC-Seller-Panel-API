@@ -62,6 +62,7 @@ export class DtoFactory {
     const dto = new StoreListResponseDto();
     dto.id = store.id;
     dto.name = store.name;
+    dto.display_name = store.display_name;
     dto.logo = store.logo;
     dto.address1 = store.address?.address1;
     dto.address2 = store.address?.address2;
@@ -70,9 +71,43 @@ export class DtoFactory {
     dto.phone_number = store.address?.phone_number;
     dto.email = store.address?.email;
     dto.status = store.status;
+    if(store.status === 'pending') {
+      if(store.is_kyc_verified) {
+        dto.status_description = "KYC verified";
+      }else{
+        dto.status_description = "KYC verification pending";
+      }
+      if(store.logo) {
+        dto.status_description += " and Logo uploaded";
+      }else{
+        dto.status_description += " and Logo not uploaded";
+      }
+      dto.buyer_app_visibility = false;
+    }
+    else if(store.status === 'active') {
+      dto.status_description = "Store is Active";
+      if(store.config.is_ondc_enabled) {
+        dto.buyer_app_visibility = true;
+      }else{
+        dto.buyer_app_visibility = false;
+      }
+    }
+    else if(store.status === 'inactive') {
+      dto.status_description = "Store is Inactive";
+      dto.buyer_app_visibility = false;
+    }
+    else{
+      dto.status_description = "";
+      dto.buyer_app_visibility = false;
+    }
     dto.category = this.categoryListDto(store.category);
     dto.is_kyc_verified = store.is_kyc_verified;
-
+    dto.location_type = store.location_type;
+    dto.store_role = store.store_role;
+    dto.food_type = store.food_type || '';
+    if(store.store_role === 'branch') {
+      dto.parent_store_id = store.parent_store?.id || 0;
+    }
     return dto;
   }
 
