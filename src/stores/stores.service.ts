@@ -317,10 +317,10 @@ export class StoresService {
             await queryRunner.manager.save(storeHolidays);
           }
         }
-        else{
-          const timings : any = {};
+        else {
+          const timings: any = {};
           const available_days = [1, 2, 3, 4, 5, 6, 7];
-          if(isFoodStore){
+          if (isFoodStore) {
             timings.opening_time = '07:00:00';
             timings.closing_time = '22:00:00';
           }
@@ -330,7 +330,7 @@ export class StoresService {
             store,
           });
           await queryRunner.manager.save(storeTiming);
-          
+
           // Handle available days
           if (
             available_days &&
@@ -425,30 +425,52 @@ export class StoresService {
           await queryRunner.manager.save(store);
         }
         else {
-            const config : any= {};
-            if(isFoodStore){
-              config.order_preparation_time = 'PT10M';
-              config.order_commission_percentage = 8;
-              config.delivery_type = 1;
-              config.delivery_charge_type = orgCode === 'tazty' ? 2 : 1;
-              config.delivery_charges_acquired_by = 1;
-              config.delivery_tat = 'PT30M';
-              config.delivery_radius = 5;
-            }
+          const config: any = {};
+          if (isFoodStore || isGroceryStore) {
+            config.is_ondc_enabled = false;
+            config.is_auto_invoice = false;
+            config.is_gst_inclusive = isFoodStore ? false : true;
+            config.is_stock_check = isFoodStore ? false : true;
+            config.is_pickup_available = false;
+            config.minimum_purchase_amount = 100;
 
-            const storeConfig = queryRunner.manager.create(StoreConfig, {
-              ...config,
-              store,
-            });
-            await queryRunner.manager.save(storeConfig);
+            config.order_preparation_time = 'PT10M';
+            config.order_commission_percentage = 8;
+            config.delivery_type = 1;
+            config.delivery_charge_type = orgCode === 'tazty' ? 2 : 1;
+            config.delivery_charges_acquired_by = 1;
+            config.delivery_tat = 'PT30M';
+            config.delivery_radius = 5;
+          } else {
+            config.is_ondc_enabled = false;
+            config.is_auto_invoice = false;
+            config.is_gst_inclusive = true;
+            config.is_stock_check = true;
+            config.is_pickup_available = false;
+            config.minimum_purchase_amount = 100;
 
-            // Link config to store
-            store.config = storeConfig;
-            await queryRunner.manager.save(store);
+            config.order_preparation_time = 'PT10M';
+            config.order_commission_percentage = 8;
+            config.delivery_type = 1;
+            config.delivery_charge_type = orgCode === 'tazty' ? 2 : 1;
+            config.delivery_charges_acquired_by = 1;
+            config.delivery_tat = 'PT30M';
+            config.delivery_radius = 5;
+          }
+
+          const storeConfig = queryRunner.manager.create(StoreConfig, {
+            ...config,
+            store,
+          });
+          await queryRunner.manager.save(storeConfig);
+
+          // Link config to store
+          store.config = storeConfig;
+          await queryRunner.manager.save(store);
         }
 
         // Add Product Timings after storeConfig is saved (config must exist)
-        if(store.config && isFoodStore){
+        if (store.config && isFoodStore) {
           const defaultProductTimings = [
             {
               name: 'Breakfast',
