@@ -259,9 +259,17 @@ export class NotificationsService {
           );
 
           // Create user notification status records for tracking read/unread
-          const userStatusRecords = storeTokens.map((token) =>
+          // Deduplicate users to avoid unique constraint violation
+          const uniqueUsers = new Map();
+          storeTokens.forEach((token) => {
+            if (!uniqueUsers.has(token.user.id)) {
+              uniqueUsers.set(token.user.id, token.user);
+            }
+          });
+
+          const userStatusRecords = Array.from(uniqueUsers.values()).map((user) =>
             this.userNotificationStatusRepository.create({
-              user: token.user,
+              user,
               notification,
               is_received: true,
             }),
@@ -461,6 +469,7 @@ export class NotificationsService {
       icon: '/order-icon.png',
       click_action: `/orders/${orderId}`,
       data: {
+        store_id: storeId,
         order_id: orderId.toString(),
         status,
         type: 'order_update',
@@ -481,6 +490,7 @@ export class NotificationsService {
       icon: '/invoice-icon.png',
       click_action: `/invoices/${invoiceId}`,
       data: {
+        store_id: storeId,
         invoice_id: invoiceId.toString(),
         invoice_code: invoiceCode,
         type: 'new_invoice',
@@ -502,6 +512,7 @@ export class NotificationsService {
       icon: '/promotion-icon.png',
       click_action: '/promotions',
       data: {
+        store_id: storeId,
         type: 'promotion',
         ...promotionData,
       },
@@ -522,6 +533,7 @@ export class NotificationsService {
       icon: '/system-icon.png',
       click_action: '/dashboard',
       data: {
+        store_id: storeId,
         type: 'system_alert',
         ...systemData,
       },
