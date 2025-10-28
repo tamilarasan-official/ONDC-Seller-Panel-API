@@ -99,10 +99,14 @@ export class OrdersService {
 
     try {
       // Validate store exists
-      const store = await queryRunner.manager.findOne(Store, {
-        where: { id: createOrderDto.store_id },
-        relations: ['config', 'address', 'category'],
-      });
+      const store = await queryRunner.manager
+        .createQueryBuilder(Store, 'store')
+        .leftJoinAndSelect('store.config', 'config')
+        .leftJoinAndSelect('store.address', 'address')
+        .leftJoin('store.category', 'category')
+        .addSelect(['category.name'])
+        .where('store.id = :id', { id: createOrderDto.store_id })
+        .getOne();
 
       if (!store) {
         throw new ResponseDto(
