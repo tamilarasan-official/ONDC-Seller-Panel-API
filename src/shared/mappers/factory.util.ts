@@ -86,7 +86,7 @@ export class DtoFactory {
     }
     else if(store.status === 'active') {
       dto.status_description = "Store is Active";
-      if(store.config.is_ondc_enabled) {
+      if(store.config?.is_ondc_enabled) {
         dto.buyer_app_visibility = true;
       }else{
         dto.buyer_app_visibility = false;
