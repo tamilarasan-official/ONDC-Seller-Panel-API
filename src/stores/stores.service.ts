@@ -172,11 +172,36 @@ export class StoresService {
         });
       }
 
+      // Pre-fetch category to avoid N queries in loop
+      let category: Category | null = null;
+      let isFoodStore = false;
+      let isGroceryStore = false;
+      if (createStoreDto.categoryId) {
+        category = await this.categoryRepository.findOne({
+          where: { id: createStoreDto.categoryId },
+        });
+        if (!category) {
+          throw new BadRequestException(
+            new ResponseDto(
+              false,
+              `Category ID ${createStoreDto.categoryId} does not exist`,
+              400,
+            ),
+          );
+        }
+        if (category.name.toLowerCase() === 'f&b') {
+          isFoodStore = true;
+        }
+        if (category.name.toLowerCase() === 'grocery') {
+          isGroceryStore = true;
+        }
+      }
+
       const createdStores: Store[] = [];
       let plainPassword = 'existing password';
       let storeBankDetail: StoreBankDetail | null = null;
       let mainStoreId: number | null = null;
-
+      let adminStoreUser: User | null = null;
       for (const [index, address] of storeAddresses.entries()) {
 
         const address_type = address.address_type || (index === 0 ? 'main' : 'branch');
@@ -185,24 +210,9 @@ export class StoresService {
         restDto.store_tags = createStoreDto.store_tags || [];
         const store = queryRunner.manager.create(Store, restDto);
 
-        let isFoodStore = false;
-        if (createStoreDto.categoryId) {
-          const category = await this.categoryRepository.findOne({
-            where: { id: createStoreDto.categoryId },
-          });
-          if (!category) {
-            throw new BadRequestException(
-              new ResponseDto(
-                false,
-                `Category ID ${createStoreDto.categoryId} does not exist`,
-                400,
-              ),
-            );
-          }
+        // Use pre-fetched category
+        if (category) {
           store.category = category;
-          if (category.name.toLowerCase() === 'f&b') {
-            isFoodStore = true;
-          }
         }
 
         if (!store.organization_code || store.organization_code.length === 0) {
@@ -231,7 +241,7 @@ export class StoresService {
         } else if (!store.display_name) {
           store.display_name = createStoreDto.name;
         }
-        
+
         // Set fssai_no from address if provided
         if (address.fssai_no) {
           store.fssai_no = address.fssai_no;
@@ -241,21 +251,12 @@ export class StoresService {
         store.created_by = user.id;
         await queryRunner.manager.save(store);
 
-        // Set parent_store_id for branch stores and track main store ID
+        // Track main store ID and set parent_store_id for branch stores
         if (address_type === 'main' && index === 0) {
           mainStoreId = store.id;
         } else if (address_type === 'branch' && index > 0 && mainStoreId) {
           store.parent_store_id = mainStoreId;
           await queryRunner.manager.save(store);
-        }
-
-        // user creation and store mapping
-        if (!existingUser && index === 0) {
-          const { plain } = await this.createStoreUser(
-            store,
-            queryRunner.manager,
-          );
-          plainPassword = plain;
         }
 
         if (address) {
@@ -316,38 +317,37 @@ export class StoresService {
             await queryRunner.manager.save(storeHolidays);
           }
         }
+        else {
+          const timings: any = {};
+          const available_days = [1, 2, 3, 4, 5, 6, 7];
+          if (isFoodStore) {
+            timings.opening_time = '07:00:00';
+            timings.closing_time = '22:00:00';
+          }
 
-        if(orgCode === 'tazty' && isFoodStore) {
-          // Add Product Timings - as Breakfast, Lunch, Snacks, Dinner
-          const defaultProductTimings = [
-            {
-              name: 'Breakfast',
-              start_time: '07:00:00',
-              end_time: '10:00:00',
-            },
-            {
-              name: 'Lunch',
-              start_time: '12:00:00',
-              end_time: '14:00:00',
-            },
-            {
-              name: 'Snacks',
-              start_time: '16:00:00',
-              end_time: '18:00:00',
-            },
-            {
-              name: 'Dinner',
-              start_time: '18:00:00',
-              end_time: '20:00:00',
-            },
-          ];
-          const productTimings = defaultProductTimings.map((timing) =>
-            queryRunner.manager.create(StoreConfigProductTimings, {
-              ...timing,
-              store: store,
-            }),
-          );
-          await queryRunner.manager.save(productTimings);
+          const storeTiming = queryRunner.manager.create(StoreTiming, {
+            ...timings,
+            store,
+          });
+          await queryRunner.manager.save(storeTiming);
+
+          // Handle available days
+          if (
+            available_days &&
+            available_days.length > 0
+          ) {
+            const availableDays = available_days.map(
+              (day) =>
+                queryRunner.manager.create(StoreAvailableDay, {
+                  day: Number(day),
+                  store,
+                }),
+            );
+            await queryRunner.manager.save(availableDays);
+          }
+
+          store.timing = storeTiming;
+          await queryRunner.manager.save(store);
         }
 
         // Handle payment method - Default COD is disabled and Online payment is enabled
@@ -419,6 +419,87 @@ export class StoresService {
           }
 
           await queryRunner.manager.save(storeConfig);
+
+          // Link config to store
+          store.config = storeConfig;
+          await queryRunner.manager.save(store);
+        }
+        else {
+          const config: any = {};
+          if (isFoodStore || isGroceryStore) {
+            config.is_ondc_enabled = false;
+            config.is_auto_invoice = false;
+            config.is_gst_inclusive = isFoodStore ? false : true;
+            config.is_stock_check = isFoodStore ? false : true;
+            config.is_pickup_available = false;
+            config.minimum_purchase_amount = 100;
+
+            config.order_preparation_time = 'PT10M';
+            config.order_commission_percentage = 8;
+            config.delivery_type = 1;
+            config.delivery_charge_type = orgCode === 'tazty' ? 2 : 1;
+            config.delivery_charges_acquired_by = 1;
+            config.delivery_tat = 'PT30M';
+            config.delivery_radius = 5;
+          } else {
+            config.is_ondc_enabled = false;
+            config.is_auto_invoice = false;
+            config.is_gst_inclusive = true;
+            config.is_stock_check = true;
+            config.is_pickup_available = false;
+            config.minimum_purchase_amount = 100;
+
+            config.order_preparation_time = 'PT10M';
+            config.order_commission_percentage = 8;
+            config.delivery_type = 1;
+            config.delivery_charge_type = orgCode === 'tazty' ? 2 : 1;
+            config.delivery_charges_acquired_by = 1;
+            config.delivery_tat = 'PT30M';
+            config.delivery_radius = 5;
+          }
+
+          const storeConfig = queryRunner.manager.create(StoreConfig, {
+            ...config,
+            store,
+          });
+          await queryRunner.manager.save(storeConfig);
+
+          // Link config to store
+          store.config = storeConfig;
+          await queryRunner.manager.save(store);
+        }
+
+        // Add Product Timings after storeConfig is saved (config must exist)
+        if (store.config && isFoodStore) {
+          const defaultProductTimings = [
+            {
+              name: 'Breakfast',
+              start_time: '07:00:00',
+              end_time: '10:00:00',
+            },
+            {
+              name: 'Lunch',
+              start_time: '12:00:00',
+              end_time: '14:00:00',
+            },
+            {
+              name: 'Snacks',
+              start_time: '16:00:00',
+              end_time: '18:00:00',
+            },
+            {
+              name: 'Dinner',
+              start_time: '18:00:00',
+              end_time: '22:00:00',
+            },
+          ];
+          const productTimings = defaultProductTimings.map((timing) =>
+            queryRunner.manager.create(StoreConfigProductTimings, {
+              ...timing,
+              config: store.config,
+            }),
+          );
+          await queryRunner.manager.save(productTimings);
         }
 
         if (files?.length) {
@@ -435,39 +516,45 @@ export class StoresService {
         const savedStore = await queryRunner.manager.save(store);
         createdStores.push(savedStore);
 
-      }
+        // user creation and store mapping
+        if (!existingUser && index === 0) {
+          const { user, plain } = await this.createStoreUser(
+            store,
+            queryRunner.manager,
+          );
+          adminStoreUser = user;
+          plainPassword = plain;
 
+          // Map the newly created user to the store
+          const userStore = queryRunner.manager.create(UserStore, { user: adminStoreUser, store: store });
+          await queryRunner.manager.save(userStore);
+        } else if (!existingUser && index > 0) {
+          const userStore = queryRunner.manager.create(UserStore, { user: adminStoreUser!, store: store });
+          await queryRunner.manager.save(userStore);
+        }
+        else if (existingUser) {
+          // Create userStore mapping for store owner
+          const userStore = queryRunner.manager.create(UserStore, { user: existingUser, store: store });
+          await queryRunner.manager.save(userStore);
+
+          // If the store is created by an admin, also map the admin to the store
+          if (existingUser.id !== user.id && user.roles?.includes(3)) {
+            const userData = await queryRunner.manager.findOne(User, { where: { id: user.id } });
+            if (userData) {
+
+              const userPermissions = await queryRunner.manager.findOne(Role, { where: { id: user.roles[0].id } });
+
+              const storePermissions = (userPermissions?.permissions as any)?.stores?.create || false;
+              if (storePermissions) {
+                const adminUserStore = queryRunner.manager.create(UserStore, { user: userData, store: store });
+                await queryRunner.manager.save(adminUserStore);
+              }
+            }
+          }
+        }
+      }
 
       await queryRunner.commitTransaction();
-
-      for (const store of createdStores) {
-        if (existingUser) {
-          const userStore = this.userStoreRepository.create({ user: existingUser, store: store });
-          await this.userStoreRepository.save(userStore);
-        }
-
-        if (existingUser && existingUser.id !== user.id && user.roles.includes(3)) {
-          const userData = await this.userRepository.findOne({
-            where: { id: user.id },
-          });
-
-          if (!userData) {
-            return new ResponseDto(false, 'User not found', 404);
-          }
-
-          const userPermissions = await this.roleRepository.findOne({
-            where: { id: user.roles[0].id },
-          });
-          console.log('userPermissions: ',);
-          const storePermissions = (userPermissions?.permissions as any)?.stores?.create || false;
-          console.log('storePermissions: ', storePermissions);
-
-          if (storePermissions) {
-            const userStore = this.userStoreRepository.create({ user: userData, store: store });
-            await this.userStoreRepository.save(userStore);
-          }
-        }
-      }
 
       const storeLocations = addresses?.map(s =>
         [s.address3, s.city, s.state].filter(Boolean).join(', ')
@@ -545,12 +632,6 @@ export class StoresService {
 
     createUser.roles = [role];
     await manager.save(createUser);
-
-    const userStore = manager.create(UserStore, {
-      user: createUser,
-      store: store,
-    });
-    await manager.save(userStore);
 
     return {
       user: createUser,
@@ -630,6 +711,27 @@ export class StoresService {
         });
       }
 
+      // Pre-fetch category to avoid N queries in loop
+      let category: Category | null = null;
+      let isFoodStore = false;
+      if (createStoreDto.categoryId) {
+        category = await this.categoryRepository.findOne({
+          where: { id: createStoreDto.categoryId },
+        });
+        if (!category) {
+          throw new BadRequestException(
+            new ResponseDto(
+              false,
+              `Category ID ${createStoreDto.categoryId} does not exist`,
+              400,
+            ),
+          );
+        }
+        if (category.name.toLowerCase() === 'f&b') {
+          isFoodStore = true;
+        }
+      }
+
       const createdStores: Store[] = [];
       let storeBankDetail: StoreBankDetail | null = null;
       let storeKYCDocument: StoreKYCDocument | null = null;
@@ -641,24 +743,9 @@ export class StoresService {
         restDto.store_tags = createStoreDto.store_tags || [];
         const store = queryRunner.manager.create(Store, restDto);
 
-        let isFoodStore = false;
-        if (createStoreDto.categoryId) {
-          const category = await this.categoryRepository.findOne({
-            where: { id: createStoreDto.categoryId },
-          });
-          if (!category) {
-            throw new BadRequestException(
-              new ResponseDto(
-                false,
-                `Category ID ${createStoreDto.categoryId} does not exist`,
-                400,
-              ),
-            );
-          }
+        // Use pre-fetched category
+        if (category) {
           store.category = category;
-          if (category.name.toLowerCase() === 'f&b') {
-            isFoodStore = true;
-          }
         }
 
         // Set display_name from address or fallback to name
@@ -667,12 +754,12 @@ export class StoresService {
         } else {
           store.display_name = createStoreDto.name;
         }
-        
+
         // Set fssai_no from address if provided
         if (storeAddress.fssai_no) {
           store.fssai_no = storeAddress.fssai_no;
         }
-        
+
         store.organization_code = orgCode || 'valar';
 
         // Save store first to get a valid ID
@@ -747,39 +834,6 @@ export class StoresService {
           }
         }
 
-        // Add Product Timings for Tazty F&B stores
-        if(orgCode === 'tazty' && isFoodStore) {
-          const defaultProductTimings = [
-            {
-              name: 'Breakfast',
-              start_time: '07:00:00',
-              end_time: '10:00:00',
-            },
-            {
-              name: 'Lunch',
-              start_time: '12:00:00',
-              end_time: '14:00:00',
-            },
-            {
-              name: 'Snacks',
-              start_time: '16:00:00',
-              end_time: '18:00:00',
-            },
-            {
-              name: 'Dinner',
-              start_time: '18:00:00',
-              end_time: '20:00:00',
-            },
-          ];
-          const productTimings = defaultProductTimings.map((timing) =>
-            queryRunner.manager.create(StoreConfigProductTimings, {
-              ...timing,
-              store: store,
-            }),
-          );
-          await queryRunner.manager.save(productTimings);
-        }
-
         // Handle payment method - Default COD is disabled and Online payment is enabled
         const paymentMethod = queryRunner.manager.create(StorePaymentMethod, {
           cod: false,
@@ -850,6 +904,43 @@ export class StoresService {
           });
 
           await queryRunner.manager.save(storeConfig);
+
+          // Link config to store
+          store.config = storeConfig;
+          await queryRunner.manager.save(store);
+
+          // Add Product Timings after storeConfig is saved (config must exist)
+          if (orgCode === 'tazty' && isFoodStore) {
+            const defaultProductTimings = [
+              {
+                name: 'Breakfast',
+                start_time: '07:00:00',
+                end_time: '10:00:00',
+              },
+              {
+                name: 'Lunch',
+                start_time: '12:00:00',
+                end_time: '14:00:00',
+              },
+              {
+                name: 'Snacks',
+                start_time: '16:00:00',
+                end_time: '18:00:00',
+              },
+              {
+                name: 'Dinner',
+                start_time: '18:00:00',
+                end_time: '20:00:00',
+              },
+            ];
+            const productTimings = defaultProductTimings.map((timing) =>
+              queryRunner.manager.create(StoreConfigProductTimings, {
+                ...timing,
+                config: storeConfig,
+              }),
+            );
+            await queryRunner.manager.save(productTimings);
+          }
         }
 
         // Handle file uploads - KYC documents should be shared, logo per store
@@ -1653,11 +1744,11 @@ export class StoresService {
       }
       await this.storeRepository.update(id, { logo: '' });
     }
-    else if(kycDocumentFields.includes(type)) {
+    else if (kycDocumentFields.includes(type)) {
       const store = await this.storeRepository.findOne({
         where: { id, organization_code: orgCode },
         relations: ['kycDocument'],
-        select: ['id', 'kycDocument','status'],
+        select: ['id', 'kycDocument', 'status'],
       });
 
       if (!store) {
@@ -1681,7 +1772,7 @@ export class StoresService {
       }
       await this.storeKYCDocumentRepository.update(store.kycDocument.id, { [type]: '' });
     }
-    else{
+    else {
       throw new BadRequestException(new ResponseDto(false, 'Invalid image type', 400));
     }
     return new ResponseDto(true, 'Image deleted successfully', 200);
@@ -1695,7 +1786,7 @@ export class StoresService {
           throw new BadRequestException(new ResponseDto(false, 'Failed to delete document', 400));
         }
       }
-    }else{
+    } else {
       throw new BadRequestException(new ResponseDto(false, 'Invalid document URL', 400));
     }
     return true;
