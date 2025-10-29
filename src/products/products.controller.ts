@@ -12,6 +12,9 @@ import {
   Query,
   UseGuards,
   Req,
+  Res,
+  StreamableFile,
+  Header,
 } from '@nestjs/common';
 import { ProductsService } from './products.service';
 import {
@@ -178,4 +181,14 @@ export class ProductsController {
     return this.productsService.fAndbBulkUpload(file, store_id, orgCode);
   }
 
+  @Get(':storeId/export')
+  @Header(
+    'Content-Type',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  )
+  async exportProducts(
+    @Param('storeId') storeId: number,
+  ) {
+    return this.productsService.exportProductsToExcel(storeId);
+  }
 }
