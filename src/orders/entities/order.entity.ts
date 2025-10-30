@@ -91,6 +91,9 @@ export class Order {
   @Column({ type: 'decimal', precision: 10, scale: 2, nullable: false })
   total_amount: number;
 
+  @Column({ type: 'text', nullable: true })
+  instructions: string;
+
   @ManyToOne(() => CustomerShippingAddress, {
     nullable: false,
     onDelete: 'RESTRICT', // Prevent address deletion if used in orders
@@ -110,6 +113,7 @@ export class Order {
     city: string;
     state: string;
     pincode: string;
+    gps: string;
   };
 
   @Column({ type: 'jsonb', nullable: false })
@@ -123,6 +127,7 @@ export class Order {
     city: string;
     state: string;
     pincode: string;
+    gps: string;
   };
 
   @OneToMany(() => Invoice, (invoice) => invoice.order, {

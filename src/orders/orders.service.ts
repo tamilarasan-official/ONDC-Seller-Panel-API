@@ -236,6 +236,7 @@ export class OrdersService {
           city: createOrderDto.billing.address.city,
           state: createOrderDto.billing.address.state,
           pincode: createOrderDto.billing.address.pincode,
+          gps: createOrderDto.billing.address.gps || '',
         },
         shipping_address_snapshot: {
           name: createOrderDto.shipping.name,
@@ -247,6 +248,7 @@ export class OrdersService {
           city: createOrderDto.shipping.address.city,
           state: createOrderDto.shipping.address.state,
           pincode: createOrderDto.shipping.address.pincode,
+          gps: createOrderDto.shipping.address.gps || '',
         },
         // Payment Information
         transaction_id: createOrderDto.transaction_id,
@@ -254,6 +256,7 @@ export class OrdersService {
         currency: createOrderDto.currency,
         collected_by: createOrderDto.collected_by,
         buyer_app_settlement_config: createOrderDto.buyer_app_settlement_config,
+        instructions: createOrderDto?.instructions || '',
       });
 
       await queryRunner.manager.save(order);
