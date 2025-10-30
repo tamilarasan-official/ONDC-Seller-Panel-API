@@ -16,6 +16,7 @@ export class OrderListResponseDto {
   delivery_type: string;
   payment_status: string;
   preparation_time: string;
+  instructions: string;
   external_order_id: string;
   tax_amount: number;
   discount_amount: number;
@@ -38,6 +39,7 @@ export class ShippingAddressResponseDto {
   city: string;
   state: string;
   pincode: string;
+  gps: string;
 }
 
 class AddressResponseDto {
@@ -47,6 +49,7 @@ class AddressResponseDto {
   address1: string;
   address2: string;
   address3: string;
+  gps: string;
 }
 
 export class OrderItemResponseDto {
@@ -88,6 +91,7 @@ export class OrderResponseDto {
   payment_method: string;
   external_order_id: string;
   preparation_time: string;
+  instructions: string;
   tax_amount: number;
   discount_amount: number;
   sub_total: number;

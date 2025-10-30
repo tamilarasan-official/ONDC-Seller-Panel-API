@@ -269,6 +269,7 @@ export class OrdersService {
           city: createOrderDto.billing.address.city,
           state: createOrderDto.billing.address.state,
           pincode: createOrderDto.billing.address.pincode,
+          gps: createOrderDto.billing.address.gps,
         },
       });
 
@@ -1452,6 +1453,7 @@ export class OrdersService {
         city: shippingDto.address.city,
         state: shippingDto.address.state,
         pincode: shippingDto.address.pincode,
+        gps: shippingDto.address.gps,
       },
     });
 

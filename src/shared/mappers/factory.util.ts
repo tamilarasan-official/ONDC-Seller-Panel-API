@@ -229,6 +229,7 @@ export class DtoFactory {
       city: billingAddress.city,
       state: billingAddress.state,
       pincode: billingAddress.pincode,
+      gps: billingAddress.gps,
     };
   }
 
@@ -243,6 +244,7 @@ export class DtoFactory {
       city: shippingAddress.city,
       state: shippingAddress.state,
       pincode: shippingAddress.pincode,
+      gps: shippingAddress.gps,
     };
   }
 
@@ -257,6 +259,7 @@ export class DtoFactory {
       delivery_type: order.delivery_type,
       payment_status: order.payment_status,
       preparation_time: order.preparation_time,
+      instructions: order.instructions,
       external_order_id: order.external_order_id,
       tax_amount: order.tax_amount,
       discount_amount: order.discount_amount,
@@ -332,6 +335,7 @@ export class DtoFactory {
       payment_status: order.payment_status,
       payment_method: order.payment_method,
       preparation_time: order.preparation_time,
+      instructions: order.instructions,
       external_order_id: order.external_order_id,
       tax_amount: order.tax_amount,
       discount_amount: order.discount_amount,
