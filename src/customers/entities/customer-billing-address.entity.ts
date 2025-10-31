@@ -32,6 +32,9 @@ export class CustomerBillingAddress {
   @Column({ type: 'varchar', length: 10, nullable: false })
   pincode: string;
 
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  gps: string;
+
   @Column({ type: 'boolean', default: false })
   is_primary: boolean;
 

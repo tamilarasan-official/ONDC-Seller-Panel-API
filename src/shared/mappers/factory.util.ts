@@ -229,6 +229,7 @@ export class DtoFactory {
       city: billingAddress.city,
       state: billingAddress.state,
       pincode: billingAddress.pincode,
+      gps: billingAddress.gps,
     };
   }
 
@@ -243,6 +244,7 @@ export class DtoFactory {
       city: shippingAddress.city,
       state: shippingAddress.state,
       pincode: shippingAddress.pincode,
+      gps: shippingAddress.gps,
     };
   }
 
@@ -257,6 +259,7 @@ export class DtoFactory {
       delivery_type: order.delivery_type,
       payment_status: order.payment_status,
       preparation_time: order.preparation_time,
+      instructions: order.instructions,
       external_order_id: order.external_order_id,
       tax_amount: order.tax_amount,
       discount_amount: order.discount_amount,
@@ -332,6 +335,7 @@ export class DtoFactory {
       payment_status: order.payment_status,
       payment_method: order.payment_method,
       preparation_time: order.preparation_time,
+      instructions: order.instructions,
       external_order_id: order.external_order_id,
       tax_amount: order.tax_amount,
       discount_amount: order.discount_amount,
@@ -440,6 +444,7 @@ export class DtoFactory {
       },
       shipping_address: invoice.order.shipping_address_snapshot,
       billing_address: invoice.order.billing_address_snapshot,
+      instructions: invoice?.order?.instructions || '',
       store: invoice.order.store_data,
       payment_method: invoice.order.payment_method,
       invoice_date: invoice.created_at,
@@ -481,6 +486,7 @@ export class DtoFactory {
       invoice_date: invoice.created_at,
       status: invoice.status,
       type: invoice.type,
+      instructions:invoice?.order?.instructions,
       sub_total: summary.sub_total,
       tax_amount: summary.total_tax,
       discount_amount: summary.discount_total,

@@ -29,6 +29,7 @@ export class InvoiceResponseDto {
   store: object;
   payment_method: string;
   invoice_date: Date;
+  instructions: string;
   type: string;
   status: string;
   sub_total: number;
@@ -75,6 +76,7 @@ export class InvoiceListResponseDto {
   payment_method: string;
   invoice_date: Date;
   total_amount: number;
+  instructions: string;
   status: string;
   type: string;
   sub_total: number;

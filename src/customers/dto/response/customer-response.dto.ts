@@ -14,4 +14,5 @@ export class CustomerBillingAddressResponseDto {
   city: string;
   state: string;
   pincode: string;
+  gps: string;
 }

@@ -60,6 +60,25 @@ export class Invoice {
   @Column({ type: 'varchar', length: 100, nullable: true })
   preparation_time: string;
 
+  // Delivery partner fields
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  delivery_reference_id: string;
+
+  @Column({ type: 'varchar', length: 50, nullable: true })
+  pickup_code: string;
+
+  @Column({ type: 'varchar', length: 50, nullable: true })
+  delivery_code: string;
+
+  @Column({ type: 'jsonb', nullable: true })
+  agent_details: {
+    name?: string;
+    phone?: string;
+    vehicle_number?: string;
+    eta?: string;
+    photo?: string;
+  };
+
   @CreateDateColumn({ type: 'timestamp' })
   created_at: Date;
 
