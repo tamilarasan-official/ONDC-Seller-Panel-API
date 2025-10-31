@@ -586,4 +586,95 @@ export class ProductCategoriesService {
       updatedCategories,
     );
   }
+
+  async normalizeSequence(storeId: number): Promise<ResponseDto<any>> {
+    // Validate store exists
+    const store = await this.storeRepository.findOne({
+      where: { id: storeId },
+    });
+
+    if (!store) {
+      throw new NotFoundException(
+        new ResponseDto(false, `Store with ID ${storeId} not found`, 404),
+      );
+    }
+
+    // Get all categories for this store, scoped by store
+    // Use query builder to properly order by parentCategoryId
+    const allCategories = await this.productCategoryRepository
+      .createQueryBuilder('productCategory')
+      .leftJoinAndSelect('productCategory.parentCategory', 'parentCategory')
+      .leftJoin('productCategory.store', 'store')
+      .where('store.id = :storeId', { storeId })
+      .orderBy('productCategory.parentCategoryId', 'ASC', 'NULLS FIRST')
+      .addOrderBy('productCategory.sequence', 'ASC')
+      .addOrderBy('productCategory.id', 'ASC')
+      .getMany();
+
+    if (allCategories.length === 0) {
+      return new ResponseDto(
+        true,
+        'No categories found for this store',
+        200,
+        [],
+      );
+    }
+
+    // Group categories by parent (main categories and sub-categories under each parent)
+    // Sequence is normalized within each parent scope for the store
+    const categoriesByParent = new Map<number | null, ProductCategory[]>();
+    
+    for (const category of allCategories) {
+      const parentId = category.parentCategory?.id || null;
+      if (!categoriesByParent.has(parentId)) {
+        categoriesByParent.set(parentId, []);
+      }
+      categoriesByParent.get(parentId)!.push(category);
+    }
+
+    // Normalize sequences for each group within the store
+    const updatedCategories: ProductCategory[] = [];
+    const allNormalizedCategories: ProductCategory[] = [];
+
+    for (const [parentId, categories] of categoriesByParent.entries()) {
+      // Sort by current sequence, then by id as tiebreaker
+      categories.sort((a, b) => {
+        if (a.sequence !== b.sequence) {
+          return a.sequence - b.sequence;
+        }
+        return a.id - b.id;
+      });
+
+      // Reassign sequences sequentially starting from 1
+      // Sequence is scoped by store and parent combination
+      for (let i = 0; i < categories.length; i++) {
+        const category = categories[i];
+        const newSequence = i + 1;
+        
+        // Track if this category needs updating
+        const needsUpdate = category.sequence !== newSequence;
+        
+        if (needsUpdate) {
+          category.sequence = newSequence;
+          await this.productCategoryRepository.save(category);
+          updatedCategories.push(category);
+        }
+        
+        // Always add to normalized list (for response)
+        allNormalizedCategories.push(category);
+      }
+    }
+
+    return new ResponseDto(
+      true,
+      `Sequences normalized successfully for store ${storeId}. Updated ${updatedCategories.length} categories.`,
+      200,
+      {
+        storeId,
+        updatedCount: updatedCategories.length,
+        totalCount: allNormalizedCategories.length,
+        categories: allNormalizedCategories,
+      },
+    );
+  }
 }

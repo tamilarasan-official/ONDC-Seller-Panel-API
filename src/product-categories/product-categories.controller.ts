@@ -10,6 +10,7 @@ import {
   UploadedFile,
   Query,
   Put,
+  BadRequestException,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ProductCategoriesService } from './product-categories.service';
@@ -70,5 +71,21 @@ export class ProductCategoriesController {
   @Put('sequence')
   async updateSequence(@Body() updateSequenceDto: UpdateSequenceDto) {
     return this.productCategoriesService.updateSequence(updateSequenceDto.items);
+  }
+
+  @Post('normalize-sequence')
+  async normalizeSequence(@Query('store_id') storeId: string | number) {
+    if (!storeId) {
+      throw new BadRequestException(
+        'store_id query parameter is required',
+      );
+    }
+    const storeIdNum = typeof storeId === 'string' ? parseInt(storeId, 10) : storeId;
+    if (isNaN(storeIdNum)) {
+      throw new BadRequestException(
+        'store_id must be a valid number',
+      );
+    }
+    return this.productCategoriesService.normalizeSequence(storeIdNum);
   }
 }
