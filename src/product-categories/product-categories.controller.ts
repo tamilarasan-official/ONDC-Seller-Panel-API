@@ -9,11 +9,13 @@ import {
   UseInterceptors,
   UploadedFile,
   Query,
+  Put,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ProductCategoriesService } from './product-categories.service';
 import { CreateProductCategoryDto } from './dto/create-product-category.dto';
 import { UpdateProductCategoryDto } from './dto/update-product-category.dto';
+import { UpdateSequenceDto } from './dto/update-sequence.dto';
 import { UploadService } from 'src/shared/upload.service';
 
 @Controller('product-categories')
@@ -63,5 +65,10 @@ export class ProductCategoriesController {
   @Delete(':id/delete-icon')
   async deleteIcon(@Param('id') id: string) {
     return this.productCategoriesService.deleteIcon(+id);
+  }
+
+  @Put('sequence')
+  async updateSequence(@Body() updateSequenceDto: UpdateSequenceDto) {
+    return this.productCategoriesService.updateSequence(updateSequenceDto.items);
   }
 }

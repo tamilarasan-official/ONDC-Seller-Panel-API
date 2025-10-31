@@ -84,11 +84,33 @@ export class ProductCategoriesService {
       }
     }
 
+    // Automatically assign sequence: scoped by parent category
+    // Main categories (no parent) have sequence scoped to main categories only
+    // Sub-categories have sequence scoped to siblings within the same parent
+    let sequenceQuery = this.productCategoryRepository
+      .createQueryBuilder('productCategory')
+      .select('MAX(productCategory.sequence)', 'maxSequence');
+    
+    if (parentCategoryId) {
+      // For sub-categories: get max sequence among siblings (same parent)
+      sequenceQuery.where('productCategory.parentCategoryId = :parentId', {
+        parentId: parentCategoryId,
+      });
+    } else {
+      // For main categories: get max sequence among main categories only
+      sequenceQuery.where('productCategory.parentCategoryId IS NULL');
+    }
+    
+    const maxSequenceResult = await sequenceQuery.getRawOne();
+    const maxSequence = maxSequenceResult?.maxSequence || 0;
+    const sequenceValue = maxSequence + 1;
+
     const productCategory = this.productCategoryRepository.create({
       ...restDto,
       category: category,
       parentCategory: parentCategoryId ? parentCategoryEntity : null,
       store: store ? store : null,
+      sequence: sequenceValue,
     });
 
     if (file) {
@@ -168,7 +190,22 @@ export class ProductCategoriesService {
       query.andWhere('store.id = :storeId', { storeId });
     }
 
+    query.orderBy('productCategory.sequence', 'ASC')
+         .addOrderBy('productCategory.id', 'ASC');
+
     const productCategories = await query.getMany();
+
+    // Sort children by sequence for each product category
+    productCategories.forEach((category) => {
+      if (category.children && category.children.length > 0) {
+        category.children.sort((a, b) => {
+          if (a.sequence !== b.sequence) {
+            return a.sequence - b.sequence;
+          }
+          return a.id - b.id;
+        });
+      }
+    });
 
     return new ResponseDto(
       true,
@@ -191,12 +228,30 @@ export class ProductCategoriesService {
         'products',
         'products.productConfigTimings',
       ],
+      order: {
+        children: {
+          sequence: 'ASC',
+          id: 'ASC',
+        },
+      },
     });
+
     if (!productCategory) {
       throw new NotFoundException(
         new ResponseDto(false, `Product category with ID ${id} not found`, 404),
       );
     }
+
+    // Manually sort children by sequence if order didn't work
+    if (productCategory.children && productCategory.children.length > 0) {
+      productCategory.children.sort((a, b) => {
+        if (a.sequence !== b.sequence) {
+          return a.sequence - b.sequence;
+        }
+        return a.id - b.id;
+      });
+    }
+
     return new ResponseDto(
       true,
       'Product category retrieved successfully',
@@ -396,5 +451,139 @@ export class ProductCategoriesService {
     }
 
     return new ResponseDto(true, 'Icon deleted successfully', 200);
+  }
+
+  async updateSequence(items: { id: number; sequence: number }[]): Promise<ResponseDto<ProductCategory[]>> {
+    if (!items || items.length === 0) {
+      throw new BadRequestException(
+        new ResponseDto(false, 'Items array cannot be empty', 400),
+      );
+    }
+
+    // Validate all categories exist and group by parent scope
+    const categoryMap = new Map<number, ProductCategory>();
+    const scopeMap = new Map<string, ProductCategory[]>(); // parentKey -> categories in that scope
+    
+    for (const item of items) {
+      const productCategory = await this.productCategoryRepository.findOne({
+        where: { id: item.id },
+        relations: ['parentCategory'],
+      });
+
+      if (!productCategory) {
+        throw new NotFoundException(
+          new ResponseDto(false, `Product category with ID ${item.id} not found`, 404),
+        );
+      }
+
+      categoryMap.set(item.id, productCategory);
+      
+      // Group by parent scope (main categories vs sub-categories under same parent)
+      const parentKey = productCategory.parentCategory?.id?.toString() || 'null';
+      if (!scopeMap.has(parentKey)) {
+        scopeMap.set(parentKey, []);
+      }
+      scopeMap.get(parentKey)!.push(productCategory);
+    }
+
+    // Process each scope independently (main categories and each parent's sub-categories)
+    const updatedCategories: ProductCategory[] = [];
+    
+    for (const [parentKey, categoriesInScope] of scopeMap.entries()) {
+      const parentId = parentKey === 'null' ? null : parseInt(parentKey);
+      
+      // Get all categories in this scope from database (not just the ones being updated)
+      const allCategoriesInScope = await this.productCategoryRepository.find({
+        where: parentId 
+          ? { parentCategory: { id: parentId } }
+          : { parentCategory: IsNull() },
+        order: { sequence: 'ASC', id: 'ASC' },
+      });
+
+      // Create a map of update targets: id -> new sequence
+      const updateMap = new Map<number, number>();
+      for (const item of items) {
+        const category = categoryMap.get(item.id);
+        if (category) {
+          const categoryParentKey = category.parentCategory?.id?.toString() || 'null';
+          if (categoryParentKey === parentKey) {
+            updateMap.set(item.id, item.sequence);
+          }
+        }
+      }
+
+      // Sort updates by target sequence to process in order
+      const sortedUpdates = Array.from(updateMap.entries())
+        .map(([id, sequence]) => ({ id, sequence }))
+        .sort((a, b) => a.sequence - b.sequence);
+
+      // Create a map of current sequences for quick lookup
+      const currentSequenceMap = new Map<number, number>();
+      allCategoriesInScope.forEach(cat => {
+        currentSequenceMap.set(cat.id, cat.sequence);
+      });
+
+      // Process each update: shift conflicting items appropriately
+      for (const update of sortedUpdates) {
+        const category = categoryMap.get(update.id);
+        if (!category) continue;
+
+        const oldSequence = currentSequenceMap.get(update.id) || category.sequence;
+        const newSequence = update.sequence;
+
+        if (newSequence < oldSequence) {
+          // Moving backward: shift items from new position to old position forward (+1)
+          const categoriesToShift = allCategoriesInScope.filter(cat => {
+            const catSequence = currentSequenceMap.get(cat.id) || cat.sequence;
+            return cat.id !== update.id && 
+                   catSequence >= newSequence && 
+                   catSequence < oldSequence;
+          });
+
+          for (const catToShift of categoriesToShift) {
+            const newShiftSequence = (currentSequenceMap.get(catToShift.id) || catToShift.sequence) + 1;
+            catToShift.sequence = newShiftSequence;
+            currentSequenceMap.set(catToShift.id, newShiftSequence);
+            await this.productCategoryRepository.save(catToShift);
+            if (!updatedCategories.find(c => c.id === catToShift.id)) {
+              updatedCategories.push(catToShift);
+            }
+          }
+        } else if (newSequence > oldSequence) {
+          // Moving forward: shift items from old position to new position backward (-1)
+          const categoriesToShift = allCategoriesInScope.filter(cat => {
+            const catSequence = currentSequenceMap.get(cat.id) || cat.sequence;
+            return cat.id !== update.id && 
+                   catSequence > oldSequence && 
+                   catSequence <= newSequence;
+          });
+
+          for (const catToShift of categoriesToShift) {
+            const newShiftSequence = (currentSequenceMap.get(catToShift.id) || catToShift.sequence) - 1;
+            catToShift.sequence = newShiftSequence;
+            currentSequenceMap.set(catToShift.id, newShiftSequence);
+            await this.productCategoryRepository.save(catToShift);
+            if (!updatedCategories.find(c => c.id === catToShift.id)) {
+              updatedCategories.push(catToShift);
+            }
+          }
+        }
+
+        // Update the target category to its new position
+        category.sequence = newSequence;
+        currentSequenceMap.set(category.id, newSequence);
+        await this.productCategoryRepository.save(category);
+        if (!updatedCategories.find(c => c.id === category.id)) {
+          updatedCategories.push(category);
+        }
+      }
+    }
+
+    return new ResponseDto(
+      true,
+      'Product category sequences updated successfully',
+      200,
+      updatedCategories,
+    );
   }
 }
