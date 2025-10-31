@@ -2,7 +2,6 @@ import { Injectable, LoggerService, LogLevel } from '@nestjs/common';
 
 @Injectable()
 export class AppLoggerService implements LoggerService {
-  private readonly logger = new AppLoggerService();
 
   log(message: any, context?: string) {
     console.log(`[${new Date().toISOString()}] [LOG] ${context ? `[${context}] ` : ''}${message}`);
