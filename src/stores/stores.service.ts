@@ -409,12 +409,24 @@ export class StoresService {
           });
 
           if (isFoodStore) {
-            storeConfig.order_preparation_time = 'PT10M';
-            storeConfig.order_commission_percentage = 8;
+            if(isFoodStore){
+              storeConfig.order_preparation_time = 'PT10M';
+            }else{
+              storeConfig.order_preparation_time = 'PT1H';
+            }
+            if(orgCode === 'tazty'){
+              storeConfig.order_commission_percentage = 8;
+            }else{
+              storeConfig.order_commission_percentage = 5;
+            }
             storeConfig.delivery_type = 1;
             storeConfig.delivery_charge_type = orgCode === 'tazty' ? 2 : 1;
             storeConfig.delivery_charges_acquired_by = 1;
-            storeConfig.delivery_tat = 'PT30M';
+            if(isFoodStore){
+              storeConfig.delivery_tat = 'PT30M';
+            }else{
+              storeConfig.delivery_tat = 'PT24H';
+            }
             storeConfig.delivery_radius = 5;
           }
 
@@ -434,12 +446,24 @@ export class StoresService {
             config.is_pickup_available = false;
             config.minimum_purchase_amount = 100;
 
-            config.order_preparation_time = 'PT10M';
-            config.order_commission_percentage = 8;
+            if(isFoodStore){
+              config.order_preparation_time = 'PT10M';
+            }else{
+              config.order_preparation_time = 'PT1H';
+            }
+            if(orgCode === 'tazty'){
+              config.order_commission_percentage = 8;
+            }else{
+              config.order_commission_percentage = 5;
+            }
             config.delivery_type = 1;
             config.delivery_charge_type = orgCode === 'tazty' ? 2 : 1;
             config.delivery_charges_acquired_by = 1;
-            config.delivery_tat = 'PT30M';
+            if(isFoodStore){
+              config.delivery_tat = 'PT30M';
+            }else{
+              config.delivery_tat = 'PT24H';
+            }
             config.delivery_radius = 5;
           } else {
             config.is_ondc_enabled = false;
@@ -449,12 +473,20 @@ export class StoresService {
             config.is_pickup_available = false;
             config.minimum_purchase_amount = 100;
 
-            config.order_preparation_time = 'PT10M';
-            config.order_commission_percentage = 8;
+            config.order_preparation_time = 'PT24H';
+            if(orgCode === 'tazty'){
+              config.order_commission_percentage = 8;
+            }else{
+              config.order_commission_percentage = 5;
+            }
             config.delivery_type = 1;
             config.delivery_charge_type = orgCode === 'tazty' ? 2 : 1;
             config.delivery_charges_acquired_by = 1;
-            config.delivery_tat = 'PT30M';
+            if(isFoodStore){
+              config.delivery_tat = 'PT30M';
+            }else{
+              config.delivery_tat = 'PT24H';
+            }
             config.delivery_radius = 5;
           }
 
@@ -714,6 +746,7 @@ export class StoresService {
       // Pre-fetch category to avoid N queries in loop
       let category: Category | null = null;
       let isFoodStore = false;
+      let isGroceryStore = false;
       if (createStoreDto.categoryId) {
         category = await this.categoryRepository.findOne({
           where: { id: createStoreDto.categoryId },
@@ -729,6 +762,9 @@ export class StoresService {
         }
         if (category.name.toLowerCase() === 'f&b') {
           isFoodStore = true;
+        }
+        if (category.name.toLowerCase() === 'grocery') {
+          isGroceryStore = true;
         }
       }
 
@@ -887,14 +923,53 @@ export class StoresService {
             ...configFields
           } = createStoreDto.config || {};
 
-          if (isFoodStore) {
-            configFields.order_preparation_time = 'PT10M';
-            configFields.order_commission_percentage = 8;
+          if (isFoodStore || isGroceryStore) {
+            if(isFoodStore){
+              configFields.order_preparation_time = 'PT10M';
+            }else{
+              configFields.order_preparation_time = 'PT1H';
+            }
+            if(orgCode === 'tazty'){
+              configFields.order_commission_percentage = 8;
+            }else{
+              configFields.order_commission_percentage = 5;
+            }
 
             configFields.delivery_type = 1;
             configFields.delivery_charge_type = orgCode === 'tazty' ? 2 : 1;
             configFields.delivery_charges_acquired_by = 1;
-            configFields.delivery_tat = 'PT30M';
+            if(isFoodStore){
+              configFields.delivery_tat = 'PT30M';
+            }else{
+              configFields.delivery_tat = 'PT24H';
+            }
+            configFields.delivery_radius = 5;
+          }else {
+            configFields.is_ondc_enabled = false;
+            configFields.is_auto_invoice = false;
+            configFields.is_gst_inclusive = true;
+            configFields.is_stock_check = true;
+            configFields.is_pickup_available = false;
+            configFields.minimum_purchase_amount = 100;
+
+            if(isFoodStore){
+              configFields.order_preparation_time = 'PT10M';
+            }else{
+              configFields.order_preparation_time = 'PT1H';
+            }
+            if(orgCode === 'tazty'){
+              configFields.order_commission_percentage = 8;
+            }else{
+              configFields.order_commission_percentage = 5;
+            }
+            configFields.delivery_type = 1;
+            configFields.delivery_charge_type = orgCode === 'tazty' ? 2 : 1;
+            configFields.delivery_charges_acquired_by = 1;
+            if(isFoodStore){
+              configFields.delivery_tat = 'PT30M';
+            }else{
+              configFields.delivery_tat = 'PT24H';
+            }
             configFields.delivery_radius = 5;
           }
 
