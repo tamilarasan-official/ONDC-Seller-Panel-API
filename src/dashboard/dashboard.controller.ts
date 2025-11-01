@@ -89,4 +89,10 @@ export class DashboardController {
 
     return this.dashboardService.getOrderDashboardStats(store_id, orgCode, from, to, group_by);
   }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('super-admin')
+  async getKpiSummary(@Req() req: any, @Query('filter') filter = 'this_month') {
+    return this.dashboardService.getKpiSummary(req.user, filter);
+  }
 }

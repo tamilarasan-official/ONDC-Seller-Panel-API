@@ -14,7 +14,8 @@ export class MailService {
         subject: 'Your Store has been created!',
         template: 'store-registration',
         context: {
-          store: storeDetails,
+          orgCode: storeDetails.orgCode,
+          store: storeDetails.store,
         },
       });
 

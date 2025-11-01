@@ -3,7 +3,7 @@
 
 <head>
   <meta charset="UTF-8">
-  <title>Seller Registration Successful</title>
+  <title>Seller Partner Registration Successful</title>
 </head>
 
 <body style="font-family: Arial, sans-serif; background-color: #f2f4f6; margin: 0; padding: 0;">
@@ -16,10 +16,21 @@
           <!-- Header with Logo -->
           <tr>
             <td align="center" style="padding: 30px;">
-              <img src="https://sqc-bucket.in-maa-1.linodeobjects.com/Valar%20Logo.png" alt="Valar Commerce Logo" width="120"
-                style="margin-bottom: 15px;">
-              <h2 style="color: #2c3e50;">🎉 Welcome to Valar Commerce!</h2>
-              <p style="font-size: 16px; color: #333;">Your seller registration was successful.</p>
+              {{#if (eq orgCode 'valar')}}
+                <img src="https://sqc-bucket.in-maa-1.linodeobjects.com/Valar%20Logo.png" alt="Valar Commerce Logo" 
+                  style="width: 120px; height: auto; max-width: 120px; margin-bottom: 15px; display: block; margin-left: auto; margin-right: auto;"
+                  width="120" height="auto">
+                <h2 style="color: #2c3e50;">🎉 Welcome to Valar Partner!</h2>
+              {{else if (eq orgCode 'tazty')}}
+                <img src="https://sqc-bucket.in-maa-1.linodeobjects.com/tazty.png" alt="Tazty Restaurant Logo" 
+                  style="width: 120px; height: auto; max-width: 120px; margin-bottom: 15px; display: block; margin-left: auto; margin-right: auto;"
+                  width="120" height="auto">
+                <h2 style="color: #2c3e50;">🎉 Welcome to Tazty Restaurant Partner!</h2>
+              {{else}}
+                <h2 style="color: #2c3e50;">🎉 Welcome Partner!</h2>
+              {{/if}}
+              
+              <p style="font-size: 16px; color: #333;">Your seller partner registration was successful.</p>
             </td>
           </tr>
 
@@ -29,24 +40,19 @@
               <table width="100%" style="font-size: 15px; color: #333;">
                 <tr>
                   <td style="vertical-align: middle; white-space: nowrap;"><strong>Store Name:</strong></td>
-                  <td style="display: flex; align-items: center;">
-                    {{#if store.logo}}
-                    <img src="{{store.logo}}" alt="Store Logo" width="40" height="40"
-                      style="border-radius: 4px; vertical-align: middle;">
-                    {{/if}}
-                    <span style="margin-right: 10px;">{{store.name}}</span>
+                  <td style="vertical-align: middle;">
+                    {{store.name}}
                   </td>
                 </tr>
-                <tr>
-                  <td><strong>Seller ID:</strong></td>
-                  <td>{{store.id}}</td>
-                </tr>
-                <tr>
+                
+               
+                <tr><td><strong>Category:</strong></td><td>{{store.category}}</td></tr>
+                <tr><td><strong>Location:</strong></td><td><ol>{{#each store.locations}}<li>{{this}}</li>{{/each}}</ol></td></tr>
+
+                 <tr>
                   <td><strong>Registration Date:</strong></td>
                   <td>{{store.created_at}}</td>
                 </tr>
-                <tr><td><strong>Category:</strong></td><td>{{store.category}}</td></tr>
-                <tr><td><strong>Location:</strong></td><td>{{store.city}}, {{store.state}}</td></tr>
 
               </table>
             </td>
@@ -80,11 +86,15 @@
             <td style="padding: 0 30px 20px 30px;">
               <p style="font-size: 15px; color: #333;">
                 You can now:
-              <ul>
+              <ul style="margin: 10px 0; padding-left: 20px;">
                 <li>Access your Seller Dashboard</li>
                 <li>Update your store details and KYC documents</li>
-                <li>Upload and manage your products</li>
-                <li>Start selling on the [ONDC/Valar Commerce] network</li>
+                <li>Upload and manage your catalogues</li>
+                {{#if (eq orgCode 'valar')}}
+                  <li>Start selling on the ONDC/Valar Commerce network</li>
+                {{else if (eq orgCode 'tazty')}}
+                  <li>Start selling on the Tazty Restaurant Network</li>
+                {{/if}}
               </ul>
               </p>
             </td>
@@ -96,14 +106,22 @@
               <p style="font-size: 15px; color: #d35400;"><strong>Important:</strong> Please complete your profile and upload the required documents to get verified and go live faster.</p>
               <p style="font-size: 15px; color: #333;">
                 Our support team will connect with you shortly. If you have any questions or need assistance, feel free to reach out to our support team at 
-                <a href="mailto:support@yourplatform.com" style="color: #1a73e8;">support@valardigital.in</a>.
+                <a href="mailto:support@valardigital.in" style="color: #1a73e8;">support@valardigital.in</a>.
               </p>
               <p style="font-size: 15px; color: #333;">
                 We’re here to help you grow your business online 🚀
               </p>
               <p style="font-size: 15px; color: #333;">
                 Best regards,<br>
-                <strong>The Valar Commerce Team</strong>
+                <strong>
+                  {{#if (eq orgCode 'valar')}}
+                    The Valar Commerce Team
+                  {{else if (eq orgCode 'tazty')}}
+                    The Tazty Restaurant Team
+                  {{else}}
+                    The Team
+                  {{/if}}
+                </strong>
               </p>
             </td>
           </tr>
@@ -117,7 +135,7 @@
               </p>
              
               <p style="font-size: 12px; color: #ccc; margin-top: 10px;">
-                &copy; 2025 Valar Commerce. All rights reserved.
+                &copy; 2025 Valar Digital Commerce Private Limited. All rights reserved.
               </p>
             </td>
           </tr>

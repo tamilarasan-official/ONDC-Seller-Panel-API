@@ -105,7 +105,7 @@ export class InvoicesController {
     @Param('id') id: number,
     @Body() updateInvoiceStatusDto: UpdateInvoiceStatusDto,
   ) {
-    return this.invoicesService.updateStatus(+id, updateInvoiceStatusDto);
+    return this.invoicesService.updateInvoiceStatus(+id, updateInvoiceStatusDto);
   }
 
   @Get('order/:orderid')

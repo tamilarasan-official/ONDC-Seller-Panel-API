@@ -16,6 +16,7 @@ import {
   GenerateInvoiceDto,
   ReturnInvoiceDto,
 } from './dto/generate-invoice.dto';
+import { DeliveryPartnerStatusDto } from './dto/delivery-partner-status.dto';
 
 @Controller('orders')
 export class OrdersController {
@@ -70,4 +71,10 @@ export class OrdersController {
   preparationTime(@Body() preparationTimeDto: PreparationTimeDto) {
     return this.ordersService.preparationTime(preparationTimeDto);
   }
+
+  @Post('webhook/delivery-partner/status')
+  deliveryPartnerStatus(@Body() deliveryPartnerStatusDto: DeliveryPartnerStatusDto) {
+    return this.ordersService.deliveryPartnerStatus(deliveryPartnerStatusDto);
+  }
+
 }

@@ -80,4 +80,7 @@ export class ProductCategory {
     nullable: true,
   })
   store?: Store;
+
+  @Column({ type: 'int', default: 0, nullable: false })
+  sequence: number;
 }

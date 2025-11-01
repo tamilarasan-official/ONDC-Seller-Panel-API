@@ -50,6 +50,7 @@ import * as bcrypt from 'bcrypt';
 import { Role } from 'src/roles/entities/role.entity';
 import { UserStore } from 'src/users/entities/user-store.entity';
 import { ProductCategory } from 'src/product-categories/entities/product-category.entity';
+import { isURL } from 'class-validator';
 
 @Injectable()
 export class StoresService {
@@ -112,35 +113,71 @@ export class StoresService {
 
     try {
       let existingUser: User | null = null;
-      if (createStoreDto.address) {
+      if (createStoreDto.owner_phone_number && createStoreDto.owner_email) {
         existingUser = await queryRunner.manager
           .createQueryBuilder(User, 'user')
           .where('user.phone_number = :phone_number OR user.email = :email', {
-            phone_number: createStoreDto.address.owner_phone_number,
-            email: createStoreDto.address.owner_email,
+            phone_number: createStoreDto.owner_phone_number,
+            email: createStoreDto.owner_email,
           })
           .setLock('pessimistic_read')
           .getOne();
-
-        // if (existingUser) {
-        //   throw new BadRequestException(
-        //     new ResponseDto(
-        //       false,
-        //       `Email or phone number already in use. Try logging in or using another.`,
-        //       400,
-        //     ),
-        //   );
-        // }
+      } else {
+        throw new BadRequestException(
+          new ResponseDto(
+            false,
+            'Owner phone number and email are required',
+            400,
+          ),
+        );
       }
 
-      const { address, bankDetail, timing, deliveryType, config, ...restDto } =
+      const { addresses, bankDetail, timing, deliveryType, config, ...restDto } =
         createStoreDto;
 
-      const store = queryRunner.manager.create(Store, restDto);
+      // Validate addresses array
+      if (!addresses || addresses.length === 0) {
+        throw new BadRequestException(
+          new ResponseDto(
+            false,
+            'At least one address is required',
+            400,
+          ),
+        );
+      }
 
+      // Check if attempting multi-store without proper location_type
+      if (addresses.length > 1 && createStoreDto.location_type !== 'multi') {
+        throw new BadRequestException(
+          new ResponseDto(
+            false,
+            'Multiple addresses require location_type to be set to "multi"',
+            400,
+          ),
+        );
+      }
+
+      // Check if main store location exists and move it to first position if needed
+      let storeAddresses = addresses;
+      const mainStoreIndex = storeAddresses.findIndex(addr => addr.address_type === 'main');
+      if (mainStoreIndex > 0) {
+        // Move main store to first position
+        const mainStoreAddress = storeAddresses[mainStoreIndex];
+        storeAddresses = [mainStoreAddress, ...storeAddresses.filter((_, idx) => idx !== mainStoreIndex)];
+      } else if (mainStoreIndex === -1 && storeAddresses.length > 1) {
+        // If no main store is specified, first one becomes main
+        storeAddresses[0].address_type = 'main';
+        storeAddresses.slice(1).forEach(addr => {
+          if (!addr.address_type) addr.address_type = 'branch';
+        });
+      }
+
+      // Pre-fetch category to avoid N queries in loop
+      let category: Category | null = null;
       let isFoodStore = false;
+      let isGroceryStore = false;
       if (createStoreDto.categoryId) {
-        const category = await this.categoryRepository.findOne({
+        category = await this.categoryRepository.findOne({
           where: { id: createStoreDto.categoryId },
         });
         if (!category) {
@@ -152,234 +189,398 @@ export class StoresService {
             ),
           );
         }
-        store.category = category;
-        if(category.name.toLowerCase() === 'f&b') {
+        if (category.name.toLowerCase() === 'f&b') {
           isFoodStore = true;
         }
+        if (category.name.toLowerCase() === 'grocery') {
+          isGroceryStore = true;
+        }
       }
 
-      if (!store.organization_code || store.organization_code.length === 0) {
-        throw new BadRequestException(
-          new ResponseDto(
-            false,
-            'Organization code required',
-            400,
-          ),
-        );
-      }
-
-      if (orgCode !== store.organization_code) {
-        throw new BadRequestException(
-          new ResponseDto(
-            false,
-            'Organization code does not match with header information',
-            400,
-          ),
-        );
-      }
-
-      // Save store first to get a valid ID
-      store.created_by = user.id;
-      await queryRunner.manager.save(store);
-
-      // user creation and store mapping
+      const createdStores: Store[] = [];
       let plainPassword = 'existing password';
-      if(!existingUser) {
-        const { plain } = await this.createStoreUser(
-          createStoreDto.address,
-          store,
-          queryRunner.manager,
-        );
-        plainPassword = plain;
-      }
+      let storeBankDetail: StoreBankDetail | null = null;
+      let mainStoreId: number | null = null;
+      let adminStoreUser: User | null = null;
+      for (const [index, address] of storeAddresses.entries()) {
 
-      if (createStoreDto.address) {
-        const storeAddress = queryRunner.manager.create(StoreAddress, {
-          ...createStoreDto.address,
-          store,
-        });
-        await queryRunner.manager.save(storeAddress);
-      }
+        const address_type = address.address_type || (index === 0 ? 'main' : 'branch');
 
-      if (createStoreDto.bankDetail) {
-        const storeBankDetail = queryRunner.manager.create(StoreBankDetail, {
-          ...createStoreDto.bankDetail,
-          store,
-        });
-        await queryRunner.manager.save(storeBankDetail);
-      }
+        restDto.store_role = address_type;
+        restDto.store_tags = createStoreDto.store_tags || [];
+        const store = queryRunner.manager.create(Store, restDto);
 
-      if (createStoreDto.timing) {
-        const storeTiming = queryRunner.manager.create(StoreTiming, {
-          ...createStoreDto.timing,
-          store,
-        });
-        await queryRunner.manager.save(storeTiming);
+        // Use pre-fetched category
+        if (category) {
+          store.category = category;
+        }
 
-        // Handle available days
-        if (
-          createStoreDto.timing.available_days &&
-          createStoreDto.timing.available_days.length > 0
-        ) {
-          const availableDays = createStoreDto.timing.available_days.map(
-            (day) =>
-              queryRunner.manager.create(StoreAvailableDay, {
-                day: Number(day),
+        if (!store.organization_code || store.organization_code.length === 0) {
+          throw new BadRequestException(
+            new ResponseDto(
+              false,
+              'Organization code required',
+              400,
+            ),
+          );
+        }
+
+        if (orgCode !== store.organization_code) {
+          throw new BadRequestException(
+            new ResponseDto(
+              false,
+              'Organization code does not match with header information',
+              400,
+            ),
+          );
+        }
+
+        // Set display_name from address if provided, otherwise use name as fallback
+        if (address.display_name) {
+          store.display_name = address.display_name;
+        } else if (!store.display_name) {
+          store.display_name = createStoreDto.name;
+        }
+
+        // Set fssai_no from address if provided
+        if (address.fssai_no) {
+          store.fssai_no = address.fssai_no;
+        }
+
+        // Save store first to get a valid ID
+        store.created_by = user.id;
+        await queryRunner.manager.save(store);
+
+        // Track main store ID and set parent_store_id for branch stores
+        if (address_type === 'main' && index === 0) {
+          mainStoreId = store.id;
+        } else if (address_type === 'branch' && index > 0 && mainStoreId) {
+          store.parent_store_id = mainStoreId;
+          await queryRunner.manager.save(store);
+        }
+
+        if (address) {
+          const storeAddress = queryRunner.manager.create(StoreAddress, {
+            ...address,
+            store,
+          });
+          await queryRunner.manager.save(storeAddress);
+        }
+
+        // bank detail creation
+        if (createStoreDto.bankDetail && index === 0) {
+          storeBankDetail = queryRunner.manager.create(StoreBankDetail, {
+            ...createStoreDto.bankDetail,
+          });
+          await queryRunner.manager.save(storeBankDetail);
+          store.bankDetail = storeBankDetail;
+          await queryRunner.manager.save(store);
+        } else if (storeBankDetail) {
+          // Assign the existing bank detail to this store
+          store.bankDetail = storeBankDetail;
+          await queryRunner.manager.save(store);
+        }
+
+        if (createStoreDto.timing) {
+          const storeTiming = queryRunner.manager.create(StoreTiming, {
+            ...createStoreDto.timing,
+            store,
+          });
+          await queryRunner.manager.save(storeTiming);
+
+          // Handle available days
+          if (
+            createStoreDto.timing.available_days &&
+            createStoreDto.timing.available_days.length > 0
+          ) {
+            const availableDays = createStoreDto.timing.available_days.map(
+              (day) =>
+                queryRunner.manager.create(StoreAvailableDay, {
+                  day: Number(day),
+                  store,
+                }),
+            );
+            await queryRunner.manager.save(availableDays);
+          }
+
+          // Handle holidays
+          if (
+            createStoreDto.timing.holidays &&
+            createStoreDto.timing.holidays.length > 0
+          ) {
+            const storeHolidays = createStoreDto.timing.holidays.map((holiday) =>
+              queryRunner.manager.create(StoreHoliday, {
+                date: new Date(holiday),
                 store,
               }),
-          );
-          await queryRunner.manager.save(availableDays);
-        }
-
-        // Handle holidays
-        if (
-          createStoreDto.timing.holidays &&
-          createStoreDto.timing.holidays.length > 0
-        ) {
-          const storeHolidays = createStoreDto.timing.holidays.map((holiday) =>
-            queryRunner.manager.create(StoreHoliday, {
-              date: new Date(holiday),
-              store,
-            }),
-          );
-          await queryRunner.manager.save(storeHolidays);
-        }
-      }
-
-      // Handle payment method - Default COD is disabled and Online payment is enabled
-      const paymentMethod = queryRunner.manager.create(StorePaymentMethod, {
-        cod: false,
-        online: true,
-        store: store,
-      });
-      await queryRunner.manager.save(paymentMethod);
-
-      if (createStoreDto.deliveryType) {
-        const deliveryType = queryRunner.manager.create(
-          StoreDeliveryChargeType,
-          {
-            delivery_charge_type_id:
-              createStoreDto.deliveryType.delivery_charge_type_id,
-            is_threshold: createStoreDto.deliveryType.is_threshold || false,
-            threshold_amount: createStoreDto.deliveryType.threshold_amount || 0,
-            store: store,
-          },
-        );
-
-        await queryRunner.manager.save(deliveryType);
-
-        // Handle delivery charges
-        if (
-          createStoreDto.deliveryType.deliveryCharges &&
-          createStoreDto.deliveryType.deliveryCharges.length > 0
-        ) {
-          const deliveryCharges =
-            createStoreDto.deliveryType.deliveryCharges.map((chargeDto) =>
-              queryRunner.manager.create(StoreDeliveryCharge, {
-                amount: chargeDto.amount,
-                state: chargeDto.state,
-                city: chargeDto.city,
-                minimum: chargeDto.minimum,
-                maximum: chargeDto.maximum,
-                deliveryChargeType: deliveryType,
-              }),
             );
-
-          await queryRunner.manager.save(deliveryCharges);
-        }
-
-        store.deliveryType = deliveryType;
-        await queryRunner.manager.save(store);
-      }
-
-      if (createStoreDto.config && typeof createStoreDto.config === 'object') {
-        const {
-          pincodes = [],
-          zones = [],
-          ...configFields
-        } = createStoreDto.config || {};
-
-        const storeConfig = queryRunner.manager.create(StoreConfig, {
-          ...configFields,
-          store,
-        });
-
-        if(isFoodStore) {
-          storeConfig.order_preparation_time = 'PT10M';
-          storeConfig.order_commission_percentage = 8;
-          storeConfig.delivery_type = 1;
-          storeConfig.delivery_charge_type = orgCode === 'tazty'? 2 : 1;
-          storeConfig.delivery_charges_acquired_by = 1;
-          storeConfig.delivery_tat = 'PT30M';
-          storeConfig.delivery_radius = 5;
-        }
-
-        await queryRunner.manager.save(storeConfig);
-      }
-
-      if (files?.length) {
-        const fileFields = ['logo'];
-        for (const file of files) {
-          if (fileFields.includes(file.fieldname)) {
-            const filePath = await this.saveFile(file, store.id, 'logo');
-            store.logo = filePath;
+            await queryRunner.manager.save(storeHolidays);
           }
         }
-        await queryRunner.manager.save(store);
+        else {
+          const timings: any = {};
+          const available_days = [1, 2, 3, 4, 5, 6, 7];
+          if (isFoodStore) {
+            timings.opening_time = '07:00:00';
+            timings.closing_time = '22:00:00';
+          }
+
+          const storeTiming = queryRunner.manager.create(StoreTiming, {
+            ...timings,
+            store,
+          });
+          await queryRunner.manager.save(storeTiming);
+
+          // Handle available days
+          if (
+            available_days &&
+            available_days.length > 0
+          ) {
+            const availableDays = available_days.map(
+              (day) =>
+                queryRunner.manager.create(StoreAvailableDay, {
+                  day: Number(day),
+                  store,
+                }),
+            );
+            await queryRunner.manager.save(availableDays);
+          }
+
+          store.timing = storeTiming;
+          await queryRunner.manager.save(store);
+        }
+
+        // Handle payment method - Default COD is disabled and Online payment is enabled
+        const paymentMethod = queryRunner.manager.create(StorePaymentMethod, {
+          cod: false,
+          online: true,
+          store: store,
+        });
+        await queryRunner.manager.save(paymentMethod);
+
+        if (createStoreDto.deliveryType) {
+          const deliveryType = queryRunner.manager.create(
+            StoreDeliveryChargeType,
+            {
+              delivery_charge_type_id:
+                createStoreDto.deliveryType.delivery_charge_type_id,
+              is_threshold: createStoreDto.deliveryType.is_threshold || false,
+              threshold_amount: createStoreDto.deliveryType.threshold_amount || 0,
+              store: store,
+            },
+          );
+
+          await queryRunner.manager.save(deliveryType);
+
+          // Handle delivery charges
+          if (
+            createStoreDto.deliveryType.deliveryCharges &&
+            createStoreDto.deliveryType.deliveryCharges.length > 0
+          ) {
+            const deliveryCharges =
+              createStoreDto.deliveryType.deliveryCharges.map((chargeDto) =>
+                queryRunner.manager.create(StoreDeliveryCharge, {
+                  amount: chargeDto.amount,
+                  state: chargeDto.state,
+                  city: chargeDto.city,
+                  minimum: chargeDto.minimum,
+                  maximum: chargeDto.maximum,
+                  deliveryChargeType: deliveryType,
+                }),
+              );
+
+            await queryRunner.manager.save(deliveryCharges);
+          }
+
+          store.deliveryType = deliveryType;
+          await queryRunner.manager.save(store);
+        }
+
+        if (createStoreDto.config && typeof createStoreDto.config === 'object') {
+          const {
+            pincodes = [],
+            zones = [],
+            ...configFields
+          } = createStoreDto.config || {};
+
+          const storeConfig = queryRunner.manager.create(StoreConfig, {
+            ...configFields,
+            store,
+          });
+
+          if (isFoodStore) {
+            storeConfig.order_preparation_time = 'PT10M';
+            storeConfig.order_commission_percentage = 8;
+            storeConfig.delivery_type = 1;
+            storeConfig.delivery_charge_type = orgCode === 'tazty' ? 2 : 1;
+            storeConfig.delivery_charges_acquired_by = 1;
+            storeConfig.delivery_tat = 'PT30M';
+            storeConfig.delivery_radius = 5;
+          }
+
+          await queryRunner.manager.save(storeConfig);
+
+          // Link config to store
+          store.config = storeConfig;
+          await queryRunner.manager.save(store);
+        }
+        else {
+          const config: any = {};
+          if (isFoodStore || isGroceryStore) {
+            config.is_ondc_enabled = false;
+            config.is_auto_invoice = false;
+            config.is_gst_inclusive = isFoodStore ? false : true;
+            config.is_stock_check = isFoodStore ? false : true;
+            config.is_pickup_available = false;
+            config.minimum_purchase_amount = 100;
+
+            config.order_preparation_time = 'PT10M';
+            config.order_commission_percentage = 8;
+            config.delivery_type = 1;
+            config.delivery_charge_type = orgCode === 'tazty' ? 2 : 1;
+            config.delivery_charges_acquired_by = 1;
+            config.delivery_tat = 'PT30M';
+            config.delivery_radius = 5;
+          } else {
+            config.is_ondc_enabled = false;
+            config.is_auto_invoice = false;
+            config.is_gst_inclusive = true;
+            config.is_stock_check = true;
+            config.is_pickup_available = false;
+            config.minimum_purchase_amount = 100;
+
+            config.order_preparation_time = 'PT10M';
+            config.order_commission_percentage = 8;
+            config.delivery_type = 1;
+            config.delivery_charge_type = orgCode === 'tazty' ? 2 : 1;
+            config.delivery_charges_acquired_by = 1;
+            config.delivery_tat = 'PT30M';
+            config.delivery_radius = 5;
+          }
+
+          const storeConfig = queryRunner.manager.create(StoreConfig, {
+            ...config,
+            store,
+          });
+          await queryRunner.manager.save(storeConfig);
+
+          // Link config to store
+          store.config = storeConfig;
+          await queryRunner.manager.save(store);
+        }
+
+        // Add Product Timings after storeConfig is saved (config must exist)
+        if (store.config && isFoodStore) {
+          const defaultProductTimings = [
+            {
+              name: 'Breakfast',
+              start_time: '07:00:00',
+              end_time: '10:00:00',
+            },
+            {
+              name: 'Lunch',
+              start_time: '12:00:00',
+              end_time: '14:00:00',
+            },
+            {
+              name: 'Snacks',
+              start_time: '16:00:00',
+              end_time: '18:00:00',
+            },
+            {
+              name: 'Dinner',
+              start_time: '18:00:00',
+              end_time: '22:00:00',
+            },
+          ];
+          const productTimings = defaultProductTimings.map((timing) =>
+            queryRunner.manager.create(StoreConfigProductTimings, {
+              ...timing,
+              config: store.config,
+            }),
+          );
+          await queryRunner.manager.save(productTimings);
+        }
+
+        if (files?.length) {
+          const fileFields = ['logo'];
+
+          for (const file of files) {
+            if (fileFields.includes(file.fieldname)) {
+              const filePath = await this.saveFile(file, store.id, 'logo');
+              store.logo = filePath;
+            }
+          }
+
+        }
+        const savedStore = await queryRunner.manager.save(store);
+        createdStores.push(savedStore);
+
+        // user creation and store mapping
+        if (!existingUser && index === 0) {
+          const { user, plain } = await this.createStoreUser(
+            store,
+            queryRunner.manager,
+          );
+          adminStoreUser = user;
+          plainPassword = plain;
+
+          // Map the newly created user to the store
+          const userStore = queryRunner.manager.create(UserStore, { user: adminStoreUser, store: store });
+          await queryRunner.manager.save(userStore);
+        } else if (!existingUser && index > 0) {
+          const userStore = queryRunner.manager.create(UserStore, { user: adminStoreUser!, store: store });
+          await queryRunner.manager.save(userStore);
+        }
+        else if (existingUser) {
+          // Create userStore mapping for store owner
+          const userStore = queryRunner.manager.create(UserStore, { user: existingUser, store: store });
+          await queryRunner.manager.save(userStore);
+
+          // If the store is created by an admin, also map the admin to the store
+          if (existingUser.id !== user.id && user.roles?.includes(3)) {
+            const userData = await queryRunner.manager.findOne(User, { where: { id: user.id } });
+            if (userData) {
+
+              const userPermissions = await queryRunner.manager.findOne(Role, { where: { id: user.roles[0].id } });
+
+              const storePermissions = (userPermissions?.permissions as any)?.stores?.create || false;
+              if (storePermissions) {
+                const adminUserStore = queryRunner.manager.create(UserStore, { user: userData, store: store });
+                await queryRunner.manager.save(adminUserStore);
+              }
+            }
+          }
+        }
       }
 
       await queryRunner.commitTransaction();
 
-      const createdStore = await this.findOne(store.id);
-
-      if(existingUser) {
-        const userStore = this.userStoreRepository.create({ user: existingUser, store: store });
-        await this.userStoreRepository.save(userStore);
-      } 
-      
-      if (existingUser && existingUser.id !== user.id && user.roles.includes(3)) {
-        const userData = await this.userRepository.findOne({
-          where: { id: user.id },
-        });
-
-        if (!userData) {
-          return new ResponseDto(false, 'User not found', 404);
-        }
-
-        const userPermissions = await this.roleRepository.findOne({
-          where: { id: user.roles[0].id },
-        });
-        console.log('userPermissions: ', );
-        const storePermissions = (userPermissions?.permissions as any)?.stores?.create || false;
-        console.log('storePermissions: ', storePermissions);
-        
-        if(storePermissions) {
-          const userStore = this.userStoreRepository.create({ user: userData, store: store });
-          await this.userStoreRepository.save(userStore);
-        }
-      }
+      const storeLocations = addresses?.map(s =>
+        [s.address3, s.city, s.state].filter(Boolean).join(', ')
+      ) || [];
 
       const baseUrl = `${process.env.FRONTEND_URL}`;
       setImmediate(() => {
         this.mailService
-          .storeCreation(address.owner_email, {
-            id: store.id,
-            name: createStoreDto.name,
-            city: createStoreDto.address.city,
-            state: createStoreDto.address.state,
-            logo: store.logo,
-            email: createStoreDto.address.owner_email,
-            category: store.category.name,
-            created_at: store.created_at.toLocaleDateString('en-GB'),
-            password: plainPassword,
-            baseUrl: baseUrl,
+          .storeCreation(createStoreDto.owner_email, {
+            orgCode: createdStores[0].organization_code,
+            store: {
+              name: createdStores[0].name,
+              category: createdStores[0].category.name,
+              locations: storeLocations,
+              created_at: createdStores[0].created_at.toLocaleDateString('en-GB'),
+              baseUrl: baseUrl,
+              email: createStoreDto.owner_email,
+              password: plainPassword,
+            },
           })
           .catch((err) => {
             console.error('Error sending store creation email:', err.message);
           });
       });
 
-      return createdStore;
+      return new ResponseDto(true, 'Stores created successfully', 200, { stores: createdStores });
     } catch (error) {
       if (queryRunner.isTransactionActive) {
         await queryRunner.rollbackTransaction();
@@ -411,14 +612,14 @@ export class StoresService {
     }
   }
 
-  async createStoreUser(address: any, store: Store, manager: EntityManager) {
+  async createStoreUser(store: Store, manager: EntityManager) {
     const plainPassword = this.userService.generateSecurePassword(6);
     const hashedPassword = await bcrypt.hash(plainPassword, 10);
 
     const createUser = manager.create(User, {
-      name: address.owner_name,
-      email: address.owner_email,
-      phone_number: address.owner_phone_number,
+      name: store.owner_name,
+      email: store.owner_email,
+      phone_number: store.owner_phone_number,
       password: hashedPassword,
       status: 'active',
     });
@@ -431,12 +632,6 @@ export class StoresService {
 
     createUser.roles = [role];
     await manager.save(createUser);
-
-    const userStore = manager.create(UserStore, {
-      user: createUser,
-      store: store,
-    });
-    await manager.save(userStore);
 
     return {
       user: createUser,
@@ -468,7 +663,7 @@ export class StoresService {
       }
 
       const {
-        address,
+        addresses,
         bankDetail,
         timing,
         deliveryType,
@@ -476,11 +671,51 @@ export class StoresService {
         user_id,
         ...restDto
       } = createStoreDto;
-      const store = queryRunner.manager.create(Store, restDto);
 
+      // Validate addresses array
+      if (!addresses || addresses.length === 0) {
+        throw new BadRequestException(
+          new ResponseDto(
+            false,
+            'At least one address is required',
+            400,
+          ),
+        );
+      }
+
+      // Check if attempting multi-store without proper location_type
+      if (addresses.length > 1 && createStoreDto.location_type !== 'multi') {
+        throw new BadRequestException(
+          new ResponseDto(
+            false,
+            'Multiple addresses require location_type to be set to "multi"',
+            400,
+          ),
+        );
+      }
+
+      // Use addresses array
+      let storeAddresses = addresses;
+
+      // Check if main store location exists and move it to first position if needed
+      const mainStoreIndex = storeAddresses.findIndex(addr => addr.address_type === 'main');
+      if (mainStoreIndex > 0) {
+        // Move main store to first position
+        const mainStoreAddress = storeAddresses[mainStoreIndex];
+        storeAddresses = [mainStoreAddress, ...storeAddresses.filter((_, idx) => idx !== mainStoreIndex)];
+      } else if (mainStoreIndex === -1 && storeAddresses.length > 1) {
+        // If no main store is specified, first one becomes main
+        storeAddresses[0].address_type = 'main';
+        storeAddresses.slice(1).forEach(addr => {
+          if (!addr.address_type) addr.address_type = 'branch';
+        });
+      }
+
+      // Pre-fetch category to avoid N queries in loop
+      let category: Category | null = null;
       let isFoodStore = false;
       if (createStoreDto.categoryId) {
-        const category = await this.categoryRepository.findOne({
+        category = await this.categoryRepository.findOne({
           where: { id: createStoreDto.categoryId },
         });
         if (!category) {
@@ -492,234 +727,339 @@ export class StoresService {
             ),
           );
         }
-        store.category = category;
-        if(category.name.toLowerCase() === 'f&b') {
+        if (category.name.toLowerCase() === 'f&b') {
           isFoodStore = true;
         }
       }
 
-      store.display_name = createStoreDto.name;
-      store.organization_code = orgCode || 'valar';
+      const createdStores: Store[] = [];
+      let storeBankDetail: StoreBankDetail | null = null;
+      let storeKYCDocument: StoreKYCDocument | null = null;
+      let mainStoreId: number | null = null;
 
-      store.created_by = user_id;
-      await queryRunner.manager.save(store);
+      for (const [index, storeAddress] of storeAddresses.entries()) {
 
-      if (createStoreDto.address) {
-        const storeAddress = queryRunner.manager.create(StoreAddress, {
-          ...createStoreDto.address,
-          store,
-        });
-        await queryRunner.manager.save(storeAddress);
-      }
+        restDto.store_role = storeAddress.address_type || (index === 0 ? 'main' : 'branch');
+        restDto.store_tags = createStoreDto.store_tags || [];
+        const store = queryRunner.manager.create(Store, restDto);
 
-      if (createStoreDto.bankDetail) {
-        const storeBankDetail = queryRunner.manager.create(StoreBankDetail, {
-          ...createStoreDto.bankDetail,
-          store,
-        });
-        await queryRunner.manager.save(storeBankDetail);
-      }
+        // Use pre-fetched category
+        if (category) {
+          store.category = category;
+        }
 
-      if (createStoreDto.timing) {
-        const storeTiming = queryRunner.manager.create(StoreTiming, {
-          ...createStoreDto.timing,
-          store,
-        });
-        await queryRunner.manager.save(storeTiming);
+        // Set display_name from address or fallback to name
+        if (storeAddress.display_name) {
+          store.display_name = storeAddress.display_name;
+        } else {
+          store.display_name = createStoreDto.name;
+        }
 
-        // Handle available days
-        if (
-          createStoreDto.timing.available_days &&
-          createStoreDto.timing.available_days.length > 0
-        ) {
-          const availableDays = createStoreDto.timing.available_days.map(
-            (day) =>
-              queryRunner.manager.create(StoreAvailableDay, {
-                day: Number(day),
+        // Set fssai_no from address if provided
+        if (storeAddress.fssai_no) {
+          store.fssai_no = storeAddress.fssai_no;
+        }
+
+        store.organization_code = orgCode || 'valar';
+
+        // Save store first to get a valid ID
+        store.created_by = user_id;
+        await queryRunner.manager.save(store);
+
+        // Set parent_store_id for branch stores and track main store ID
+        const address_type = storeAddress.address_type || (index === 0 ? 'main' : 'branch');
+        if (address_type === 'main' && index === 0) {
+          mainStoreId = store.id;
+        } else if (address_type === 'branch' && index > 0 && mainStoreId) {
+          store.parent_store_id = mainStoreId;
+          await queryRunner.manager.save(store);
+        }
+
+        if (storeAddress) {
+          const storeAddressEntity = queryRunner.manager.create(StoreAddress, {
+            ...storeAddress,
+            store,
+          });
+          await queryRunner.manager.save(storeAddressEntity);
+        }
+
+        // bank detail creation - shared across stores
+        if (createStoreDto.bankDetail && index === 0) {
+          storeBankDetail = queryRunner.manager.create(StoreBankDetail, {
+            ...createStoreDto.bankDetail,
+          });
+          await queryRunner.manager.save(storeBankDetail);
+          store.bankDetail = storeBankDetail;
+          await queryRunner.manager.save(store);
+        } else if (storeBankDetail) {
+          // Assign the existing bank detail to this store
+          store.bankDetail = storeBankDetail;
+          await queryRunner.manager.save(store);
+        }
+
+        if (createStoreDto.timing) {
+          const storeTiming = queryRunner.manager.create(StoreTiming, {
+            ...createStoreDto.timing,
+            store,
+          });
+          await queryRunner.manager.save(storeTiming);
+
+          // Handle available days
+          if (
+            createStoreDto.timing.available_days &&
+            createStoreDto.timing.available_days.length > 0
+          ) {
+            const availableDays = createStoreDto.timing.available_days.map(
+              (day) =>
+                queryRunner.manager.create(StoreAvailableDay, {
+                  day: Number(day),
+                  store,
+                }),
+            );
+            await queryRunner.manager.save(availableDays);
+          }
+
+          // Handle holidays
+          if (
+            createStoreDto.timing.holidays &&
+            createStoreDto.timing.holidays.length > 0
+          ) {
+            const storeHolidays = createStoreDto.timing.holidays.map((holiday) =>
+              queryRunner.manager.create(StoreHoliday, {
+                date: new Date(holiday),
                 store,
               }),
-          );
-          await queryRunner.manager.save(availableDays);
-        }
-
-        // Handle holidays
-        if (
-          createStoreDto.timing.holidays &&
-          createStoreDto.timing.holidays.length > 0
-        ) {
-          const storeHolidays = createStoreDto.timing.holidays.map((holiday) =>
-            queryRunner.manager.create(StoreHoliday, {
-              date: new Date(holiday),
-              store,
-            }),
-          );
-          await queryRunner.manager.save(storeHolidays);
-        }
-      }
-
-      // Handle payment method - Default COD is disabled and Online payment is enabled
-      const paymentMethod = queryRunner.manager.create(StorePaymentMethod, {
-        cod: false,
-        online: true,
-        store: store,
-      });
-      await queryRunner.manager.save(paymentMethod);
-
-      if (createStoreDto.deliveryType) {
-        const deliveryType = queryRunner.manager.create(
-          StoreDeliveryChargeType,
-          {
-            delivery_charge_type_id:
-              createStoreDto.deliveryType.delivery_charge_type_id,
-            is_threshold: createStoreDto.deliveryType.is_threshold || false,
-            threshold_amount: createStoreDto.deliveryType.threshold_amount || 0,
-            store: store,
-          },
-        );
-
-        await queryRunner.manager.save(deliveryType);
-
-        // Handle delivery charges
-        if (
-          createStoreDto.deliveryType.deliveryCharges &&
-          createStoreDto.deliveryType.deliveryCharges.length > 0
-        ) {
-          const deliveryCharges =
-            createStoreDto.deliveryType.deliveryCharges.map((chargeDto) =>
-              queryRunner.manager.create(StoreDeliveryCharge, {
-                amount: chargeDto.amount,
-                state: chargeDto.state,
-                city: chargeDto.city,
-                minimum: chargeDto.minimum,
-                maximum: chargeDto.maximum,
-                deliveryChargeType: deliveryType,
-              }),
             );
-
-          await queryRunner.manager.save(deliveryCharges);
-        }
-
-        store.deliveryType = deliveryType;
-        await queryRunner.manager.save(store);
-      }
-
-      if (createStoreDto.config && typeof createStoreDto.config === 'object') {
-        const {
-          pincodes = [],
-          zones = [],
-          ...configFields
-        } = createStoreDto.config || {};
-
-        if(isFoodStore) {
-          configFields.order_preparation_time = 'PT10M';
-          configFields.order_commission_percentage = 8;
-
-          configFields.delivery_type = 1;
-          configFields.delivery_charge_type = orgCode === 'tazty'? 2 : 1;
-          configFields.delivery_charges_acquired_by = 1;
-          configFields.delivery_tat = 'PT30M';
-          configFields.delivery_radius = 5;
-        }
-
-        const storeConfig = queryRunner.manager.create(StoreConfig, {
-          ...configFields,
-          store,
-        });
-
-        await queryRunner.manager.save(storeConfig);
-      }
-
-      if (files?.length) {
-        const fileFields = ['logo'];
-        const kycDocumentFields = [
-          'pan_card',
-          'aadhar_card',
-          'address_proof',
-          'cancelled_cheque',
-          'owner_pan_card',
-          'store_front_image',
-        ];
-        const allowedMimeTypes = ['image/jpeg', 'image/png', 'application/pdf'];
-        const maxFileSize = 2 * 1024 * 1024;
-
-        const kycDocument =
-          store.kycDocument ||
-          this.storeKYCDocumentRepository.create({ store });
-
-        for (const file of files) {
-          if (fileFields.includes(file.fieldname)) {
-            const filePath = await this.saveFile(file, store.id, 'logo');
-            store.logo = filePath;
-          } else if (file.fieldname.startsWith('kycDocument[')) {
-            if (
-              !allowedMimeTypes.includes(file.mimetype) ||
-              file.size > maxFileSize
-            ) {
-              throw new BadRequestException(
-                new ResponseDto(
-                  false,
-                  'Attached files must be jpg, png, or pdf under 2MB.',
-                  400,
-                ),
-              );
-            }
-
-            const match = file.fieldname.match(/kycDocument\[(.+?)\]/);
-            if (match && kycDocumentFields.includes(match[1])) {
-              kycDocument[match[1]] = await this.saveFile(
-                file,
-                store.id,
-                'kyc-documents',
-              );
-            }
+            await queryRunner.manager.save(storeHolidays);
           }
         }
-        if (!store.kycDocument) {
-          store.kycDocument = kycDocument;
+
+        // Handle payment method - Default COD is disabled and Online payment is enabled
+        const paymentMethod = queryRunner.manager.create(StorePaymentMethod, {
+          cod: false,
+          online: true,
+          store: store,
+        });
+        await queryRunner.manager.save(paymentMethod);
+
+        if (createStoreDto.deliveryType) {
+          const deliveryType = queryRunner.manager.create(
+            StoreDeliveryChargeType,
+            {
+              delivery_charge_type_id:
+                createStoreDto.deliveryType.delivery_charge_type_id,
+              is_threshold: createStoreDto.deliveryType.is_threshold || false,
+              threshold_amount: createStoreDto.deliveryType.threshold_amount || 0,
+              store: store,
+            },
+          );
+
+          await queryRunner.manager.save(deliveryType);
+
+          // Handle delivery charges
+          if (
+            createStoreDto.deliveryType.deliveryCharges &&
+            createStoreDto.deliveryType.deliveryCharges.length > 0
+          ) {
+            const deliveryCharges =
+              createStoreDto.deliveryType.deliveryCharges.map((chargeDto) =>
+                queryRunner.manager.create(StoreDeliveryCharge, {
+                  amount: chargeDto.amount,
+                  state: chargeDto.state,
+                  city: chargeDto.city,
+                  minimum: chargeDto.minimum,
+                  maximum: chargeDto.maximum,
+                  deliveryChargeType: deliveryType,
+                }),
+              );
+
+            await queryRunner.manager.save(deliveryCharges);
+          }
+
+          store.deliveryType = deliveryType;
+          await queryRunner.manager.save(store);
         }
 
-        await this.storeKYCDocumentRepository.save(kycDocument);
-        await queryRunner.manager.save(store);
+        if (createStoreDto.config && typeof createStoreDto.config === 'object') {
+          const {
+            pincodes = [],
+            zones = [],
+            ...configFields
+          } = createStoreDto.config || {};
+
+          if (isFoodStore) {
+            configFields.order_preparation_time = 'PT10M';
+            configFields.order_commission_percentage = 8;
+
+            configFields.delivery_type = 1;
+            configFields.delivery_charge_type = orgCode === 'tazty' ? 2 : 1;
+            configFields.delivery_charges_acquired_by = 1;
+            configFields.delivery_tat = 'PT30M';
+            configFields.delivery_radius = 5;
+          }
+
+          const storeConfig = queryRunner.manager.create(StoreConfig, {
+            ...configFields,
+            store,
+          });
+
+          await queryRunner.manager.save(storeConfig);
+
+          // Link config to store
+          store.config = storeConfig;
+          await queryRunner.manager.save(store);
+
+          // Add Product Timings after storeConfig is saved (config must exist)
+          if (orgCode === 'tazty' && isFoodStore) {
+            const defaultProductTimings = [
+              {
+                name: 'Breakfast',
+                start_time: '07:00:00',
+                end_time: '10:00:00',
+              },
+              {
+                name: 'Lunch',
+                start_time: '12:00:00',
+                end_time: '14:00:00',
+              },
+              {
+                name: 'Snacks',
+                start_time: '16:00:00',
+                end_time: '18:00:00',
+              },
+              {
+                name: 'Dinner',
+                start_time: '18:00:00',
+                end_time: '20:00:00',
+              },
+            ];
+            const productTimings = defaultProductTimings.map((timing) =>
+              queryRunner.manager.create(StoreConfigProductTimings, {
+                ...timing,
+                config: storeConfig,
+              }),
+            );
+            await queryRunner.manager.save(productTimings);
+          }
+        }
+
+        // Handle file uploads - KYC documents should be shared, logo per store
+        if (files?.length) {
+          // Create KYC document only for first store, will be shared
+          if (!storeKYCDocument && index === 0) {
+            storeKYCDocument = this.storeKYCDocumentRepository.create({});
+          }
+
+          const fileFields = ['logo'];
+          const kycDocumentFields = [
+            'pan_card',
+            'aadhar_card',
+            'address_proof',
+            'cancelled_cheque',
+            'owner_pan_card',
+            'store_front_image',
+          ];
+          const allowedMimeTypes = ['image/jpeg', 'image/png', 'application/pdf'];
+          const maxFileSize = 2 * 1024 * 1024;
+
+          for (const file of files) {
+            if (fileFields.includes(file.fieldname)) {
+              const filePath = await this.saveFile(file, store.id, 'logo');
+              store.logo = filePath;
+            } else if (file.fieldname.startsWith('kycDocument[') && index === 0) {
+              // Only process KYC documents on first store
+              if (
+                !allowedMimeTypes.includes(file.mimetype) ||
+                file.size > maxFileSize
+              ) {
+                throw new BadRequestException(
+                  new ResponseDto(
+                    false,
+                    'Attached files must be jpg, png, or pdf under 2MB.',
+                    400,
+                  ),
+                );
+              }
+
+              const match = file.fieldname.match(/kycDocument\[(.+?)\]/);
+              if (match && kycDocumentFields.includes(match[1]) && storeKYCDocument) {
+                storeKYCDocument[match[1]] = await this.saveFile(
+                  file,
+                  store.id,
+                  'kyc-documents',
+                );
+              }
+            }
+          }
+
+          if (index === 0 && storeKYCDocument) {
+            // Save KYC document only for first store
+            await this.storeKYCDocumentRepository.save(storeKYCDocument);
+            store.kycDocument = storeKYCDocument;
+          } else if (storeKYCDocument && index > 0) {
+            // Assign existing KYC document to other stores
+            store.kycDocument = storeKYCDocument;
+          }
+          await queryRunner.manager.save(store);
+        } else if (storeKYCDocument && index > 0) {
+          // Assign existing KYC document to other stores when no files uploaded
+          store.kycDocument = storeKYCDocument;
+          await queryRunner.manager.save(store);
+        }
+
+        const savedStore = await queryRunner.manager.save(store);
+        createdStores.push(savedStore);
+
+        // Map store to user within transaction
+        const userStore = queryRunner.manager.create(UserStore, {
+          user: { id: user_id },
+          store: savedStore,
+        });
+        await queryRunner.manager.save(userStore);
       }
 
       await queryRunner.commitTransaction();
 
-      const createdStore = await this.findOne(store.id);
-
+      // Update user after transaction
       const plainPassword = Math.random().toString(36).slice(-8);
       const hashedPassword = await bcrypt.hash(plainPassword, 10);
 
       const userData = {
         password: hashedPassword,
-        stores: [store.id],
+        stores: createdStores.map(s => s.id),
         status: 'active'
       };
 
       await this.userService.update(createStoreDto.user_id, userData);
       const user: any = await this.userService.findOne(createStoreDto.user_id, orgCode);
 
-      const baseUrl = `${process.env.FRONTEND_URL}`;
+      // Send email with multiple locations
+      const storeLocations = storeAddresses?.map(s =>
+        [s.address3, s.city, s.state].filter(Boolean).join(', ')
+      ) || [];
 
+      const baseUrl = `${process.env.FRONTEND_URL}`;
       setImmediate(() => {
         this.mailService
           .storeCreation(user.data.email, {
-            id: store.id,
-            name: createStoreDto.name,
-            city: createStoreDto.address.city,
-            state: createStoreDto.address.state,
-            logo: store.logo,
-            email: user.data.email,
-            category: store.category.name,
-            created_at: store.created_at.toLocaleDateString('en-GB'),
-            password: plainPassword,
-            baseUrl: baseUrl,
+            orgCode: createdStores[0].organization_code,
+            store: {
+              name: createdStores[0].name,
+              logo: createdStores[0].logo,
+              category: createdStores[0].category.name,
+              locations: storeLocations,
+              created_at: createdStores[0].created_at.toLocaleDateString('en-GB'),
+              baseUrl: baseUrl,
+              email: user.data.email,
+              password: plainPassword,
+            },
           })
           .catch((err) => {
             console.error('Error sending store creation email:', err.message);
           });
       });
 
-      return createdStore;
+      return new ResponseDto(true, 'Stores registered successfully', 200, { stores: createdStores });
     } catch (error) {
       if (queryRunner.isTransactionActive) {
         await queryRunner.rollbackTransaction();
@@ -766,7 +1106,8 @@ export class StoresService {
     } else {
       queryBuilder
         .leftJoinAndSelect('store.category', 'category')
-        .leftJoinAndSelect('store.address', 'address');
+        .leftJoinAndSelect('store.address', 'address')
+        .leftJoinAndSelect('store.config', 'config');
     }
     if (
       user &&
@@ -846,17 +1187,17 @@ export class StoresService {
 
   async findOne(id: number, orgCode?: string): Promise<ResponseDto<any>> {
     const store = await this.storeRepository.createQueryBuilder('store').
-    leftJoinAndSelect('store.address', 'address').
-    leftJoinAndSelect('store.bankDetail', 'bankDetail').
-    leftJoinAndSelect('store.availableDays', 'availableDays').
-    leftJoinAndSelect('store.kycDocument', 'kycDocument').
-    leftJoinAndSelect('store.holidays', 'holidays').
-    leftJoinAndSelect('store.timing', 'timing').
-    leftJoinAndSelect('store.deliveryType', 'deliveryType').
-    leftJoinAndSelect('deliveryType.deliveryCharges', 'deliveryCharges').
-    leftJoinAndSelect('store.config', 'config').
-    leftJoinAndSelect('store.category', 'category').
-    where('store.id = :id', { id }).getOne();
+      leftJoinAndSelect('store.address', 'address').
+      leftJoinAndSelect('store.bankDetail', 'bankDetail').
+      leftJoinAndSelect('store.availableDays', 'availableDays').
+      leftJoinAndSelect('store.kycDocument', 'kycDocument').
+      leftJoinAndSelect('store.holidays', 'holidays').
+      leftJoinAndSelect('store.timing', 'timing').
+      leftJoinAndSelect('store.deliveryType', 'deliveryType').
+      leftJoinAndSelect('deliveryType.deliveryCharges', 'deliveryCharges').
+      leftJoinAndSelect('store.config', 'config').
+      leftJoinAndSelect('store.category', 'category').
+      where('store.id = :id', { id }).getOne();
 
     // const store = await this.storeRepository.findOne({
     //   where: { id },
@@ -1013,7 +1354,7 @@ export class StoresService {
       Object.assign(store, filteredUpdateDto);
       await this.storeRepository.save(store);
 
-      // Update Address
+      // Update Address (single address relationship)
       if (updateStoreDto.address) {
         if (!store.address) {
           store.address = this.storeAddressRepository.create({
@@ -1256,9 +1597,13 @@ export class StoresService {
       // Update Bank Details
       if (updateStoreDto.bankDetail) {
         const bankDetail =
-          store.bankDetail || this.storeBankDetailRepository.create({ store });
+          store.bankDetail || this.storeBankDetailRepository.create({});
         Object.assign(bankDetail, updateStoreDto.bankDetail);
         await this.storeBankDetailRepository.save(bankDetail);
+
+        // Update store to reference the bank detail
+        store.bankDetail = bankDetail;
+        await this.storeRepository.save(store);
       }
 
       // Handle File Uploads
@@ -1277,7 +1622,7 @@ export class StoresService {
 
         const kycDocument =
           store.kycDocument ||
-          this.storeKYCDocumentRepository.create({ store });
+          this.storeKYCDocumentRepository.create({});
 
         for (const file of files) {
           if (fileFields.includes(file.fieldname)) {
@@ -1317,7 +1662,7 @@ export class StoresService {
 
       // return this.findOne(store.id);
       return await this.storeRepository.findOne({
-        where: { id:store.id },
+        where: { id: store.id },
         relations: [
           'address',
           'bankDetail',
@@ -1351,36 +1696,112 @@ export class StoresService {
     return this.uploadService.uploadFile(file.buffer, file.mimetype, s3Key);
   }
 
-  async deleteImage(id: number): Promise<ResponseDto<any>> {
-    const store = await this.storeRepository.findOne({
-      where: { id },
-    });
-
-    if (!store) {
-      throw new NotFoundException(
-        new ResponseDto(false, `Store with ID ${id} not found`, 404),
-      );
+  async deleteImage(id: number, type: string, orgCode?: string): Promise<ResponseDto<any>> {
+    if (!id) {
+      throw new BadRequestException(new ResponseDto(false, 'Store ID is required', 400));
     }
 
-    store.logo = '';
-    await this.storeRepository.save(store);
+    if (isNaN(id)) {
+      throw new BadRequestException(new ResponseDto(false, 'Store ID is not a number', 400));
+    }
 
+    if (id <= 1) {
+      throw new BadRequestException(new ResponseDto(false, 'Store ID is not valid', 400));
+    }
+
+    if (!orgCode) {
+      throw new BadRequestException(new ResponseDto(false, 'Organization code is required', 400));
+    }
+
+    const kycDocumentFields = [
+      'pan_card',
+      'aadhar_card',
+      'address_proof',
+      'cancelled_cheque',
+      'owner_pan_card',
+      'store_front_image',
+    ];
+
+    let fileUrl = '';
+    if (type === 'logo') {
+      // Get the full store entity
+      const store = await this.storeRepository.findOne({
+        where: { id, organization_code: orgCode },
+        select: ['id', 'logo'],
+      });
+
+      if (!store) {
+        throw new NotFoundException(new ResponseDto(false, `Store with ID ${id} not found`, 404));
+      }
+
+      if (!store.logo) {
+        throw new BadRequestException(new ResponseDto(false, 'Store does not have a logo', 400));
+      }
+      fileUrl = store.logo;
+      const deleted = await this.deleteDocument(fileUrl);
+      if (!deleted) {
+        throw new BadRequestException(new ResponseDto(false, 'Failed to delete store logo', 400));
+      }
+      await this.storeRepository.update(id, { logo: '' });
+    }
+    else if (kycDocumentFields.includes(type)) {
+      const store = await this.storeRepository.findOne({
+        where: { id, organization_code: orgCode },
+        relations: ['kycDocument'],
+        select: ['id', 'kycDocument', 'status'],
+      });
+
+      if (!store) {
+        throw new NotFoundException(new ResponseDto(false, `Store with ID ${id} not found`, 404));
+      }
+
+      if (store.status !== 'pending') {
+        throw new BadRequestException(new ResponseDto(false, 'The KYC verified document cannot be deleted. For any changes please contact support.', 400));
+      }
+
+      if (!store.kycDocument) {
+        throw new BadRequestException(new ResponseDto(false, 'Store does not have a KYC document', 400));
+      }
+      fileUrl = store.kycDocument[type as keyof StoreKYCDocument] as string;
+      if (!fileUrl) {
+        throw new BadRequestException(new ResponseDto(false, 'KYC document not found', 400));
+      }
+      const deleted = await this.deleteDocument(fileUrl);
+      if (!deleted) {
+        throw new BadRequestException(new ResponseDto(false, 'Failed to delete document', 400));
+      }
+      await this.storeKYCDocumentRepository.update(store.kycDocument.id, { [type]: '' });
+    }
+    else {
+      throw new BadRequestException(new ResponseDto(false, 'Invalid image type', 400));
+    }
     return new ResponseDto(true, 'Image deleted successfully', 200);
   }
 
-  async getOwnerPhoneNumbersList(){
-    const store_address = await this.storeAddressRepository
-    .createQueryBuilder('store_address')
-    .where('store_address.owner_phone_number IS NOT NULL')
-    .getMany();
-    const phone_numbers = store_address
-      .map((address) => address.owner_phone_number)
-      .filter(phone => phone && phone.trim() !== ''); // Filter out null/empty phone numbers
-    
-    if(phone_numbers.length === 0) {
-      return new ResponseDto(false, 'No valid phone numbers found', 400);
-    }else{
-      return new ResponseDto(false, 'phone numbers found', 200, phone_numbers);
+  async deleteDocument(url: string): Promise<boolean> {
+    if (isURL(url, { protocols: ['http', 'https'] })) {
+      if (url.includes(this.uploadService.bucketBaseUrl)) {
+        const deleted = await this.uploadService.deleteFileFromUrl(url);
+        if (!deleted) {
+          throw new BadRequestException(new ResponseDto(false, 'Failed to delete document', 400));
+        }
+      }
+    } else {
+      throw new BadRequestException(new ResponseDto(false, 'Invalid document URL', 400));
     }
+    return true;
   }
+
+  async getOwnerPhoneNumbersList() {
+    const owner_phone_number = await this.storeRepository
+      .createQueryBuilder('store')
+      .where('owner_phone_number IS NOT NULL')
+      .select(['owner_phone_number'])
+      .distinct(true)
+      .getRawMany();
+    const phone_numbers = owner_phone_number.map((item) => item.owner_phone_number);
+
+    return new ResponseDto(true, 'Phone numbers found', 200, phone_numbers);
+  }
+
 }
