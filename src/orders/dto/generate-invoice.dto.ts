@@ -6,6 +6,7 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  Matches,
   ValidateNested,
 } from 'class-validator';
 
@@ -48,6 +49,13 @@ export class GenerateInvoiceDto {
 
   @IsNotEmpty()
   type: 'bill' | 'cancel' | 'return';
+
+  @IsString()
+  @IsOptional()
+  @Matches(/^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?$/, {
+    message: 'preparation_time must be in ISO8601 duration format (e.g., PT30M, PT2H30M, PT1H30M30S)'
+  })
+  preparation_time: string;
 }
 
 class ReturnItemDto {

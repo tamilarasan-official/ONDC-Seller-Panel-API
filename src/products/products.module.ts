@@ -23,6 +23,7 @@ import { ProductAttribute } from './entities/product-attribute.entity';
 import { CategoryAttribute } from 'src/category/entities/category-attribute.entity';
 import { ProductCategoryAttribute } from 'src/product-categories/entities/product-category-attribute.entity';
 import { ProductAdditionalInformation } from './entities/product-additional-information.entity';
+import { StoreConfigProductTimings } from 'src/stores/entities/store-config-product-timing.entity';
 
 @Module({
   imports: [
@@ -45,6 +46,7 @@ import { ProductAdditionalInformation } from './entities/product-additional-info
       CategoryAttribute,
       ProductCategoryAttribute,
       ProductAdditionalInformation,
+      StoreConfigProductTimings
     ]),
     FieldAttributeModule,
     CustomizationCategoriesModule,

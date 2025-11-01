@@ -81,13 +81,13 @@ export class Store {
   @JoinColumn({ name: 'store_address_id' })
   address: StoreAddress;
 
-  @OneToOne(() => StoreBankDetail, (bankDetail) => bankDetail.store, {
+  @ManyToOne(() => StoreBankDetail, (bankDetail) => bankDetail.stores, {
     cascade: true,
   })
   @JoinColumn({ name: 'store_bank_detail_id' })
   bankDetail: StoreBankDetail;
 
-  @OneToOne(() => StoreKYCDocument, (kycDocument) => kycDocument.store, {
+  @ManyToOne(() => StoreKYCDocument, (kycDocument) => kycDocument.stores, {
     cascade: true,
   })
   @JoinColumn({ name: 'store_kyc_document_id' })
@@ -154,10 +154,46 @@ export class Store {
   store_type: string;
 
   @Column({ type: 'varchar', nullable: true, length: 255 })
+  aadhar_no?: string;
+
+  @Column({ type: 'varchar', length: 255, nullable: false, default: null })
+  owner_name: string;
+
+  @Column({ type: 'varchar', length: 20, nullable: false })
+  owner_phone_number: string;
+
+  @Column({ type: 'varchar', length: 255, nullable: false })
+  owner_email: string;
+
+  @Column({ type: 'varchar', nullable: true, length: 50 })
+  food_type?: string;
+
+  @Column({
+    type: 'enum',
+    enum: ['single', 'multi'],
+    default: 'single',
+  })
   location_type: string;
 
-  @Column({ type: 'varchar', nullable: true, length: 255 })
-  aadhar_no?: string;
+  @Column({ type: 'int', nullable: true })
+  parent_store_id?: number;
+
+  @ManyToOne(() => Store, (store) => store.child_stores, { nullable: true })
+  @JoinColumn({ name: 'parent_store_id' })
+  parent_store?: Store;
+
+  @OneToMany(() => Store, (store) => store.parent_store)
+  child_stores?: Store[];
+
+  @Column({
+    type: 'enum',
+    enum: ['main', 'branch'],
+    default: 'main',
+  })
+  store_role: string;
+
+  @Column({ type: 'text', nullable: true, array: true })
+  store_tags?: string[];
 
   @OneToMany(() => Attribute, (attribute) => attribute.store)
   attributes: Attribute[];
@@ -174,12 +210,6 @@ export class Store {
   @OneToMany(() => StoreSettlement, (settlement) => settlement.store)
   settlements: StoreSettlement[];
 
-  @CreateDateColumn({ type: 'timestamp', default: () => 'CURRENT_TIMESTAMP' })
-  created_at: Date;
-
-  @UpdateDateColumn({ type: 'timestamp', default: () => 'CURRENT_TIMESTAMP' })
-  updated_at: Date;
-
   @ManyToOne(() => User, { nullable: true, onDelete: 'SET NULL' })
   @JoinColumn({ name: 'created_by' })
   created_by: number | User;
@@ -187,4 +217,10 @@ export class Store {
   @ManyToOne(() => User, { nullable: true, onDelete: 'SET NULL' })
   @JoinColumn({ name: 'updated_by' })
   updated_by?: number | User;
+
+  @CreateDateColumn({ type: 'timestamp', default: () => 'CURRENT_TIMESTAMP' })
+  created_at: Date;
+
+  @UpdateDateColumn({ type: 'timestamp', default: () => 'CURRENT_TIMESTAMP' })
+  updated_at: Date;
 }

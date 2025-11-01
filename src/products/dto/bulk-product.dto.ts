@@ -94,3 +94,31 @@ export interface BulkProductError {
   errors: { [key: string]: string };
   rowData: any;
 }
+
+export interface MenuRow {
+  'Product Category': string;
+  'Product Sub Category'?: string;
+}
+
+export interface CatalogRow {
+  Name?: string;
+  ProductName?: string;
+  ProductCategory?: string;
+  ProductSubCategory?: string;
+  Sequence: number;
+  Description?: string;
+  MRP?: number;
+  ProductCode?: string;
+  GSTPercentage?: number;
+  FoodType?: string;
+  Status?: string;
+  Availability?: string;
+  NumberOfPeople?: string;
+  WeightPerServing?: number;
+  WeightUnit?: string;
+  SpiceLevel?: string;
+  Frosting?: string;
+  PredefinedTags?: string;
+}
+
+

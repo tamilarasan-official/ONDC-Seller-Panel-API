@@ -37,6 +37,8 @@ import { ProductVariant } from 'src/products/entities/product-variants.entity';
 import { ProductAddon } from 'src/products/entities/product-addon.entity';
 import { FilterDto } from 'src/filters/dto/create-filter.dto';
 import { PdfService,InvoiceData } from 'src/shared/utils/pdf.service';
+import { AppLoggerService } from 'src/shared/services/logger.service';
+const logger = new AppLoggerService();
 
 @Injectable()
 export class InvoicesService {
@@ -77,7 +79,7 @@ export class InvoicesService {
   ) { }
 
   async generate(generateInvoiceDto: GenerateInvoiceDto) {
-    const { order_id, items, cancel_reason_id, type } = generateInvoiceDto;
+    const { order_id, items, cancel_reason_id, type, preparation_time } = generateInvoiceDto;
 
     const order = await this.orderRepository.findOne({
       where: { id: order_id },
@@ -92,6 +94,10 @@ export class InvoicesService {
       where: { order: { id: order.id }, type: In(['bill', 'cancel']) },
       relations: ['invoice_items', 'invoice_items.order_item'],
     });
+
+    if(preparation_time) {
+      order.preparation_time = preparation_time;
+    }
 
     for (const item of items) {
       const orderItem = order.order_items.find(
@@ -164,7 +170,7 @@ export class InvoicesService {
         }
 
         const savedInvoice = await invoiceRepo.save(invoice);
-
+        const deliveryItems : { name: string, qty: number, price: number }[] = [];
         for (const item of items) {
           const orderItem = await orderItemRepo.findOne({
             where: { id: item.item_id },
@@ -185,7 +191,23 @@ export class InvoicesService {
           });
 
           await invoiceItemRepo.save(invoiceItem);
+
+          if(type === 'bill') {
+            deliveryItems.push({
+              name: orderItem.product_name,
+              qty: item.quantity,
+              price: Number(orderItem.total_price) || 0,
+            });
+          }
         }
+        
+        if(deliveryItems.length > 0 && order.order_through === 'tazty' && type === 'bill') {
+          await this.pushtoDeliveryPartner(order, savedInvoice, deliveryItems);
+          await this.pushOrderStatusToBuyer(order.external_order_id, { status: 'billed', preparation_time: order.preparation_time, estimated_delivery_time: new Date(new Date().getTime() + 1000 * 60 * 30).toISOString()});
+        }else if(deliveryItems.length > 0 && order.order_through === 'tazty' && type === 'cancel') {
+          await this.pushOrderStatusToBuyer(order.external_order_id, { status: 'cancelled'});
+        }
+
       });
 
       return new ResponseDto(true, 'Invoice generated successfully', 201, []);
@@ -196,6 +218,207 @@ export class InvoicesService {
         400,
         [],
       );
+    }
+  }
+
+  async pushtoDeliveryPartner(order: Order, invoice: Invoice, items: { name: string, qty: number, price: number }[]) {
+    try {
+      const apiUrl = process.env.TAZTY_DELIVERY_PARTNER_API_BASE_URL+'/partner/orders';
+      const apiKey = process.env.TAZTY_DELIVERY_PARTNER_API_KEY;
+      if (!apiUrl || !apiKey) {
+        return new ResponseDto(false, 'Delivery partner credentials missing', 500);
+      }
+
+      const customerName = order.shipping_address_snapshot?.name || '';
+      const customerPhone = order.shipping_address_snapshot?.phone || '';
+      const customerEmail = order.shipping_address_snapshot?.email || '';
+
+      const pickupAddressParts = [
+        (order.store_data as any)?.name,
+        (order.store_data as any)?.address?.address1,
+        (order.store_data as any)?.address?.address2,
+        (order.store_data as any)?.address?.address3,
+        (order.store_data as any)?.address?.city,
+        (order.store_data as any)?.address?.state,
+        (order.store_data as any)?.address?.pincode,
+      ].filter(Boolean);
+      const pickup_address = pickupAddressParts.join(', ');
+
+      const deliveryAddressParts = [
+        order.shipping_address_snapshot?.address1,
+        order.shipping_address_snapshot?.address2,
+        order.shipping_address_snapshot?.address3,
+        order.shipping_address_snapshot?.city,
+        order.shipping_address_snapshot?.state,
+        order.shipping_address_snapshot?.pincode,
+      ].filter(Boolean);
+      const delivery_address = deliveryAddressParts.join(', ');
+
+      const payload: any = {
+        preparation_time: order.preparation_time,
+        external_ref: order.id.toString(),
+        customer_name: customerName,
+        customer_phone: customerPhone,
+        customer_email: customerEmail,
+        pickup_address,
+        delivery_address,
+        pickup_lat: Number((order.store_data as any)?.address?.latitude || 0) || 0,
+        pickup_lng: Number((order.store_data as any)?.address?.longitude || 0) || 0,
+        delivery_lat: Number(order.shipping_address_snapshot?.gps?.split(',')[0] || 0) || 0,
+        delivery_lng: Number(order.shipping_address_snapshot?.gps?.split(',')[1] || 0) || 0,
+        priority: 'normal',
+        details: {
+          order_notes: order.instructions,
+          items,
+        },
+      };
+      logger.log(`Pushing order to delivery partner: ${JSON.stringify(payload)}`);
+
+      const response = await fetch(apiUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-API-Key': apiKey,
+        },
+        body: JSON.stringify(payload),
+      });
+
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        return new ResponseDto(
+          false,
+          data?.message || `Delivery partner API failed with ${response.status}`,
+          response.status,
+          { error: data }
+        );
+      }
+
+      // Store delivery partner response data in invoice
+      if (data?.order?.id) {
+        invoice.delivery_reference_id = data.order.id.toString();
+      
+        const pickup_code = Math.floor(1000 + Math.random() * 9000).toString();
+        invoice.pickup_code = pickup_code;
+      
+        const delivery_code = Math.floor(1000 + Math.random() * 9000).toString();
+        invoice.delivery_code = delivery_code;
+      }
+      await this.invoiceRepository.save(invoice);
+
+      return new ResponseDto(true, 'Order sent to delivery partner', 200, data);
+    } catch (error) {
+      return new ResponseDto(false, error?.message || 'Delivery partner API error', 500);
+    }
+  }
+
+  async pushOrderStatusToBuyer(order_id: string, status: { status: string, preparation_time?: string, estimated_delivery_time?: string, agent_details?:{name: string, phone?: string, vehicle_number?: string, eta?: string, photo?: string} }) {  
+    try {
+      const buyer_status = ['billed', 'packed', 'agent-assigned','agent-enroute-restaurant',
+        'agent-arrived-restaurant','restaurant-delay', 'picked', 'out-for-delivery',
+        'agent-enroute-to-customer','agent-nearby','traffic-delay','weather-delay',
+        'customer-delay','operational-delay', 'delivered', 'cancelled'];
+      
+      const apiUrl = process.env.TAZTY_BUYER_API_BASE_URL+'/buyer/webhook/seller-status';
+      if (!apiUrl) {
+        return new ResponseDto(false, 'Buyer API credentials missing', 500);
+      }
+      const payload: any = {
+        order_number: order_id,
+        status: status.status,
+      };
+
+      let message = '';
+      if(buyer_status.includes(status.status)) {
+        switch(status.status) {
+          case 'billed':
+            message = `Your order has been confirmed and is getting ready.`;
+            if(status.preparation_time) {
+              payload.preparation_time = status.preparation_time;
+            }
+            if(status.estimated_delivery_time) {
+              payload.estimated_delivery_time = status.estimated_delivery_time;
+            }
+            break;
+          case 'packed':
+            message = `Items are packed and ready for pickup.`;
+            break;
+          case 'agent-assigned':
+            message = `A delivery partner has been assigned. They will pick up your order soon.`;
+            if(status.agent_details) {
+              payload.agent_details = status.agent_details;
+            }else{
+              // Default agent details without photo (photo should be a URL if provided)
+              payload.agent_details = {
+                name: 'Tazty Delivery Partner',
+                phone: '9952520699',
+                vehicle_number: 'TN-64-TZY-1234',
+                estimated_delivery_time: new Date(new Date().getTime() + 1000 * 60 * 10).toISOString(),
+              };
+            }
+            break;
+          case 'agent-enroute-restaurant':
+            message = `Delivery partner is on the way to the restaurant.`;
+            break;
+          case 'agent-arrived-restaurant':
+            message = `Delivery partner has arrived at the restaurant.`;
+            break;
+          case 'restaurant-delay':
+            message = `Delivery partner is delayed at the restaurant.`;
+            break;
+          case 'picked':
+            message = `Delivery partner has picked up your order and is on the way.`;
+            break;
+          case 'out-for-delivery':
+            message = `Your order is near your location. Please expect a call from the delivery partner soon.`;
+            break;
+          case 'agent-enroute-to-customer':
+            message = `Delivery partner is on the way to your location.`;
+            break;
+          case 'agent-nearby':
+            message = `Delivery partner is nearby your location.`;
+            break;
+          case 'traffic-delay':
+            message = `Delivery partner is delayed due to traffic.`;
+            break;
+          case 'weather-delay':
+            message = `Delivery partner is delayed due to weather.`;
+            break;
+          case 'customer-delay':
+            message = `Delivery partner is delayed due to customer delay.`;
+            break;
+          case 'operational-delay':
+            message = `Delivery partner is delayed due to operational delay.`;
+            break;
+          case 'delivered':
+            message = `Order delivered. Enjoy your meal.`;
+            break;
+          case 'cancelled':
+            message = `Your order has been cancelled. Refund will be processed as per policy.`;
+            break;
+          default:
+            message = `Order ${status.status} status not pushed to buyer`;
+            break;
+        }
+        payload.message = message;
+      } else {
+        message = `Order ${status.status} status not pushed to buyer`;
+      }
+      logger.log(`Pushing order status to buyer: ${JSON.stringify(payload)}`);
+      
+      const response = await fetch(apiUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(payload),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        return new ResponseDto(false, data?.message || `Buyer API failed with ${response.status}`, response.status, { error: data });
+      }
+      return new ResponseDto(true, 'Order status pushed to buyer', 200, data);
+    } catch (error) {
+      return new ResponseDto(false, error?.message || 'Delivery partner API error', 500);
     }
   }
 
@@ -678,7 +901,7 @@ export class InvoicesService {
     }
   }
 
-  async updateStatus(
+  async updateInvoiceStatus(
     id: number,
     updateInvoiceStatusDto: UpdateInvoiceStatusDto,
   ) {
@@ -716,6 +939,22 @@ export class InvoicesService {
       'return-delivered',
       'rejected',
       'liquidated',
+    ];
+
+    const deliveryStatusFlow = [
+      'agent-assigned',
+      'agent-enroute-restaurant',
+      'agent-arrived-restaurant',
+      'restaurant-delay',
+      'picked',
+      'out-for-delivery',
+      'agent-enroute-to-customer',
+      'agent-nearby',
+      'traffic-delay',
+      'weather-delay',
+      'customer-delay',
+      'operational-delay',
+      'delivered',
     ];
 
     const currentStatus = invoice.status;
@@ -779,7 +1018,34 @@ export class InvoicesService {
           400,
         );
       }
-    } else {
+    } 
+    else if(deliveryStatusFlow.includes(currentStatus)) {
+      if(!deliveryStatusFlow.includes(newStatus)) {
+        return new ResponseDto(false, 'Provided status invalid for delivery invoice', 400);
+      }
+
+      // Define allowed transitions for each delivery status
+      const allowedTransitions = {
+        'agent-assigned': ['agent-enroute-restaurant', 'agent-arrived-restaurant', 'restaurant-delay'],
+        'agent-enroute-restaurant': ['agent-arrived-restaurant', 'restaurant-delay', 'picked', 'out-for-delivery'],
+        'agent-arrived-restaurant': ['restaurant-delay', 'picked', 'out-for-delivery'],
+        'restaurant-delay': ['picked', 'out-for-delivery'],
+        'picked': ['out-for-delivery'],
+        'out-for-delivery': ['delivered'],
+        'agent-enroute-to-customer': ['agent-nearby', 'traffic-delay', 'weather-delay', 'customer-delay', 'operational-delay', 'delivered'],
+        'agent-nearby': ['traffic-delay', 'weather-delay', 'customer-delay', 'operational-delay', 'delivered'],
+        'traffic-delay': ['weather-delay', 'customer-delay', 'operational-delay', 'delivered'],
+        'weather-delay': ['customer-delay', 'operational-delay', 'delivered'],
+        'customer-delay': ['operational-delay', 'delivered'],
+        'operational-delay': ['delivered'],
+        'delivered': [],
+        'cancelled': [],
+      };
+      const allowedNextStatuses = allowedTransitions[currentStatus] || [];
+      if(!allowedNextStatuses.includes(newStatus)) {
+        return new ResponseDto(false, `Cannot transition from '${currentStatus}' to '${newStatus}'. Allowed transitions: ${allowedNextStatuses.join(', ') || 'none'}`, 400);
+      }
+    }else {
       return new ResponseDto(false, 'Current invoice status invalid', 400);
     }
 
@@ -790,6 +1056,60 @@ export class InvoicesService {
 
     if (!order) {
       throw new Error(`Error updating order status`);
+    }
+
+    const orderDetail = await this.orderService.findOneLightweight(invoice.order.id)
+
+    if(orderDetail?.order_through === 'tazty') {
+      switch(newStatus) {
+        case 'packed':
+          await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, { status: 'packed', preparation_time: orderDetail?.preparation_time, estimated_delivery_time: new Date(new Date().getTime() + 1000 * 60 * 30).toISOString()});
+          break;
+        case 'agent-assigned':
+          await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, { status: 'agent-assigned', estimated_delivery_time: new Date(new Date().getTime() + 1000 * 60 * 30).toISOString()});
+          break;
+        case 'agent-enroute-restaurant':
+          await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, { status: 'agent-enroute-restaurant'});
+          break;
+        case 'agent-arrived-restaurant':
+          await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, { status: 'agent-arrived-restaurant'});
+          break;
+        case 'restaurant-delay':
+          await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, { status: 'restaurant-delay'});
+          break;
+        case 'picked':
+          await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, { status: 'picked'});
+          break;
+        case 'out-for-delivery':
+          await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, { status: 'out-for-delivery'});
+          break;
+        case 'agent-enroute-to-customer':
+          await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, { status: 'agent-enroute-to-customer'});
+          break;
+        case 'agent-nearby':
+          await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, { status: 'agent-nearby'});
+          break;
+        case 'traffic-delay':
+          await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, { status: 'traffic-delay'});
+          break;
+        case 'weather-delay':
+          await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, { status: 'weather-delay'});
+          break;
+        case 'customer-delay':
+          await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, { status: 'customer-delay'});
+          break;
+        case 'operational-delay':
+          await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, { status: 'operational-delay'});
+          break;
+        case 'delivered':
+          await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, { status: 'delivered'});
+          break;
+        case 'cancelled':
+          await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, { status: 'cancelled'});
+          break;
+        default:
+          break;
+      }
     }
 
     return new ResponseDto(true, 'Invoice Status updated successfully', 200);

@@ -180,6 +180,10 @@ export class CreateOrderDto {
   @IsNotEmpty()
   external_order_no: string;
 
+  @IsString()
+  @IsOptional()
+  instructions: string;
+
   // Payment Information
   @IsString()
   @IsOptional()
