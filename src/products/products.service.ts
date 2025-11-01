@@ -2864,6 +2864,7 @@ export class ProductsService {
   }
 
   async exportProductsToExcel(storeId: number) {
+    console.log('storeId: ', storeId);
     const store = await this.storeRepository.findOne({ where: { id: storeId } });
     if (!store) throw new NotFoundException(`Store with ID ${storeId} not found`);
 
@@ -2888,7 +2889,7 @@ export class ProductsService {
       return {
         ProductCode: p.reference_code ?? '',
         'Product Name': p.name ?? '',
-        Description: p.short_description ?? '',
+        Description: p.long_description ?? '',
         'Product Category': p.category?.name ?? '',
         'Product Sub Category': p.category?.parentCategory?.name ?? '',
         MRP: p.price ?? 0,
