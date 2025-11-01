@@ -786,9 +786,12 @@ export class OrdersService {
     }
 
     if (filters?.from_date && filters?.to_date) {
-      query.andWhere('order.created_at BETWEEN :from_date AND :to_date', {
-        from_date: filters.from_date,
-        to_date: filters.to_date,
+      const from = new Date(filters.from_date + 'T00:00:00Z');
+      const to = new Date(filters.to_date + 'T23:59:59Z');
+
+      query.andWhere('order.created_at BETWEEN :from AND :to', {
+        from,
+        to,
       });
     }
 
@@ -886,7 +889,7 @@ export class OrdersService {
 
     return new ResponseDto(true, `Preparation time updated successfully`, 200);
   }
-  
+
   remove(id: number) {
     return `This action removes a #${id} order`;
   }
@@ -1483,17 +1486,17 @@ export class OrdersService {
 
   async deliveryPartnerStatus(deliveryPartnerStatusDto: DeliveryPartnerStatusDto) {
     try {
-      const { 
+      const {
         id,
-        external_ref, 
-        status, 
-        preparation_time, 
-        estimated_delivery_time, 
-        agent_details, 
+        external_ref,
+        status,
+        preparation_time,
+        estimated_delivery_time,
+        agent_details,
         delay_reason,
         delivery_reference_id,
         pickup_code,
-        delivery_code 
+        delivery_code
       } = deliveryPartnerStatusDto;
 
       // Find order by external_order_id
@@ -1556,10 +1559,10 @@ export class OrdersService {
       // }
       // await this.invoiceRepository.save(invoice);
 
-      return new ResponseDto(true, 'Delivery partner status updated successfully', 200, { 
+      return new ResponseDto(true, 'Delivery partner status updated successfully', 200, {
         order_id: order.id,
         invoice_id: invoice.id,
-        status: mappedStatus 
+        status: mappedStatus
       });
     } catch (error) {
       console.error('Error updating delivery partner status:', error);
