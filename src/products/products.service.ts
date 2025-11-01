@@ -2493,8 +2493,10 @@ export class ProductsService {
     const workbook = XLSX.read(file.buffer, { type: 'buffer' });
     const menuSheet = workbook.Sheets['Menu'];
     const catalogSheet = workbook.Sheets['Catalog'];
-    if (!menuSheet || !catalogSheet)
-      throw new BadRequestException('Both Menu and Catalog sheets are required');
+    if (!catalogSheet)
+      throw new BadRequestException('Catalog sheet is required');
+
+    const menuSheetOptional = menuSheet ?? null;
 
     const normalizeHeaders = (data: any[]) =>
       data.map((row) =>
@@ -2505,10 +2507,17 @@ export class ProductsService {
         }, {} as Record<string, any>)
       );
 
-    const menuData = normalizeHeaders(XLSX.utils.sheet_to_json(menuSheet, { range: 2 }));
+    let menuData: any[] = [];
+
+    if (menuSheetOptional) {
+      menuData = normalizeHeaders(
+        XLSX.utils.sheet_to_json(menuSheetOptional, { range: 2 })
+      );
+      if (!menuData.length)
+        throw new BadRequestException('Menu sheet is empty');
+    }
     const catalogData = normalizeHeaders(XLSX.utils.sheet_to_json(catalogSheet, { range: 2 }));
 
-    if (!menuData.length) throw new BadRequestException('Menu sheet is empty');
     if (!catalogData.length) throw new BadRequestException('Catalog sheet is empty');
 
     const store = await this.storeRepository.findOne({
@@ -2521,72 +2530,142 @@ export class ProductsService {
     if (store.category?.name !== 'F&B')
       throw new BadRequestException('Store must belong to category "F&B"');
 
-    const categoryPairs = menuData
-      .map((r) => ({
-        parent: String(r['productcategory'] ?? '').trim(),
-        child: String(r['productsubcategory'] ?? '').trim(),
-      }))
-      .filter((r) => !!r.parent);
+    let categoryPairs: { parent: string; child: string }[] = [];
 
-    const allCategoryNames = Array.from(
-      new Set(categoryPairs.flatMap((r) => [r.parent, r.child]).filter(Boolean))
-    );
+    if (menuData.length) {
+      categoryPairs = menuData
+        .map((r) => ({
+          parent: String(r['productcategory'] ?? '').trim(),
+          child: String(r['productsubcategory'] ?? '').trim(),
+        }))
+        .filter((r) => !!r.parent);
+    }
 
-    const existingCategories = allCategoryNames.length
-      ? await this.productCategoryRepository.find({
-        where: { store: { id: store.id }, name: In(allCategoryNames) },
-        relations: ['parentCategory'],
-        select: ['id', 'name'],
-      })
-      : [];
+    // const allCategoryNames = Array.from(
+    //   new Set(categoryPairs.flatMap((r) => [r.parent, r.child]).filter(Boolean))
+    // );
+
+    // const existingCategories = allCategoryNames.length
+    //   ? await this.productCategoryRepository.find({
+    //     where: { store: { id: store.id }, name: In(allCategoryNames) },
+    //     relations: ['parentCategory'],
+    //     select: ['id', 'name'],
+    //   })
+    //   : [];
+
+    // const categoryMap = new Map<string, ProductCategory>();
+    // for (const c of existingCategories) categoryMap.set(c.name.toLowerCase(), c);
+
+    // const newParents: Partial<ProductCategory>[] = [];
+    // for (const parentName of new Set(categoryPairs.map((r) => r.parent))) {
+    //   if (parentName && !categoryMap.has(parentName.toLowerCase())) {
+    //     newParents.push({
+    //       name: parentName,
+    //       store,
+    //       status: true,
+    //       category: store.category,
+    //     } as any);
+    //   }
+    // }
+
+    // if (newParents.length) {
+    //   await this.productCategoryRepository.insert(newParents);
+    //   const insertedParents = await this.productCategoryRepository.find({
+    //     where: { store: { id: store.id }, name: In(newParents.map((p) => p.name as string)) },
+    //     select: ['id', 'name'],
+    //   });
+    //   for (const c of insertedParents) categoryMap.set(c.name.toLowerCase(), c);
+    // }
+
+    // const newChildren: Partial<ProductCategory>[] = [];
+    // for (const r of categoryPairs) {
+    //   const child = r.child?.trim();
+    //   if (!child || categoryMap.has(child.toLowerCase())) continue;
+    //   const parent = categoryMap.get(r.parent.toLowerCase());
+    //   if (!parent) continue;
+    //   newChildren.push({
+    //     name: child,
+    //     store,
+    //     status: true,
+    //     category: store.category,
+    //     parentCategory: parent,
+    //   } as any);
+    // }
+
+    // if (newChildren.length) {
+    //   await this.productCategoryRepository.insert(newChildren);
+    //   const insertedChildren = await this.productCategoryRepository.find({
+    //     where: { store: { id: store.id }, name: In(newChildren.map((c) => c.name as string)) },
+    //     relations: ['parentCategory'],
+    //     select: ['id', 'name', 'parentCategory'],
+    //   });
+    //   for (const c of insertedChildren) categoryMap.set(c.name.toLowerCase(), c);
+    // }
 
     const categoryMap = new Map<string, ProductCategory>();
-    for (const c of existingCategories) categoryMap.set(c.name.toLowerCase(), c);
 
-    const newParents: Partial<ProductCategory>[] = [];
-    for (const parentName of new Set(categoryPairs.map((r) => r.parent))) {
-      if (parentName && !categoryMap.has(parentName.toLowerCase())) {
-        newParents.push({
-          name: parentName,
+    if (categoryPairs.length) {
+
+      const allCategoryNames = Array.from(
+        new Set(categoryPairs.flatMap((r) => [r.parent, r.child]).filter(Boolean))
+      );
+
+      const existingCategories = allCategoryNames.length
+        ? await this.productCategoryRepository.find({
+          where: { store: { id: store.id }, name: In(allCategoryNames) },
+          relations: ['parentCategory'],
+          select: ['id', 'name'],
+        })
+        : [];
+
+      for (const c of existingCategories)
+        categoryMap.set(c.name.toLowerCase(), c);
+
+      const newParents: Partial<ProductCategory>[] = [];
+      for (const parentName of new Set(categoryPairs.map((r) => r.parent))) {
+        if (parentName && !categoryMap.has(parentName.toLowerCase())) {
+          newParents.push({
+            name: parentName,
+            store,
+            status: true,
+            category: store.category,
+          } as any);
+        }
+      }
+
+      if (newParents.length) {
+        await this.productCategoryRepository.insert(newParents);
+        const insertedParents = await this.productCategoryRepository.find({
+          where: { store: { id: store.id }, name: In(newParents.map((p) => p.name as string)) },
+          select: ['id', 'name'],
+        });
+        for (const c of insertedParents) categoryMap.set(c.name.toLowerCase(), c);
+      }
+
+      const newChildren: Partial<ProductCategory>[] = [];
+      for (const r of categoryPairs) {
+        const child = r.child?.trim();
+        if (!child || categoryMap.has(child.toLowerCase())) continue;
+        const parent = categoryMap.get(r.parent.toLowerCase());
+        if (!parent) continue;
+        newChildren.push({
+          name: child,
           store,
           status: true,
           category: store.category,
+          parentCategory: parent,
         } as any);
       }
-    }
 
-    if (newParents.length) {
-      await this.productCategoryRepository.insert(newParents);
-      const insertedParents = await this.productCategoryRepository.find({
-        where: { store: { id: store.id }, name: In(newParents.map((p) => p.name as string)) },
-        select: ['id', 'name'],
-      });
-      for (const c of insertedParents) categoryMap.set(c.name.toLowerCase(), c);
-    }
-
-    const newChildren: Partial<ProductCategory>[] = [];
-    for (const r of categoryPairs) {
-      const child = r.child?.trim();
-      if (!child || categoryMap.has(child.toLowerCase())) continue;
-      const parent = categoryMap.get(r.parent.toLowerCase());
-      if (!parent) continue;
-      newChildren.push({
-        name: child,
-        store,
-        status: true,
-        category: store.category,
-        parentCategory: parent,
-      } as any);
-    }
-
-    if (newChildren.length) {
-      await this.productCategoryRepository.insert(newChildren);
-      const insertedChildren = await this.productCategoryRepository.find({
-        where: { store: { id: store.id }, name: In(newChildren.map((c) => c.name as string)) },
-        relations: ['parentCategory'],
-        select: ['id', 'name', 'parentCategory'],
-      });
-      for (const c of insertedChildren) categoryMap.set(c.name.toLowerCase(), c);
+      if (newChildren.length) {
+        await this.productCategoryRepository.insert(newChildren);
+        const insertedChildren = await this.productCategoryRepository.find({
+          where: { store: { id: store.id }, name: In(newChildren.map((c) => c.name as string)) },
+          relations: ['parentCategory'],
+          select: ['id', 'name', 'parentCategory'],
+        });
+        for (const c of insertedChildren) categoryMap.set(c.name.toLowerCase(), c);
+      }
     }
 
     const refCodes = catalogData
@@ -2627,7 +2706,7 @@ export class ProductsService {
         gst_percentage: gst,
         status: String(row['status'] ?? 'active').trim().toLowerCase() === 'active',
         sequence: i + 1,
-        is_cancellable: true
+        is_cancellable: true,
       };
 
       const existing = refToExisting.get(refCode);
@@ -2637,6 +2716,11 @@ export class ProductsService {
     }
 
     const savedProducts = await this.productRepository.save(upsertPayload);
+
+    for (const product of savedProducts) {
+      product.fid = `${product.id}`;
+      await this.productRepository.save(product);
+    }
 
     const refToProduct = new Map(savedProducts.map((p) => [p.reference_code, p]));
     const allInfos: Partial<ProductAdditionalInformation>[] = [];
@@ -2834,19 +2918,19 @@ export class ProductsService {
     sheet['!ref'] = sheet['!ref'] || 'A1:Z1000';
 
     XLSX.utils.sheet_add_json(sheet, exportData, {
-      origin: { r: 3, c: 0 }, 
+      origin: { r: 3, c: 0 },
       skipHeader: true,
     });
 
     const blueHeaderStyle = {
-      fill: { patternType: 'solid', fgColor: { rgb: '0070C0' } }, // Excel Blue
-      font: { color: { rgb: 'FFFFFF' }, bold: true }, // White bold text
+      fill: { patternType: 'solid', fgColor: { rgb: '00A2E8' } }, // Darker Sky Blue
+      font: { color: { rgb: '000000' }, bold: true }, // Black bold text
       alignment: { horizontal: 'center', vertical: 'center' },
       border: {
-        top: { style: 'thin', color: { rgb: 'FFFFFF' } },
-        bottom: { style: 'thin', color: { rgb: 'FFFFFF' } },
-        left: { style: 'thin', color: { rgb: 'FFFFFF' } },
-        right: { style: 'thin', color: { rgb: 'FFFFFF' } },
+        top: { style: 'thin', color: { rgb: '000000' } },
+        bottom: { style: 'thin', color: { rgb: '000000' } },
+        left: { style: 'thin', color: { rgb: '000000' } },
+        right: { style: 'thin', color: { rgb: '000000' } },
       },
     };
 
@@ -2875,11 +2959,11 @@ export class ProductsService {
 
     const buffer = XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' });
 
-      const stream = Readable.from(buffer);
-      return new StreamableFile(stream, {
-        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        disposition: `attachment; filename="products-store-${storeId}.xlsx"`,
-      });
+    const stream = Readable.from(buffer);
+    return new StreamableFile(stream, {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      disposition: `attachment; filename="products-store-${storeId}.xlsx"`,
+    });
   }
 
 }
