@@ -1,0 +1,25 @@
+export type EffectiveStatus = 'OPEN' | 'TEMP_CLOSED' | 'CLOSED_BY_SCHEDULE' | 'CLOSED';
+
+export type OverrideState = 'ONLINE' | 'OFFLINE';
+
+export enum OverrideReasonCode {
+  MAINTENANCE = 'MAINTENANCE',
+  EMERGENCY = 'EMERGENCY',
+  EXTENDED_MAINTENANCE = 'EXTENDED_MAINTENANCE',
+  INVENTORY = 'INVENTORY',
+  STAFF_SHORTAGE = 'STAFF_SHORTAGE',
+  WEATHER = 'WEATHER',
+  POWER_OUTAGE = 'POWER_OUTAGE',
+  TECHNICAL_ISSUE = 'TECHNICAL_ISSUE',
+  RENOVATION = 'RENOVATION',
+  HOLIDAY = 'HOLIDAY',
+  EVENT = 'EVENT',
+  OTHER = 'OTHER',
+}
+
+export const EVENT_TYPE_STORE_STATE_CHANGED = 'store.state.changed';
+
+export const MAX_TTL_SECONDS = 43200; // 12 hours
+export const MIN_TTL_SECONDS = 100;//300; // 5 minutes
+export const DEFAULT_TTL_SECONDS = 7200; // 2 hours
+
