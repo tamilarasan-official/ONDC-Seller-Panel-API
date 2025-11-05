@@ -312,6 +312,12 @@ export class StoreStateService {
         );
       }
 
+      if(store.organization_code !== 'tazty') {
+        throw new BadRequestException(
+          `Cannot set override for store with organization code "${store.organization_code}". Store must be from organization code ${store.organization_code} to set operational state override.`,
+        );
+      }
+
       const now = new Date();
       let expiresAt: Date;
       let ttlSeconds: number;
@@ -369,6 +375,9 @@ export class StoreStateService {
         computedAt: now,
       });
 
+      let shouldNotifyBuyer = false;
+      let buyerMessage: string | null = null;
+
       if (!previousState || previousState.effective_status !== effective) {
         await queryRunner.manager.save(StoreOutboxEvent, {
           storeId,
@@ -383,9 +392,16 @@ export class StoreStateService {
           },
           processedAt: null,
         });
+
+        shouldNotifyBuyer = true;
+        buyerMessage = dto.note || null;
       }
 
       await queryRunner.commitTransaction();
+
+      if (shouldNotifyBuyer) {
+        await this.pushStoreStatusToBuyer(storeId, effective, buyerMessage);
+      }
 
       this.logger.log(
         `Override set for store ${storeId} by user ${actorUserId}: ${effective}`,
@@ -455,6 +471,8 @@ export class StoreStateService {
         computedAt: now,
       });
 
+      let shouldNotifyBuyer = false;
+
       if (!previousState || previousState.effective_status !== effective) {
         await queryRunner.manager.save(StoreOutboxEvent, {
           storeId,
@@ -469,9 +487,15 @@ export class StoreStateService {
           },
           processedAt: null,
         });
+
+        shouldNotifyBuyer = true;
       }
 
       await queryRunner.commitTransaction();
+
+      if (shouldNotifyBuyer) {
+        await this.pushStoreStatusToBuyer(storeId, effective, null);
+      }
 
       this.logger.log(
         `Override cleared for store ${storeId} by user ${actorUserId}: ${effective}`,
@@ -554,6 +578,79 @@ export class StoreStateService {
   }
 
   /**
+   * Map effective status to buyer API format
+   */
+  private mapEffectiveStatusToBuyerStatus(
+    effectiveStatus: EffectiveStatus,
+  ): 'open' | 'close' {
+    if (effectiveStatus === 'OPEN') {
+      return 'open';
+    }
+    return 'close';
+  }
+
+  /**
+   * Push store status update to buyer API synchronously
+   */
+  private async pushStoreStatusToBuyer(
+    storeId: number,
+    effectiveStatus: EffectiveStatus,
+    message?: string | null,
+  ): Promise<void> {
+    try {
+      const buyerApiUrl = process.env.TAZTY_BUYER_API_BASE_URL;
+      if (!buyerApiUrl) {
+        this.logger.warn(
+          `TAZTY_BUYER_API_BASE_URL not configured. Skipping buyer webhook for store ${storeId}`,
+        );
+        return;
+      }
+
+      const buyerStatus = this.mapEffectiveStatusToBuyerStatus(effectiveStatus);
+
+      const payload = [
+        {
+          store_id: storeId.toString(),
+          status: buyerStatus,
+          ...(message && { message }),
+        },
+      ];
+
+      this.logger.log(
+        `Pushing store status to buyer: ${JSON.stringify(payload)}`,
+      );
+
+      const apiUrl = `${buyerApiUrl}/buyer/webhook/store-status`;
+      const response = await fetch(apiUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          accept: 'application/json',
+        },
+        body: JSON.stringify(payload),
+      });
+
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        this.logger.error(
+          `Buyer API failed for store ${storeId}: ${response.status} - ${JSON.stringify(data)}`,
+        );
+        return;
+      }
+
+      this.logger.log(
+        `Store status successfully pushed to buyer for store ${storeId}`,
+      );
+    } catch (error) {
+      this.logger.error(
+        `Failed to push store status to buyer for store ${storeId}: ${error.message}`,
+        error.stack,
+      );
+    }
+  }
+
+  /**
    * Recompute and project state for a store
    */
   async recomputeAndProject(storeId: number, at: Date): Promise<void> {
@@ -618,6 +715,9 @@ export class StoreStateService {
         computedAt: at,
       });
 
+      let shouldNotifyBuyer = false;
+      let buyerMessage: string | null = null;
+
       if (!previousState || previousState.effective_status !== effective) {
         await queryRunner.manager.save(StoreOutboxEvent, {
           storeId,
@@ -633,12 +733,19 @@ export class StoreStateService {
           processedAt: null,
         });
 
+        shouldNotifyBuyer = true;
+        buyerMessage = override?.note || null;
+
         this.logger.log(
           `State recomputed for store ${storeId}: ${previousState?.effective_status || 'NONE'} -> ${effective}`,
         );
       }
 
       await queryRunner.commitTransaction();
+
+      if (shouldNotifyBuyer) {
+        await this.pushStoreStatusToBuyer(storeId, effective, buyerMessage);
+      }
     } catch (error) {
       await queryRunner.rollbackTransaction();
       this.logger.error(`Failed to recompute state for store ${storeId}: ${error.message}`, error.stack);
