@@ -33,6 +33,7 @@ import { MapsModule } from './maps/maps.module';
 import { FiltersModule } from './filters/filters.module';
 import { OtpModule } from './otp/otp.module';
 import { NotificationsModule } from './notifications/notifications.module';
+import { ReviewsModule } from './reviews/reviews.module';
 import { ScheduleModule } from '@nestjs/schedule';
 import 'dotenv/config';
 
@@ -117,6 +118,7 @@ import 'dotenv/config';
     FiltersModule,
     OtpModule,
     NotificationsModule,
+    ReviewsModule,
   ],
   controllers: [AppController],
   providers: [AppService],
