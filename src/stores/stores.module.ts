@@ -26,6 +26,15 @@ import { User } from 'src/users/entities/user.entity';
 import { Role } from 'src/roles/entities/role.entity';
 import { UserStore } from 'src/users/entities/user-store.entity';
 import { ProductCategory } from 'src/product-categories/entities/product-category.entity';
+import { StoreStateService } from './store-state.service';
+import { StoreStateController } from './store-state.controller';
+import { StoreStatusOverride } from './entities/store-status-override.entity';
+import { StoreOperationalState } from './entities/store-operational-state.entity';
+import { StoreOutboxEvent } from './entities/store-outbox-event.entity';
+import { StoreEventsPublisher } from './publishers/store-events.publisher';
+import { StoreOutboxService } from './outbox/store-outbox.service';
+import { StoreStateSchedulerWorker } from './schedulers/store-state-scheduler.worker';
+
 @Module({
   imports: [
     TypeOrmModule.forFeature([
@@ -49,11 +58,24 @@ import { ProductCategory } from 'src/product-categories/entities/product-categor
       Role,
       UserStore,
       ProductCategory,
+      // Store state entities
+      StoreStatusOverride,
+      StoreOperationalState,
+      StoreOutboxEvent,
     ]),
     UsersModule,
   ],
-  controllers: [StoresController],
-  providers: [StoresService, MailService, UploadService],
-  exports: [StoresService],
+  controllers: [StoresController, StoreStateController],
+  providers: [
+    StoresService,
+    MailService,
+    UploadService,
+    // Store state services
+    StoreStateService,
+    StoreEventsPublisher,
+    StoreOutboxService,
+    StoreStateSchedulerWorker,
+  ],
+  exports: [StoresService, StoreStateService],
 })
 export class StoresModule {}

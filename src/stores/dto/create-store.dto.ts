@@ -6,6 +6,7 @@ import {
   IsDate,
   IsEmail,
   IsEnum,
+  IsIn,
   IsLatitude,
   IsLongitude,
   IsNotEmpty,
@@ -21,6 +22,7 @@ import {
 } from 'class-validator';
 import { Unique } from 'typeorm';
 import { ApiProperty } from '@nestjs/swagger';
+import { FOOD_TYPES } from 'src/config/constants';
 
 export class StoreAddressDto {
 
@@ -520,10 +522,11 @@ export class CreateStoreDto {
   aadhar_no?: string;
 
   @IsOptional()
+
   store_type?: string;
 
   @IsOptional()
-  @IsEnum(['single', 'multi'])
+  @IsEnum(['single', 'multi'], { message: 'Invalid location type' })
   @IsString()
   location_type: string;
 
@@ -539,6 +542,7 @@ export class CreateStoreDto {
 
   @IsOptional()
   @IsString()
+  @IsIn(FOOD_TYPES.map(type => type.id), { message: 'Invalid food type' })
   food_type?: string;
 
   @IsOptional()
