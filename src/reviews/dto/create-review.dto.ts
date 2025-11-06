@@ -1,4 +1,4 @@
-import { IsInt, IsOptional, IsString, IsEnum, IsArray, IsObject, Min, Max } from 'class-validator';
+import { IsInt, IsOptional, IsString, IsEnum, IsObject, Min, Max } from 'class-validator';
 import { ReviewStatus } from '../entities/review.entity';
 
 export class CreateReviewDto {

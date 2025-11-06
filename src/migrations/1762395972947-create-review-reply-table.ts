@@ -11,9 +11,9 @@ export class CreateReviewReplyTable1762395972947 implements MigrationInterface {
     }
 
     public async down(queryRunner: QueryRunner): Promise<void> {
+        await queryRunner.query(`DROP INDEX "public"."IDX_4b343f41daa49ce42b5b07d77e"`);
         await queryRunner.query(`DROP TABLE "review_replies"`);
         await queryRunner.query(`DROP INDEX "public"."IDX_d885bb794bc1921bc55388ce28"`);
         await queryRunner.query(`DROP TABLE "reviews"`);
     }
-
 }

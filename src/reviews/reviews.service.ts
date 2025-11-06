@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, Like } from 'typeorm';
+import { Repository } from 'typeorm';
 import { Review } from './entities/review.entity';
 import { CreateReviewDto, ReviewFilterDto } from './dto/create-review.dto';
 import { UpdateReviewDto } from './dto/update-review.dto';
@@ -168,7 +168,6 @@ export class ReviewService {
   }
 
   async createReply(dto: CreateReplyDto) {
-
     const review = await this.reviewRepository.findOne({
       where: { id: dto.review_id },
     });
@@ -177,10 +176,7 @@ export class ReviewService {
       throw new NotFoundException(`Review ${dto.review_id} not found`);
     }
 
-    const reply = this.reviewReplyRepository.create({
-      ...dto,
-      reply_user_phone: dto.reply_user_phone,
-    });
+    const reply = this.reviewReplyRepository.create(dto);
 
     return this.reviewReplyRepository.save(reply);
   }

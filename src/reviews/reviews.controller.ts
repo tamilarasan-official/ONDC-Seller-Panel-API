@@ -7,9 +7,7 @@ import { CreateReplyDto, UpdateReplyDto } from './dto/review-reply.dto';
 
 @Controller('reviews')
 export class ReviewController {
-  constructor(
-    private readonly reviewService: ReviewService
-  ) { }
+  constructor(private readonly reviewService: ReviewService) { }
 
   @Post()
   create(@Body() dto: CreateReviewDto) {
@@ -22,7 +20,7 @@ export class ReviewController {
   }
 
   @Get('/rating-summary')
-  async getRatingSummary(
+  getRatingSummary(
     @Query('store_id') store_id?: number,
     @Query('product_id') product_id?: number,
   ) {
@@ -40,10 +38,7 @@ export class ReviewController {
   }
 
   @Patch(':id/status')
-  updateStatus(
-    @Param('id') id: number,
-    @Body() dto: UpdateReviewStatusDto,
-  ) {
+  updateStatus(@Param('id') id: number, @Body() dto: UpdateReviewStatusDto) {
     return this.reviewService.updateStatus(id, dto.status);
   }
 
@@ -52,20 +47,18 @@ export class ReviewController {
     return this.reviewService.remove(id);
   }
 
-  @Post()
-  createReply(@Body() dto: CreateReplyDto) {
-    return this.reviewService.createReply(dto);
+  @Post(':id/replies')
+  createReply(@Param('id') reviewId: number, @Body() dto: CreateReplyDto) {
+    return this.reviewService.createReply({ ...dto, review_id: reviewId });
   }
 
-  @Get(':review_id')
-  getReplies(@Param('review_id') reviewId: number) {
+  @Get(':id/replies')
+  getReplies(@Param('id') reviewId: number) {
     return this.reviewService.findByReviewId(reviewId);
   }
 
-  @Patch(':id')
+  @Patch('replies/:id')
   updateReply(@Param('id') id: number, @Body() dto: UpdateReplyDto) {
     return this.reviewService.replyUpdate(id, dto);
   }
-
-
 }

@@ -11,7 +11,8 @@ export class CreateReplyDto {
   @IsNotEmpty()
   reply_text: string;
 
-   @IsString()
+  @IsString()
+  @IsNotEmpty()
   reply_user_phone: string;
 }
 
