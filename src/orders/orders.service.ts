@@ -117,6 +117,14 @@ export class OrdersService {
         );
       }
 
+      if(createOrderDto.payment_method === 'online' && createOrderDto.payment_status != 'received'){
+        throw new ResponseDto(
+          false,
+          'For Online Payments, system accepts only paid order status',
+          404,
+        );
+      }
+
       const isFoodStore = store?.category?.name.toLowerCase().includes('f&b');
 
       // Handle customer creation/retrieval with multi-app support

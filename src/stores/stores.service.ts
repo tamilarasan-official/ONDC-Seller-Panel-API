@@ -51,6 +51,7 @@ import { Role } from 'src/roles/entities/role.entity';
 import { UserStore } from 'src/users/entities/user-store.entity';
 import { ProductCategory } from 'src/product-categories/entities/product-category.entity';
 import { isURL } from 'class-validator';
+import { StoreStateService } from './store-state.service';
 
 @Injectable()
 export class StoresService {
@@ -99,6 +100,7 @@ export class StoresService {
     private readonly userStoreRepository: Repository<UserStore>,
     @InjectRepository(ProductCategory)
     private readonly productCategoryRepository: Repository<ProductCategory>,
+    private readonly storeStateService: StoreStateService,
   ) { }
 
   async create(
@@ -321,8 +323,8 @@ export class StoresService {
           const timings: any = {};
           const available_days = [1, 2, 3, 4, 5, 6, 7];
           if (isFoodStore) {
-            timings.opening_time = '07:00:00';
-            timings.closing_time = '22:00:00';
+            timings.opening_time = '07:00';
+            timings.closing_time = '22:00';
           }
 
           const storeTiming = queryRunner.manager.create(StoreTiming, {
@@ -506,23 +508,23 @@ export class StoresService {
           const defaultProductTimings = [
             {
               name: 'Breakfast',
-              start_time: '07:00:00',
-              end_time: '10:00:00',
+              start_time: '07:00',
+              end_time: '10:00',
             },
             {
               name: 'Lunch',
-              start_time: '12:00:00',
-              end_time: '14:00:00',
+              start_time: '12:00',
+              end_time: '14:00',
             },
             {
               name: 'Snacks',
-              start_time: '16:00:00',
-              end_time: '18:00:00',
+              start_time: '16:00',
+              end_time: '18:00',
             },
             {
               name: 'Dinner',
-              start_time: '18:00:00',
-              end_time: '22:00:00',
+              start_time: '18:00',
+              end_time: '22:00',
             },
           ];
           const productTimings = defaultProductTimings.map((timing) =>
@@ -1251,8 +1253,31 @@ export class StoresService {
       ? DtoFactory.storeBasicDtoArray(results)
       : DtoFactory.storeListDtoArray(results);
 
+    // Fetch store states for all stores
+    const storesWithState = await Promise.all(
+      storeList.map(async (store) => {
+        try {
+          const state = await this.storeStateService.getEffectiveState(store.id);
+          return {
+            ...store,
+            operational_state: {
+              effective_status: state.effective_status,
+              next_change_at: state.next_change_at,
+              next_change_at_utc: state.next_change_at_utc,
+            },
+          };
+        } catch (error) {
+          // If state fetch fails, return store without state
+          return {
+            ...store,
+            operational_state: null,
+          };
+        }
+      }),
+    );
+
     return new ResponseDto(true, 'Stores retrieved successfully', 200, {
-      stores: storeList,
+      stores: storesWithState,
       total,
       page,
       limit,
@@ -1348,11 +1373,27 @@ export class StoresService {
 
     const { products, orders, ...storeDetails } = store;
 
+    // Fetch store state
+    let operationalState: { effective_status: string; next_change_at: string | null } | null = null;
+    try {
+      const state = await this.storeStateService.getEffectiveState(id);
+      operationalState = {
+        effective_status: state.effective_status,
+        next_change_at: state.next_change_at,
+      };
+    } catch (error) {
+      // If state fetch fails, continue without state
+      console.warn(`Failed to fetch store state for store ${id}: ${error.message}`);
+    }
+
     return new ResponseDto(
       true,
       'Store retrieved successfully',
       200,
-      storeDetails,
+      {
+        ...storeDetails,
+        operational_state: operationalState,
+      },
     );
   }
 
@@ -1427,6 +1468,7 @@ export class StoresService {
         ...filteredUpdateDto
       } = updateStoreDto;
       Object.assign(store, filteredUpdateDto);
+
       await this.storeRepository.save(store);
 
       // Update Address (single address relationship)
@@ -1736,7 +1778,7 @@ export class StoresService {
       }
 
       // return this.findOne(store.id);
-      return await this.storeRepository.findOne({
+      const updatedStore = await this.storeRepository.findOne({
         where: { id: store.id },
         relations: [
           'address',
@@ -1751,6 +1793,30 @@ export class StoresService {
           // 'category',
         ],
       });
+
+      // Fetch store state
+      let operationalState: { effective_status: string; next_change_at: string | null } | null = null;
+      try {
+        const state = await this.storeStateService.getEffectiveState(store.id);
+        operationalState = {
+          effective_status: state.effective_status,
+          next_change_at: state.next_change_at,
+        };
+      } catch (error) {
+        // If state fetch fails, continue without state
+        console.warn(`Failed to fetch store state for store ${store.id}: ${error.message}`);
+      }
+
+      if(updatedStore?.config.is_ondc_enabled === true && Object.prototype.hasOwnProperty.call(updateStoreDto, 'status')){
+          const activeStatus = updateStoreDto.status === 'active' ? true : false;
+          this.storeStateService.pushStoreStatusToBuyer(updatedStore.id,activeStatus)
+      }
+
+      // Add operational state to store response
+      return {
+        ...updatedStore,
+        operational_state: operationalState,
+      };
     } catch (error) {
       console.error('Store update failed:', error);
       throw new BadRequestException(error.message || 'Store update failed.');
