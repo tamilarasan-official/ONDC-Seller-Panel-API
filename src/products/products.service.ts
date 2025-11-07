@@ -2487,197 +2487,559 @@ export class ProductsService {
     }
   }
 
-  async fAndbBulkUpload(file: Express.Multer.File, storeId: number, orgCode?: string) {
+  // async fAndbBulkUpload(file: Express.Multer.File, storeId: number, orgCode?: string) {
+  //   if (!file) throw new BadRequestException('No file uploaded');
+
+  //   const workbook = XLSX.read(file.buffer, { type: 'buffer' });
+  //   const menuSheet = workbook.Sheets['Menu'];
+  //   const catalogSheet = workbook.Sheets['Catalog'];
+  //   if (!catalogSheet)
+  //     throw new BadRequestException('Catalog sheet is required');
+
+  //   const menuSheetOptional = menuSheet ?? null;
+
+  //   const normalizeHeaders = (data: any[]) =>
+  //     data.map((row) =>
+  //       Object.keys(row).reduce((acc, key) => {
+  //         const normalizedKey = key.toString().trim().toLowerCase().replace(/\s+/g, '');
+  //         acc[normalizedKey] = row[key];
+  //         return acc;
+  //       }, {} as Record<string, any>)
+  //     );
+
+  //   let menuData: any[] = [];
+
+  //   if (menuSheetOptional) {
+  //     menuData = normalizeHeaders(
+  //       XLSX.utils.sheet_to_json(menuSheetOptional, { range: 2 })
+  //     );
+  //     if (!menuData.length)
+  //       throw new BadRequestException('Menu sheet is empty');
+  //   }
+  //   const catalogData = normalizeHeaders(XLSX.utils.sheet_to_json(catalogSheet, { range: 2 }));
+
+  //   if (!catalogData.length) throw new BadRequestException('Catalog sheet is empty');
+
+  //   const store = await this.storeRepository.findOne({
+  //     where: { id: storeId },
+  //     relations: ['category'],
+  //   });
+  //   if (!store) throw new BadRequestException(`Store with id ${storeId} not found`);
+  //   if (store.organization_code !== orgCode)
+  //     throw new BadRequestException(`Store does not belong to organization "${orgCode}"`);
+  //   if (store.category?.name !== 'F&B')
+  //     throw new BadRequestException('Store must belong to category "F&B"');
+
+  //   let categoryPairs: { parent: string; child: string }[] = [];
+
+  //   if (menuData.length) {
+  //     categoryPairs = menuData
+  //       .map((r) => ({
+  //         parent: String(r['productcategory'] ?? '').trim(),
+  //         child: String(r['productsubcategory'] ?? '').trim(),
+  //       }))
+  //       .filter((r) => !!r.parent);
+  //   }
+
+  //   // const allCategoryNames = Array.from(
+  //   //   new Set(categoryPairs.flatMap((r) => [r.parent, r.child]).filter(Boolean))
+  //   // );
+
+  //   // const existingCategories = allCategoryNames.length
+  //   //   ? await this.productCategoryRepository.find({
+  //   //     where: { store: { id: store.id }, name: In(allCategoryNames) },
+  //   //     relations: ['parentCategory'],
+  //   //     select: ['id', 'name'],
+  //   //   })
+  //   //   : [];
+
+  //   // const categoryMap = new Map<string, ProductCategory>();
+  //   // for (const c of existingCategories) categoryMap.set(c.name.toLowerCase(), c);
+
+  //   // const newParents: Partial<ProductCategory>[] = [];
+  //   // for (const parentName of new Set(categoryPairs.map((r) => r.parent))) {
+  //   //   if (parentName && !categoryMap.has(parentName.toLowerCase())) {
+  //   //     newParents.push({
+  //   //       name: parentName,
+  //   //       store,
+  //   //       status: true,
+  //   //       category: store.category,
+  //   //     } as any);
+  //   //   }
+  //   // }
+
+  //   // if (newParents.length) {
+  //   //   await this.productCategoryRepository.insert(newParents);
+  //   //   const insertedParents = await this.productCategoryRepository.find({
+  //   //     where: { store: { id: store.id }, name: In(newParents.map((p) => p.name as string)) },
+  //   //     select: ['id', 'name'],
+  //   //   });
+  //   //   for (const c of insertedParents) categoryMap.set(c.name.toLowerCase(), c);
+  //   // }
+
+  //   // const newChildren: Partial<ProductCategory>[] = [];
+  //   // for (const r of categoryPairs) {
+  //   //   const child = r.child?.trim();
+  //   //   if (!child || categoryMap.has(child.toLowerCase())) continue;
+  //   //   const parent = categoryMap.get(r.parent.toLowerCase());
+  //   //   if (!parent) continue;
+  //   //   newChildren.push({
+  //   //     name: child,
+  //   //     store,
+  //   //     status: true,
+  //   //     category: store.category,
+  //   //     parentCategory: parent,
+  //   //   } as any);
+  //   // }
+
+  //   // if (newChildren.length) {
+  //   //   await this.productCategoryRepository.insert(newChildren);
+  //   //   const insertedChildren = await this.productCategoryRepository.find({
+  //   //     where: { store: { id: store.id }, name: In(newChildren.map((c) => c.name as string)) },
+  //   //     relations: ['parentCategory'],
+  //   //     select: ['id', 'name', 'parentCategory'],
+  //   //   });
+  //   //   for (const c of insertedChildren) categoryMap.set(c.name.toLowerCase(), c);
+  //   // }
+
+  //   const categoryMap = new Map<string, ProductCategory>();
+
+  //   if (categoryPairs.length) {
+
+  //     const allCategoryNames = Array.from(
+  //       new Set(categoryPairs.flatMap((r) => [r.parent, r.child]).filter(Boolean))
+  //     );
+
+  //     const existingCategories = allCategoryNames.length
+  //       ? await this.productCategoryRepository.find({
+  //         where: { store: { id: store.id }, name: In(allCategoryNames) },
+  //         relations: ['parentCategory'],
+  //         select: ['id', 'name'],
+  //       })
+  //       : [];
+
+  //     for (const c of existingCategories)
+  //       categoryMap.set(c.name.toLowerCase(), c);
+
+  //     const newParents: Partial<ProductCategory>[] = [];
+  //     for (const parentName of new Set(categoryPairs.map((r) => r.parent))) {
+  //       if (parentName && !categoryMap.has(parentName.toLowerCase())) {
+  //         newParents.push({
+  //           name: parentName,
+  //           store,
+  //           status: true,
+  //           category: store.category,
+  //         } as any);
+  //       }
+  //     }
+
+  //     if (newParents.length) {
+  //       await this.productCategoryRepository.insert(newParents);
+  //       const insertedParents = await this.productCategoryRepository.find({
+  //         where: { store: { id: store.id }, name: In(newParents.map((p) => p.name as string)) },
+  //         select: ['id', 'name'],
+  //       });
+  //       for (const c of insertedParents) categoryMap.set(c.name.toLowerCase(), c);
+  //     }
+
+  //     const newChildren: Partial<ProductCategory>[] = [];
+  //     for (const r of categoryPairs) {
+  //       const child = r.child?.trim();
+  //       if (!child || categoryMap.has(child.toLowerCase())) continue;
+  //       const parent = categoryMap.get(r.parent.toLowerCase());
+  //       if (!parent) continue;
+  //       newChildren.push({
+  //         name: child,
+  //         store,
+  //         status: true,
+  //         category: store.category,
+  //         parentCategory: parent,
+  //       } as any);
+  //     }
+
+  //     if (newChildren.length) {
+  //       await this.productCategoryRepository.insert(newChildren);
+  //       const insertedChildren = await this.productCategoryRepository.find({
+  //         where: { store: { id: store.id }, name: In(newChildren.map((c) => c.name as string)) },
+  //         relations: ['parentCategory'],
+  //         select: ['id', 'name', 'parentCategory'],
+  //       });
+  //       for (const c of insertedChildren) categoryMap.set(c.name.toLowerCase(), c);
+  //     }
+  //   }
+
+  //   const refCodes = catalogData
+  //     .map((r) => String(r['productcode'] ?? '').trim())
+  //     .filter(Boolean);
+
+  //   const existingProducts = refCodes.length
+  //     ? await this.productRepository.find({
+  //       where: { store: { id: store.id }, reference_code: In(refCodes) },
+  //       select: ['id', 'reference_code'],
+  //     })
+  //     : [];
+
+  //   const refToExisting = new Map(existingProducts.map((p) => [p.reference_code, p]));
+  //   const nowBase = Date.now();
+  //   const upsertPayload: Partial<Product>[] = [];
+
+  //   for (let i = 0; i < catalogData.length; i++) {
+  //     const row = catalogData[i];
+  //     const refCode = String(row['productcode'] ?? '').trim() || `auto-${nowBase}-${i}`;
+  //     const catName = String(row['productsubcategory'] ?? row['productcategory'] ?? '')
+  //       .trim()
+  //       .toLowerCase();
+  //     const category = categoryMap.get(catName);
+  //     if (!category) continue;
+
+  //     const price = Number(row['mrp'] ?? 0) || 0;
+  //     const gst = Number(row['gst_percentage'] ?? 0) || 0;
+
+  //     const baseProduct: Partial<Product> = {
+  //       store: { id: store.id } as Store,
+  //       category: { id: category.id } as ProductCategory,
+  //       reference_code: refCode, // ← NO LOWERCASE
+  //       name: String(row['productname'] ?? '').trim(),
+  //       long_description: row['description'] ?? '',
+  //       original_price: price,
+  //       price,
+  //       gst_percentage: gst,
+  //       status: String(row['status'] ?? 'active').trim().toLowerCase() === 'active',
+  //       sequence: i + 1,
+  //       is_cancellable: true,
+  //     };
+
+  //     const existing = refToExisting.get(refCode);
+  //     if (existing) baseProduct.id = existing.id; // attach for update
+
+  //     upsertPayload.push(baseProduct);
+  //   }
+
+  //   const savedProducts = await this.productRepository.save(upsertPayload);
+
+  //   for (const product of savedProducts) {
+  //     product.fid = `${product.id}`;
+  //     await this.productRepository.save(product);
+  //   }
+
+  //   const refToProduct = new Map(savedProducts.map((p) => [p.reference_code, p]));
+  //   const allInfos: Partial<ProductAdditionalInformation>[] = [];
+  //   const tagRows: Partial<ProductTag>[] = [];
+
+  //   const uniqueFoodTimings = new Set(
+  //     catalogData
+  //       .map((r) => String(r['foodtimings'] ?? '').split(','))
+  //       .flat()
+  //       .map((s) => s.trim())
+  //       .filter(Boolean)
+  //   );
+
+  //   const allExistingTimings = uniqueFoodTimings.size
+  //     ? await this.storeConfigProductTimingsRepository.find({
+  //       where: { config: { store: { id: store.id } }, name: In([...uniqueFoodTimings]) },
+  //       select: ['id', 'name'],
+  //     })
+  //     : [];
+
+  //   const timingMap = new Map(allExistingTimings.map((t) => [t.name.toLowerCase(), t]));
+  //   const productIdToTimings = new Map<number, StoreConfigProductTimings[]>();
+
+  //   for (const row of catalogData) {
+  //     const refCode = String(row['productcode'] ?? '').trim();
+  //     const product = refToProduct.get(refCode);
+  //     if (!product) continue;
+
+  //     const predefinedTags = String(row['predefinedtags'] ?? '')
+  //       .split(',')
+  //       .map((s) => s.trim())
+  //       .filter(Boolean);
+
+  //     const tags = Array.from(
+  //       new Set(
+  //         String(row['tags'] ?? '')
+  //           .split(',')
+  //           .map((s) => s.trim())
+  //           .filter(Boolean)
+  //       )
+  //     );
+
+  //     const foodTimings = String(row['foodtimings'] ?? '')
+  //       .split(',')
+  //       .map((s) => s.trim().toLowerCase())
+  //       .filter(Boolean);
+
+  //     const spiceLevels = String(row['spicelevel'] ?? '')
+  //       .split(',')
+  //       .map((s) => s.trim())
+  //       .filter(Boolean);
+
+  //     const frosting = String(row['frosting'] ?? '')
+  //       .split(',')
+  //       .map((f) => f.trim())
+  //       .filter(Boolean);
+
+  //     const nInfo = {
+  //       fat_count: { uom: String(row['fatunit'] ?? 'grams'), value: String(row['fatcount'] ?? '') },
+  //       fiber_count: { uom: String(row['fiberunit'] ?? 'grams'), value: String(row['fibercount'] ?? '') },
+  //       calorie_count: { uom: String(row['calorieunit'] ?? 'grams'), value: String(row['caloriecount'] ?? '') },
+  //       protein_count: { uom: String(row['proteinunit'] ?? 'grams'), value: String(row['proteincount'] ?? '') },
+  //       weight_per_serving: { uom: String(row['weightunit'] ?? 'grams'), value: String(row['weightperserving'] ?? '') },
+  //       carbohydrates_count: { uom: String(row['carbohydratesunit'] ?? 'grams'), value: String(row['carbohydratescount'] ?? '') },
+  //     };
+
+  //     const current = await this.productRepository
+  //       .createQueryBuilder('p')
+  //       .select('p.product_additional_information_id', 'aid')
+  //       .where('p.id = :pid', { pid: product.id })
+  //       .getRawOne<{ aid: number | null }>();
+
+  //     if (current?.aid) {
+  //       await this.productRepository
+  //         .createQueryBuilder()
+  //         .update(Product)
+  //         .set({ additional_information: null } as any)
+  //         .where('id = :pid', { pid: product.id })
+  //         .execute();
+
+  //       await this.productAdditionalInformationRepository
+  //         .createQueryBuilder()
+  //         .delete()
+  //         .from(ProductAdditionalInformation)
+  //         .where('id = :aid', { aid: current.aid })
+  //         .execute();
+  //     }
+
+  //     await this.productTagRepository
+  //       .createQueryBuilder()
+  //       .delete()
+  //       .from(ProductTag)
+  //       .where('"productId" = :pid', { pid: product.id })
+  //       .execute();
+
+  //     allInfos.push({
+  //       product: { id: product.id } as Product,
+  //       food_type: String(row['foodtype'] ?? 'veg').trim().toLowerCase(),
+  //       serving_info: String(row['numberofpeople'] ?? 1),
+  //       tags: predefinedTags,
+  //       spice_levels: spiceLevels,
+  //       frosting,
+  //       nutritional_info: nInfo,
+  //     });
+
+  //     for (const t of tags) {
+  //       tagRows.push({ product: { id: product.id } as Product, name: t });
+  //     }
+
+  //     const validTimings = foodTimings
+  //       .map((ft) => timingMap.get(ft))
+  //       .filter((t): t is StoreConfigProductTimings => !!t);
+
+  //     productIdToTimings.set(product.id, validTimings);
+  //   }
+
+  //   const qr = this.dataSource.createQueryRunner();
+  //   await qr.connect();
+  //   await qr.startTransaction();
+
+  //   try {
+  //     if (allInfos.length) await qr.manager.save(ProductAdditionalInformation, allInfos);
+  //     if (tagRows.length) await qr.manager.save(ProductTag, tagRows);
+
+  //     for (const [pid, timings] of productIdToTimings.entries()) {
+  //       const product = await qr.manager.findOne(Product, { where: { id: pid }, relations: ['productConfigTimings'] });
+  //       if (product) {
+  //         product.productConfigTimings = timings;
+  //         await qr.manager.save(Product, product);
+  //       }
+  //     }
+
+  //     await qr.commitTransaction();
+  //     return { message: `F&B Bulk Upload completed successfully. ${savedProducts.length} products processed.` };
+  //   } catch (err) {
+  //     await qr.rollbackTransaction();
+  //     throw new BadRequestException(`Error during import: ${err.message}`);
+  //   } finally {
+  //     await qr.release();
+  //   }
+  // }
+
+  async fAndbBulkUpload(
+    file: Express.Multer.File,
+    storeId: number,
+    orgCode?: string
+  ) {
     if (!file) throw new BadRequestException('No file uploaded');
 
     const workbook = XLSX.read(file.buffer, { type: 'buffer' });
-    const menuSheet = workbook.Sheets['Menu'];
+    const menuSheet = workbook.Sheets['Menu'] ?? null;
     const catalogSheet = workbook.Sheets['Catalog'];
+
     if (!catalogSheet)
       throw new BadRequestException('Catalog sheet is required');
-
-    const menuSheetOptional = menuSheet ?? null;
 
     const normalizeHeaders = (data: any[]) =>
       data.map((row) =>
         Object.keys(row).reduce((acc, key) => {
-          const normalizedKey = key.toString().trim().toLowerCase().replace(/\s+/g, '');
+          const normalizedKey = key
+            .toString()
+            .trim()
+            .toLowerCase()
+            .replace(/\s+/g, '');
           acc[normalizedKey] = row[key];
           return acc;
         }, {} as Record<string, any>)
       );
 
-    let menuData: any[] = [];
-
-    if (menuSheetOptional) {
-      menuData = normalizeHeaders(
-        XLSX.utils.sheet_to_json(menuSheetOptional, { range: 2 })
-      );
-      if (!menuData.length)
-        throw new BadRequestException('Menu sheet is empty');
-    }
-    const catalogData = normalizeHeaders(XLSX.utils.sheet_to_json(catalogSheet, { range: 2 }));
-
-    if (!catalogData.length) throw new BadRequestException('Catalog sheet is empty');
+    const catalogData = normalizeHeaders(
+      XLSX.utils.sheet_to_json(catalogSheet, { range: 2 })
+    );
+    if (!catalogData.length)
+      throw new BadRequestException('Catalog sheet is empty');
 
     const store = await this.storeRepository.findOne({
       where: { id: storeId },
       relations: ['category'],
     });
+
     if (!store) throw new BadRequestException(`Store with id ${storeId} not found`);
     if (store.organization_code !== orgCode)
-      throw new BadRequestException(`Store does not belong to organization "${orgCode}"`);
+      throw new BadRequestException(
+        `Store does not belong to organization "${orgCode}"`
+      );
     if (store.category?.name !== 'F&B')
       throw new BadRequestException('Store must belong to category "F&B"');
 
-    let categoryPairs: { parent: string; child: string }[] = [];
+    const isCreateFlow = !!menuSheet;
+    const isUpdateFlow = !menuSheet;
 
-    if (menuData.length) {
-      categoryPairs = menuData
+    if (isCreateFlow) {
+      const menuData = normalizeHeaders(
+        XLSX.utils.sheet_to_json(menuSheet, { range: 2 })
+      );
+      if (!menuData.length)
+        throw new BadRequestException('Menu sheet is empty');
+
+      const categoryPairs = menuData
         .map((r) => ({
           parent: String(r['productcategory'] ?? '').trim(),
           child: String(r['productsubcategory'] ?? '').trim(),
         }))
         .filter((r) => !!r.parent);
-    }
-
-    // const allCategoryNames = Array.from(
-    //   new Set(categoryPairs.flatMap((r) => [r.parent, r.child]).filter(Boolean))
-    // );
-
-    // const existingCategories = allCategoryNames.length
-    //   ? await this.productCategoryRepository.find({
-    //     where: { store: { id: store.id }, name: In(allCategoryNames) },
-    //     relations: ['parentCategory'],
-    //     select: ['id', 'name'],
-    //   })
-    //   : [];
-
-    // const categoryMap = new Map<string, ProductCategory>();
-    // for (const c of existingCategories) categoryMap.set(c.name.toLowerCase(), c);
-
-    // const newParents: Partial<ProductCategory>[] = [];
-    // for (const parentName of new Set(categoryPairs.map((r) => r.parent))) {
-    //   if (parentName && !categoryMap.has(parentName.toLowerCase())) {
-    //     newParents.push({
-    //       name: parentName,
-    //       store,
-    //       status: true,
-    //       category: store.category,
-    //     } as any);
-    //   }
-    // }
-
-    // if (newParents.length) {
-    //   await this.productCategoryRepository.insert(newParents);
-    //   const insertedParents = await this.productCategoryRepository.find({
-    //     where: { store: { id: store.id }, name: In(newParents.map((p) => p.name as string)) },
-    //     select: ['id', 'name'],
-    //   });
-    //   for (const c of insertedParents) categoryMap.set(c.name.toLowerCase(), c);
-    // }
-
-    // const newChildren: Partial<ProductCategory>[] = [];
-    // for (const r of categoryPairs) {
-    //   const child = r.child?.trim();
-    //   if (!child || categoryMap.has(child.toLowerCase())) continue;
-    //   const parent = categoryMap.get(r.parent.toLowerCase());
-    //   if (!parent) continue;
-    //   newChildren.push({
-    //     name: child,
-    //     store,
-    //     status: true,
-    //     category: store.category,
-    //     parentCategory: parent,
-    //   } as any);
-    // }
-
-    // if (newChildren.length) {
-    //   await this.productCategoryRepository.insert(newChildren);
-    //   const insertedChildren = await this.productCategoryRepository.find({
-    //     where: { store: { id: store.id }, name: In(newChildren.map((c) => c.name as string)) },
-    //     relations: ['parentCategory'],
-    //     select: ['id', 'name', 'parentCategory'],
-    //   });
-    //   for (const c of insertedChildren) categoryMap.set(c.name.toLowerCase(), c);
-    // }
-
-    const categoryMap = new Map<string, ProductCategory>();
-
-    if (categoryPairs.length) {
 
       const allCategoryNames = Array.from(
-        new Set(categoryPairs.flatMap((r) => [r.parent, r.child]).filter(Boolean))
+        new Set(
+          categoryPairs.flatMap((r) => [r.parent, r.child]).filter(Boolean)
+        )
       );
 
-      const existingCategories = allCategoryNames.length
-        ? await this.productCategoryRepository.find({
-          where: { store: { id: store.id }, name: In(allCategoryNames) },
-          relations: ['parentCategory'],
-          select: ['id', 'name'],
-        })
-        : [];
+      const existingCategories = await this.productCategoryRepository.find({
+        where: { store: { id: store.id }, name: In(allCategoryNames) },
+        relations: ['parentCategory'],
+      });
 
+      const categoryMap = new Map<string, ProductCategory>();
       for (const c of existingCategories)
         categoryMap.set(c.name.toLowerCase(), c);
 
-      const newParents: Partial<ProductCategory>[] = [];
+      const newParents: any[] = [];
+
       for (const parentName of new Set(categoryPairs.map((r) => r.parent))) {
-        if (parentName && !categoryMap.has(parentName.toLowerCase())) {
-          newParents.push({
-            name: parentName,
-            store,
-            status: true,
-            category: store.category,
-          } as any);
+        if (!categoryMap.has(parentName.toLowerCase())) {
+          newParents.push(
+            this.productCategoryRepository.create({
+              name: parentName,
+              store,
+              status: true,
+              category: store.category,
+            })
+          );
         }
       }
 
-      if (newParents.length) {
-        await this.productCategoryRepository.insert(newParents);
-        const insertedParents = await this.productCategoryRepository.find({
-          where: { store: { id: store.id }, name: In(newParents.map((p) => p.name as string)) },
-          select: ['id', 'name'],
-        });
-        for (const c of insertedParents) categoryMap.set(c.name.toLowerCase(), c);
-      }
+      if (newParents.length)
+        await this.productCategoryRepository.save(newParents);
 
-      const newChildren: Partial<ProductCategory>[] = [];
+      newParents.forEach((c) => categoryMap.set(c.name!.toLowerCase(), c));
+
+      const newChildren: any[] = [];
       for (const r of categoryPairs) {
-        const child = r.child?.trim();
-        if (!child || categoryMap.has(child.toLowerCase())) continue;
+        const childName = r.child.trim();
+        if (!childName || categoryMap.has(childName.toLowerCase())) continue;
+
         const parent = categoryMap.get(r.parent.toLowerCase());
         if (!parent) continue;
-        newChildren.push({
-          name: child,
-          store,
-          status: true,
-          category: store.category,
-          parentCategory: parent,
-        } as any);
-      }
 
-      if (newChildren.length) {
-        await this.productCategoryRepository.insert(newChildren);
-        const insertedChildren = await this.productCategoryRepository.find({
-          where: { store: { id: store.id }, name: In(newChildren.map((c) => c.name as string)) },
-          relations: ['parentCategory'],
-          select: ['id', 'name', 'parentCategory'],
-        });
-        for (const c of insertedChildren) categoryMap.set(c.name.toLowerCase(), c);
+        newChildren.push(
+          this.productCategoryRepository.create({
+            name: childName,
+            store,
+            status: true,
+            category: store.category,
+            parentCategory: parent,
+          })
+        );
       }
+      if (newChildren.length)
+        await this.productCategoryRepository.save(newChildren);
+
+      newChildren.forEach((c) => categoryMap.set(c.name.toLowerCase(), c));
+
+      return await this.processProductSaveFlow(
+        catalogData,
+        categoryMap,
+        store
+      );
     }
 
+    if (isUpdateFlow) {
+      const categoryNames = Array.from(
+        new Set(
+          catalogData
+            .map((r) =>
+              String(
+                r['productsubcategory'] ??
+                r['productcategory'] ??
+                ''
+              ).trim()
+            )
+            .filter(Boolean)
+        )
+      );
+
+      const existingCategories = await this.productCategoryRepository.find({
+        where: { store: { id: store.id }, name: In(categoryNames) },
+        select: ['id', 'name'],
+        relations: ['parentCategory'],
+      });
+
+      const categoryMap = new Map<string, ProductCategory>();
+      existingCategories
+        .filter((c) => c.parentCategory !== null)
+        .forEach((c) =>
+          categoryMap.set(c.name.toLowerCase(), c)
+        );
+
+      return await this.processProductSaveFlow(
+        catalogData,
+        categoryMap,
+        store
+      );
+    }
+  }
+
+  private async processProductSaveFlow(
+    catalogData: any[],
+    categoryMap: Map<string, ProductCategory>,
+    store: Store
+  ) {
     const refCodes = catalogData
       .map((r) => String(r['productcode'] ?? '').trim())
       .filter(Boolean);
 
-    const existingProducts = refCodes.length
-      ? await this.productRepository.find({
-        where: { store: { id: store.id }, reference_code: In(refCodes) },
-        select: ['id', 'reference_code'],
-      })
-      : [];
+    const existingProducts = await this.productRepository.find({
+      where: { store: { id: store.id }, reference_code: In(refCodes) },
+      select: ['id', 'reference_code'],
+    });
 
     const refToExisting = new Map(existingProducts.map((p) => [p.reference_code, p]));
     const nowBase = Date.now();
@@ -2685,10 +3047,16 @@ export class ProductsService {
 
     for (let i = 0; i < catalogData.length; i++) {
       const row = catalogData[i];
-      const refCode = String(row['productcode'] ?? '').trim() || `auto-${nowBase}-${i}`;
-      const catName = String(row['productsubcategory'] ?? row['productcategory'] ?? '')
+
+      const refCode =
+        String(row['productcode'] ?? '').trim() || `auto-${nowBase}-${i}`;
+
+      const catName = String(
+        row['productsubcategory'] ?? row['productcategory'] ?? ''
+      )
         .trim()
         .toLowerCase();
+
       const category = categoryMap.get(catName);
       if (!category) continue;
 
@@ -2698,19 +3066,20 @@ export class ProductsService {
       const baseProduct: Partial<Product> = {
         store: { id: store.id } as Store,
         category: { id: category.id } as ProductCategory,
-        reference_code: refCode, // ← NO LOWERCASE
+        reference_code: refCode,
         name: String(row['productname'] ?? '').trim(),
         long_description: row['description'] ?? '',
         original_price: price,
         price,
         gst_percentage: gst,
-        status: String(row['status'] ?? 'active').trim().toLowerCase() === 'active',
+        status:
+          String(row['status'] ?? 'active').trim().toLowerCase() === 'active',
         sequence: i + 1,
         is_cancellable: true,
       };
 
       const existing = refToExisting.get(refCode);
-      if (existing) baseProduct.id = existing.id; // attach for update
+      if (existing) baseProduct.id = existing.id;
 
       upsertPayload.push(baseProduct);
     }
@@ -2864,7 +3233,6 @@ export class ProductsService {
   }
 
   async exportProductsToExcel(storeId: number) {
-    console.log('storeId: ', storeId);
     const store = await this.storeRepository.findOne({ where: { id: storeId } });
     if (!store) throw new NotFoundException(`Store with ID ${storeId} not found`);
 

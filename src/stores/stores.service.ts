@@ -1468,6 +1468,7 @@ export class StoresService {
         ...filteredUpdateDto
       } = updateStoreDto;
       Object.assign(store, filteredUpdateDto);
+
       await this.storeRepository.save(store);
 
       // Update Address (single address relationship)
@@ -1804,6 +1805,11 @@ export class StoresService {
       } catch (error) {
         // If state fetch fails, continue without state
         console.warn(`Failed to fetch store state for store ${store.id}: ${error.message}`);
+      }
+
+      if(updatedStore?.config.is_ondc_enabled === true && Object.prototype.hasOwnProperty.call(updateStoreDto, 'status')){
+          const activeStatus = updateStoreDto.status === 'active' ? true : false;
+          this.storeStateService.pushStoreStatusToBuyer(updatedStore.id,activeStatus)
       }
 
       // Add operational state to store response
