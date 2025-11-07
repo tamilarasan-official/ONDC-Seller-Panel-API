@@ -3013,9 +3013,11 @@ export class ProductsService {
       });
 
       const categoryMap = new Map<string, ProductCategory>();
-      existingCategories.forEach((c) =>
-        categoryMap.set(c.name.toLowerCase(), c)
-      );
+      existingCategories
+        .filter((c) => c.parentCategory !== null)
+        .forEach((c) =>
+          categoryMap.set(c.name.toLowerCase(), c)
+        );
 
       return await this.processProductSaveFlow(
         catalogData,
