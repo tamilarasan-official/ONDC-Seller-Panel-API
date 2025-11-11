@@ -86,6 +86,7 @@ export class CategoryService {
 
   async findAll() {
     const categories = await this.categoryRepository.find({
+      where: { productCategories: { status: true } },
       relations: [
         'productCategories',
         'productCategories.parentCategory',
@@ -126,6 +127,7 @@ export class CategoryService {
         'category.description',
         'category.icon'
       ])
+      .where('category.productCategories.status = true')
       .orderBy('category.name', 'ASC')
       .getMany();
     
@@ -137,9 +139,9 @@ export class CategoryService {
     );
   }
 
-  async findOne(id: number) {
+  async findOne(id: number, store_id: number) {
     const category = await this.categoryRepository.findOne({
-      where: { id },
+      where: { id , productCategories: { status: true } },
       relations: [
         'productCategories',
         'productCategories.parentCategory',
@@ -156,6 +158,30 @@ export class CategoryService {
         new ResponseDto(false, 'Category not found', 404),
       );
     }
+
+    const shouldInclude = (productCategory: ProductCategory): boolean => {
+      if (!productCategory?.status) {
+        return false;
+      }
+
+      if (!store_id) {
+        return !productCategory.storeId;
+      }
+
+      return !productCategory.storeId || productCategory.storeId === store_id;
+    };
+
+    category.productCategories = category.productCategories
+      .filter(shouldInclude)
+      .map((productCategory) => {
+        if (productCategory.children && productCategory.children.length > 0) {
+          productCategory.children = productCategory.children.filter(
+            shouldInclude,
+          );
+        }
+
+        return productCategory;
+      });
 
     const categories = category.productCategories.filter(
       (productCategory) => !productCategory.parentCategory,
