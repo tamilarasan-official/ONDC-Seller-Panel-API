@@ -2292,6 +2292,7 @@ export class ProductsService {
                 variant.gst_percentage = restVariant.gst_percentage ?? 0;
                 variant.discount_type = 'flat';
                 variant.discount_value = 0;
+                variant.product = menu;
 
                 const imageFile = files.find(
                   (f) =>
@@ -2321,7 +2322,7 @@ export class ProductsService {
                   discount_value: 0,
                   price: restVariant.price,
                   gst_percentage: restVariant.gst_percentage ?? 0,
-                  product: { id: menu.id },
+                  product: menu,
                 });
 
                 const imageFile = files.find(
