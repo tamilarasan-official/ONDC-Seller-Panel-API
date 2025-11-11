@@ -2240,6 +2240,11 @@ export class ProductsService {
         await queryRunner.manager.save(menuTags);
       }
 
+      const variantRepository =
+        queryRunner.manager.getRepository(ProductVariant);
+      const variantCombinationRepository =
+        queryRunner.manager.getRepository(ProductVariantCombination);
+
       if (updateMenuDto.have_variant === true) {
         if (variants && variants.length === 0) {
           throw new BadRequestException(
@@ -2261,7 +2266,7 @@ export class ProductsService {
           );
 
           if (variantsToDelete.length > 0) {
-            await this.productVariantRepository.delete(variantsToDelete);
+            await variantRepository.delete(variantsToDelete);
           }
 
           await Promise.all(
@@ -2271,7 +2276,7 @@ export class ProductsService {
               const { combinations, id, image, ...restVariant } = variantData;
               if (variantData.id) {
                 const existingVariant =
-                  await this.productVariantRepository.findOne({
+                  await variantRepository.findOne({
                     where: { id: variantData.id },
                     relations: ['combinations'],
                   });
@@ -2292,7 +2297,7 @@ export class ProductsService {
                 variant.gst_percentage = restVariant.gst_percentage ?? 0;
                 variant.discount_type = 'flat';
                 variant.discount_value = 0;
-                variant.product = menu;
+                variant.product = { id: menu.id } as Product;
 
                 const imageFile = files.find(
                   (f) =>
@@ -2308,21 +2313,21 @@ export class ProductsService {
                   );
                 }
 
-                await this.productVariantCombinationRepository.delete({
+                await variantCombinationRepository.delete({
                   productVariant: { id: variant.id },
                 });
-                variant = await this.productVariantRepository.save(variant);
+                variant = await variantRepository.save(variant);
               }
               if (!variantData.id) {
 
-                variant = this.productVariantRepository.create({
+                variant = variantRepository.create({
                   ...restVariant,
                   original_price: restVariant.price,
                   discount_type: 'flat',
                   discount_value: 0,
                   price: restVariant.price,
                   gst_percentage: restVariant.gst_percentage ?? 0,
-                  product: menu,
+                  product: { id: menu.id } as Product,
                 });
 
                 const imageFile = files.find(
@@ -2338,12 +2343,12 @@ export class ProductsService {
                     'variant',
                   );
                 }
-                variant = await this.productVariantRepository.save(variant);
+                variant = await variantRepository.save(variant);
               }
 
               if (variant && (!variant.fid || variant.fid !== `v-${menu.id}-${variant.id}`)) {
                 variant.fid = `v-${menu.id}-${variant.id}`;
-                variant = await this.productVariantRepository.save(variant);
+                variant = await variantRepository.save(variant);
               }
 
               if (
@@ -2354,19 +2359,19 @@ export class ProductsService {
                 const combinations = await Promise.all(
                   variantData.combinations.map(async (combo) => {
                     const combination =
-                      this.productVariantCombinationRepository.create({
+                      variantCombinationRepository.create({
                         productVariant: variant!,
                         attribute: { id: combo.attribute_id },
                         variant: { id: combo.variant_id },
                       });
-                    return await this.productVariantCombinationRepository.save(
+                    return await variantCombinationRepository.save(
                       combination,
                     );
                   }),
                 );
 
                 variant.combinations = combinations;
-                await this.productVariantRepository.save(variant);
+                await variantRepository.save(variant);
               }
             }),
           );
@@ -2374,7 +2379,7 @@ export class ProductsService {
       }
 
       if (updateMenuDto.have_variant === false) {
-        await this.productVariantRepository.delete({
+        await variantRepository.delete({
           product: { id: menu.id },
         });
       }
