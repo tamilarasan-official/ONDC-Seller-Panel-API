@@ -16,10 +16,10 @@ import { ConfigService } from '@nestjs/config';
 import { OtpService } from '../otp/otp.service';
 import { OtpPurpose } from '../otp/entities/otp-verification.entity';
 import { AccountDeletionRequest, DeletionRequestStatus, DeletionRequestSource } from './entities/account-deletion-request.entity';
-import { 
-  WebDeletionRequestDto, 
+import {
+  WebDeletionRequestDto,
   ReviewDeletionRequestDto,
-  DeletionRequestResponseDto 
+  DeletionRequestResponseDto
 } from './dto/account-deletion-request.dto';
 
 @Injectable()
@@ -86,7 +86,7 @@ export class UsersService {
 
     // Combine and shuffle all characters
     const passwordArray = [...requiredChars, ...remainingChars];
-    
+
     // Fisher-Yates shuffle for cryptographically secure randomization
     for (let i = passwordArray.length - 1; i > 0; i--) {
       const j = this.getSecureRandomInt(i + 1);
@@ -453,7 +453,7 @@ export class UsersService {
       stores: user.stores?.map((userStore) => ({
         id: userStore.store?.id,
         user,
-        store: { 
+        store: {
           id: userStore.store?.id,
           name: userStore.store?.name
         } as Store
@@ -473,6 +473,10 @@ export class UsersService {
       });
       if (!user) {
         return new ResponseDto(false, 'User not found', 404);
+      }
+
+      if (password) {
+        user.password = password
       }
 
       // Update basic user fields (password explicitly excluded above)
@@ -535,7 +539,7 @@ export class UsersService {
       .leftJoinAndSelect('userStores.store', 'store', 'store.organization_code = :orgCode', { orgCode })
       .where('user.email = :email', { email })
       .getOne();
-    
+
     if (!user) return null;
 
     const role_ids =
@@ -553,13 +557,13 @@ export class UsersService {
 
   async findByEmailOrMobile(orgCode: string, email?: string, phone_number?: string) {
     const user = await this.userRepository
-    .createQueryBuilder('user')
-    .leftJoinAndSelect('user.roles', 'roles')
-    .leftJoinAndSelect('user.stores', 'userStores')
-    .leftJoinAndSelect('userStores.store', 'store', 'store.organization_code = :orgCode', { orgCode })
-    .where('user.email = :email', { email })
-    .orWhere('user.phone_number = :phone_number', { phone_number })
-    .getOne();
+      .createQueryBuilder('user')
+      .leftJoinAndSelect('user.roles', 'roles')
+      .leftJoinAndSelect('user.stores', 'userStores')
+      .leftJoinAndSelect('userStores.store', 'store', 'store.organization_code = :orgCode', { orgCode })
+      .where('user.email = :email', { email })
+      .orWhere('user.phone_number = :phone_number', { phone_number })
+      .getOne();
 
     if (!user) return null;
 
@@ -567,7 +571,7 @@ export class UsersService {
       user.roles?.map((role) => role.id).filter(id => id !== undefined) || [];
 
     const store_ids =
-    user.stores?.map((userStore) => userStore.store?.id).filter(id => id !== undefined) || [];
+      user.stores?.map((userStore) => userStore.store?.id).filter(id => id !== undefined) || [];
 
     return {
       ...user,
@@ -681,7 +685,7 @@ export class UsersService {
           where: { status: 'active' },
           relations: ['roles']
         });
-        
+
         // This is a simplified check - you might want more sophisticated logic
         if (adminCount <= 1) {
           return new ResponseDto(false, 'Cannot delete the last admin user', 400);
@@ -697,7 +701,7 @@ export class UsersService {
 
   private async performAccountDeletion(manager: any, user: User) {
     const deletionTimestamp = new Date();
-    
+
     // 1. Soft delete user account (anonymize sensitive data)
     await manager.update(User, user.id, {
       status: 'deleted',
@@ -732,8 +736,8 @@ export class UsersService {
 
   private isAdmin(roles: Role[]): boolean {
     // Check if user has admin role - adjust based on your role system
-    return roles && roles.some(role => 
-      role.name.toLowerCase().includes('admin') || 
+    return roles && roles.some(role =>
+      role.name.toLowerCase().includes('admin') ||
       role.name.toLowerCase().includes('super')
     );
   }
@@ -745,10 +749,10 @@ export class UsersService {
 
     // Find user by both email and phone number (both must match)
     const user = await this.userRepository.findOne({
-      where: { 
-        email, 
-        phone_number, 
-        status: 'active' 
+      where: {
+        email,
+        phone_number,
+        status: 'active'
       }
     });
 
@@ -758,9 +762,9 @@ export class UsersService {
 
     // Check if there's already a pending request
     const existingRequest = await this.deletionRequestRepository.findOne({
-      where: { 
-        user: { id: user.id }, 
-        status: DeletionRequestStatus.PENDING 
+      where: {
+        user: { id: user.id },
+        status: DeletionRequestStatus.PENDING
       }
     });
 
@@ -780,7 +784,7 @@ export class UsersService {
     await this.deletionRequestRepository.save(deletionRequest);
 
     return new ResponseDto(
-      true, 
+      true,
       'Account deletion request submitted successfully. We will notify you once the deletion request is approved by our team.',
       200,
       {
@@ -846,11 +850,11 @@ export class UsersService {
       await this.dataSource.transaction(async (manager) => {
         // Perform account deletion
         await this.performAccountDeletion(manager, request.user);
-        
+
         // Mark request as completed
         request.status = DeletionRequestStatus.COMPLETED;
         request.completed_at = new Date();
-        
+
         await manager.save(AccountDeletionRequest, request);
       });
 
@@ -871,7 +875,7 @@ export class UsersService {
       return new ResponseDto(false, 'Deletion request not found', 404);
     }
 
-    return new ResponseDto(true, 'Deletion request retrieved successfully', 200, 
+    return new ResponseDto(true, 'Deletion request retrieved successfully', 200,
       this.formatDeletionRequest(request)
     );
   }
