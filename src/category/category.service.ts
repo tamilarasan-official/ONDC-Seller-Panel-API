@@ -127,7 +127,6 @@ export class CategoryService {
         'category.description',
         'category.icon'
       ])
-      .where('category.productCategories.status = true')
       .orderBy('category.name', 'ASC')
       .getMany();
     
