@@ -1808,7 +1808,7 @@ export class StoresService {
         console.warn(`Failed to fetch store state for store ${store.id}: ${error.message}`);
       }
 
-      if (updatedStore?.config.is_ondc_enabled === true && Object.prototype.hasOwnProperty.call(updateStoreDto, 'status')) {
+      if (updatedStore?.config?.is_ondc_enabled === true && Object.prototype.hasOwnProperty.call(updateStoreDto, 'status')) {
         const activeStatus = updateStoreDto.status === 'active' ? true : false;
         this.storeStateService.pushStoreStatusToBuyer(updatedStore.id, activeStatus)
       }
