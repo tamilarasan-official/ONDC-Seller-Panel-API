@@ -594,7 +594,7 @@ export class StoresService {
         [s.address3, s.city, s.state].filter(Boolean).join(', ')
       ) || [];
 
-      const baseUrl = `${process.env.FRONTEND_URL}`;
+      const baseUrl = orgCode === 'valar' ? `${process.env.VALAR_FRONTEND_URL}` : `${process.env.TAZTY_FRONTEND_URL}`;
       setImmediate(() => {
         this.mailService
           .storeCreation(createStoreDto.owner_email, {
@@ -1116,7 +1116,7 @@ export class StoresService {
         [s.address3, s.city, s.state].filter(Boolean).join(', ')
       ) || [];
 
-      const baseUrl = `${process.env.FRONTEND_URL}`;
+      const baseUrl = orgCode === 'valar' ? `${process.env.VALAR_FRONTEND_URL}` : `${process.env.TAZTY_FRONTEND_URL}`;
       setImmediate(() => {
         this.mailService
           .storeCreation(user.data.email, {
