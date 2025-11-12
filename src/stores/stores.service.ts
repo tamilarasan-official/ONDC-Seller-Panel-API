@@ -411,22 +411,22 @@ export class StoresService {
           });
 
           if (isFoodStore) {
-            if(isFoodStore){
+            if (isFoodStore) {
               storeConfig.order_preparation_time = 'PT10M';
-            }else{
+            } else {
               storeConfig.order_preparation_time = 'PT1H';
             }
-            if(orgCode === 'tazty'){
+            if (orgCode === 'tazty') {
               storeConfig.order_commission_percentage = 8;
-            }else{
+            } else {
               storeConfig.order_commission_percentage = 5;
             }
             storeConfig.delivery_type = 1;
             storeConfig.delivery_charge_type = orgCode === 'tazty' ? 2 : 1;
             storeConfig.delivery_charges_acquired_by = 1;
-            if(isFoodStore){
+            if (isFoodStore) {
               storeConfig.delivery_tat = 'PT30M';
-            }else{
+            } else {
               storeConfig.delivery_tat = 'PT24H';
             }
             storeConfig.delivery_radius = 5;
@@ -448,22 +448,22 @@ export class StoresService {
             config.is_pickup_available = false;
             config.minimum_purchase_amount = 100;
 
-            if(isFoodStore){
+            if (isFoodStore) {
               config.order_preparation_time = 'PT10M';
-            }else{
+            } else {
               config.order_preparation_time = 'PT1H';
             }
-            if(orgCode === 'tazty'){
+            if (orgCode === 'tazty') {
               config.order_commission_percentage = 8;
-            }else{
+            } else {
               config.order_commission_percentage = 5;
             }
             config.delivery_type = 1;
             config.delivery_charge_type = orgCode === 'tazty' ? 2 : 1;
             config.delivery_charges_acquired_by = 1;
-            if(isFoodStore){
+            if (isFoodStore) {
               config.delivery_tat = 'PT30M';
-            }else{
+            } else {
               config.delivery_tat = 'PT24H';
             }
             config.delivery_radius = 5;
@@ -476,17 +476,17 @@ export class StoresService {
             config.minimum_purchase_amount = 100;
 
             config.order_preparation_time = 'PT24H';
-            if(orgCode === 'tazty'){
+            if (orgCode === 'tazty') {
               config.order_commission_percentage = 8;
-            }else{
+            } else {
               config.order_commission_percentage = 5;
             }
             config.delivery_type = 1;
             config.delivery_charge_type = orgCode === 'tazty' ? 2 : 1;
             config.delivery_charges_acquired_by = 1;
-            if(isFoodStore){
+            if (isFoodStore) {
               config.delivery_tat = 'PT30M';
-            }else{
+            } else {
               config.delivery_tat = 'PT24H';
             }
             config.delivery_radius = 5;
@@ -594,7 +594,7 @@ export class StoresService {
         [s.address3, s.city, s.state].filter(Boolean).join(', ')
       ) || [];
 
-      const baseUrl = `${process.env.FRONTEND_URL}`;
+      const baseUrl = orgCode === 'valar' ? `${process.env.VALAR_FRONTEND_URL}` : `${process.env.TAZTY_FRONTEND_URL}`;
       setImmediate(() => {
         this.mailService
           .storeCreation(createStoreDto.owner_email, {
@@ -926,27 +926,27 @@ export class StoresService {
           } = createStoreDto.config || {};
 
           if (isFoodStore || isGroceryStore) {
-            if(isFoodStore){
+            if (isFoodStore) {
               configFields.order_preparation_time = 'PT10M';
-            }else{
+            } else {
               configFields.order_preparation_time = 'PT1H';
             }
-            if(orgCode === 'tazty'){
+            if (orgCode === 'tazty') {
               configFields.order_commission_percentage = 8;
-            }else{
+            } else {
               configFields.order_commission_percentage = 5;
             }
 
             configFields.delivery_type = 1;
             configFields.delivery_charge_type = orgCode === 'tazty' ? 2 : 1;
             configFields.delivery_charges_acquired_by = 1;
-            if(isFoodStore){
+            if (isFoodStore) {
               configFields.delivery_tat = 'PT30M';
-            }else{
+            } else {
               configFields.delivery_tat = 'PT24H';
             }
             configFields.delivery_radius = 5;
-          }else {
+          } else {
             configFields.is_ondc_enabled = false;
             configFields.is_auto_invoice = false;
             configFields.is_gst_inclusive = true;
@@ -954,22 +954,22 @@ export class StoresService {
             configFields.is_pickup_available = false;
             configFields.minimum_purchase_amount = 100;
 
-            if(isFoodStore){
+            if (isFoodStore) {
               configFields.order_preparation_time = 'PT10M';
-            }else{
+            } else {
               configFields.order_preparation_time = 'PT1H';
             }
-            if(orgCode === 'tazty'){
+            if (orgCode === 'tazty') {
               configFields.order_commission_percentage = 8;
-            }else{
+            } else {
               configFields.order_commission_percentage = 5;
             }
             configFields.delivery_type = 1;
             configFields.delivery_charge_type = orgCode === 'tazty' ? 2 : 1;
             configFields.delivery_charges_acquired_by = 1;
-            if(isFoodStore){
+            if (isFoodStore) {
               configFields.delivery_tat = 'PT30M';
-            }else{
+            } else {
               configFields.delivery_tat = 'PT24H';
             }
             configFields.delivery_radius = 5;
@@ -1098,7 +1098,8 @@ export class StoresService {
       await queryRunner.commitTransaction();
 
       // Update user after transaction
-      const plainPassword = Math.random().toString(36).slice(-8);
+      // const plainPassword = Math.random().toString(36).slice(-8);
+      const plainPassword = this.userService.generateSecurePassword(6);
       const hashedPassword = await bcrypt.hash(plainPassword, 10);
 
       const userData = {
@@ -1115,7 +1116,7 @@ export class StoresService {
         [s.address3, s.city, s.state].filter(Boolean).join(', ')
       ) || [];
 
-      const baseUrl = `${process.env.FRONTEND_URL}`;
+      const baseUrl = orgCode === 'valar' ? `${process.env.VALAR_FRONTEND_URL}` : `${process.env.TAZTY_FRONTEND_URL}`;
       setImmediate(() => {
         this.mailService
           .storeCreation(user.data.email, {
@@ -1807,9 +1808,9 @@ export class StoresService {
         console.warn(`Failed to fetch store state for store ${store.id}: ${error.message}`);
       }
 
-      if(updatedStore?.config.is_ondc_enabled === true && Object.prototype.hasOwnProperty.call(updateStoreDto, 'status')){
-          const activeStatus = updateStoreDto.status === 'active' ? true : false;
-          this.storeStateService.pushStoreStatusToBuyer(updatedStore.id,activeStatus)
+      if (updatedStore?.config?.is_ondc_enabled === true && Object.prototype.hasOwnProperty.call(updateStoreDto, 'status')) {
+        const activeStatus = updateStoreDto.status === 'active' ? true : false;
+        this.storeStateService.pushStoreStatusToBuyer(updatedStore.id, activeStatus)
       }
 
       // Add operational state to store response

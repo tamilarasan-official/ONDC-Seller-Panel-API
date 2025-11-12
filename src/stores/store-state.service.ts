@@ -5,7 +5,13 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, QueryRunner, Repository, LessThanOrEqual } from 'typeorm';
+import {
+  DataSource,
+  QueryRunner,
+  Repository,
+  LessThanOrEqual,
+  EntityManager,
+} from 'typeorm';
 import { Store } from './entities/store.entity';
 import { StoreStatusOverride } from './entities/store-status-override.entity';
 import { StoreOperationalState } from './entities/store-operational-state.entity';
@@ -13,6 +19,10 @@ import { StoreOutboxEvent } from './entities/store-outbox-event.entity';
 import { StoreTiming } from './entities/store-timing.entity';
 import { StoreAvailableDay } from './entities/store-available-day.entity';
 import { StoreHoliday } from './entities/store-holiday.entity';
+import {
+  StoreWebhookOutbox,
+  StoreWebhookStatus,
+} from './entities/store-webhook-outbox.entity';
 import { PutOverrideDto, OverrideResponseDto, StoreStateResponseDto } from './dto/put-override.dto';
 import {
   EffectiveStatus,
@@ -45,6 +55,8 @@ export class StoreStateService {
     private readonly availableDayRepository: Repository<StoreAvailableDay>,
     @InjectRepository(StoreHoliday)
     private readonly holidayRepository: Repository<StoreHoliday>,
+    @InjectRepository(StoreWebhookOutbox)
+    private readonly webhookOutboxRepository: Repository<StoreWebhookOutbox>,
     private readonly dataSource: DataSource,
   ) {}
 
@@ -375,9 +387,6 @@ export class StoreStateService {
         computedAt: now,
       });
 
-      let shouldNotifyBuyer = false;
-      let buyerMessage: string | null = null;
-
       if (!previousState || previousState.effective_status !== effective) {
         await queryRunner.manager.save(StoreOutboxEvent, {
           storeId,
@@ -393,16 +402,11 @@ export class StoreStateService {
           processedAt: null,
         });
 
-        shouldNotifyBuyer = true;
-        buyerMessage = dto.note || null;
-      }
+        const buyerMessage = dto.note || null;
 
-      await queryRunner.commitTransaction();
-
-      if (shouldNotifyBuyer) {       
-        // Push timing status to buyer
         if (effective === 'OPEN') {
-          await this.pushStoreTimingStatusToBuyer(
+          await this.queueStoreTimingStatusToBuyer(
+            queryRunner.manager,
             storeId,
             effective,
             null,
@@ -410,8 +414,8 @@ export class StoreStateService {
             buyerMessage,
           );
         } else if (effective === 'TEMP_CLOSED') {
-          // For TEMP_CLOSED, use now as start time and expiresAt as end time
-          await this.pushStoreTimingStatusToBuyer(
+          await this.queueStoreTimingStatusToBuyer(
+            queryRunner.manager,
             storeId,
             effective,
             now,
@@ -419,8 +423,8 @@ export class StoreStateService {
             buyerMessage,
           );
         } else {
-          // For CLOSED_BY_SCHEDULE or CLOSED, use nextChangeAt as end time
-          await this.pushStoreTimingStatusToBuyer(
+          await this.queueStoreTimingStatusToBuyer(
+            queryRunner.manager,
             storeId,
             effective,
             null,
@@ -429,6 +433,8 @@ export class StoreStateService {
           );
         }
       }
+
+      await queryRunner.commitTransaction();
 
       this.logger.log(
         `Override set for store ${storeId} by user ${actorUserId}: ${effective}`,
@@ -498,8 +504,6 @@ export class StoreStateService {
         computedAt: now,
       });
 
-      let shouldNotifyBuyer = false;
-
       if (!previousState || previousState.effective_status !== effective) {
         await queryRunner.manager.save(StoreOutboxEvent, {
           storeId,
@@ -515,14 +519,8 @@ export class StoreStateService {
           processedAt: null,
         });
 
-        shouldNotifyBuyer = true;
-      }
-
-      await queryRunner.commitTransaction();
-
-      if (shouldNotifyBuyer) {     
-        // Push timing status to buyer
-        await this.pushStoreTimingStatusToBuyer(
+        await this.queueStoreTimingStatusToBuyer(
+          queryRunner.manager,
           storeId,
           effective,
           null,
@@ -530,6 +528,8 @@ export class StoreStateService {
           null,
         );
       }
+
+      await queryRunner.commitTransaction();
 
       this.logger.log(
         `Override cleared for store ${storeId} by user ${actorUserId}: ${effective}`,
@@ -611,178 +611,111 @@ export class StoreStateService {
     };
   }
 
+  private async queueStoreWebhook(
+    storeId: number,
+    endpoint: string,
+    payload: Record<string, unknown>[],
+    manager?: EntityManager,
+  ): Promise<void> {
+    const buyerApiUrl = process.env.TAZTY_BUYER_API_BASE_URL;
+    if (!buyerApiUrl) {
+      this.logger.warn(
+        `TAZTY_BUYER_API_BASE_URL not configured. Skipping buyer webhook for store ${storeId}`,
+      );
+      return;
+    }
+
+    const repository = manager
+      ? manager.getRepository(StoreWebhookOutbox)
+      : this.webhookOutboxRepository;
+
+    const entry = repository.create({
+      storeId,
+      endpoint,
+      payload,
+      status: 'PENDING' as StoreWebhookStatus,
+      scheduledAt: new Date(),
+      attemptCount: 0,
+    });
+
+    await repository.save(entry);
+  }
+
   /**
-   * Push store status update to buyer API synchronously
+   * Queue store status update for asynchronous processing
    */
   async pushStoreStatusToBuyer(
     storeId: number,
     buyerStatus: boolean,
     message?: string | null,
   ): Promise<void> {
-    try {
-      const buyerApiUrl = process.env.TAZTY_BUYER_API_BASE_URL;
-      if (!buyerApiUrl) {
-        this.logger.warn(
-          `TAZTY_BUYER_API_BASE_URL not configured. Skipping buyer webhook for store ${storeId}`,
-        );
-        return;
-      }
+    const payload = [
+      {
+        store_id: storeId.toString(),
+        status: buyerStatus,
+        ...(message && { message }),
+      },
+    ];
 
-      const payload = [
-        {
-          store_id: storeId.toString(),
-          status: buyerStatus,
-          ...(message && { message }),
-        },
-      ];
-
-      this.logger.log(
-        `Pushing store status to buyer: ${JSON.stringify(payload)}`,
-      );
-
-      const apiUrl = `${buyerApiUrl}/buyer/webhook/store-status`;
-      const response = await fetch(apiUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          accept: 'application/json',
-        },
-        body: JSON.stringify(payload),
-      });
-
-      const data = await response.json().catch(() => ({}));
-
-      if (!response.ok) {
-        this.logger.error(
-          `Buyer API failed for store ${storeId}: ${response.status} - ${JSON.stringify(data)}`,
-        );
-        return;
-      }
-
-      this.logger.log(
-        `Store status successfully pushed to buyer for store ${storeId}`,
-      );
-    } catch (error) {
-      this.logger.error(
-        `Failed to push store status to buyer for store ${storeId}: ${error.message}`,
-        error.stack,
-      );
-    }
+    await this.queueStoreWebhook(storeId, '/buyer/webhook/store-status', payload);
   }
 
-  /**
-   * Push store timing status update to buyer API synchronously
-   */
-  async pushStoreTimingStatusToBuyer(
+  private buildStoreTimingStatusPayload(
+    storeId: number,
+    effectiveStatus: EffectiveStatus,
+    closeStartDateTime?: Date | null,
+    closeEndDateTime?: Date | null,
+    message?: string | null,
+  ): Record<string, unknown> {
+    const payload: Record<string, unknown> = {
+      store_id: storeId.toString(),
+    };
+
+    if (effectiveStatus === 'OPEN') {
+      payload.status = 'open';
+    } else {
+      payload.status = 'closed';
+
+      if (closeStartDateTime) {
+        payload.close_start_datetime = closeStartDateTime.toISOString();
+      }
+
+      if (closeEndDateTime) {
+        payload.close_end_datetime = closeEndDateTime.toISOString();
+      }
+    }
+
+    if (message) {
+      payload.message = message;
+    }
+
+    return payload;
+  }
+
+  async queueStoreTimingStatusToBuyer(
+    manager: EntityManager,
     storeId: number,
     effectiveStatus: EffectiveStatus,
     closeStartDateTime?: Date | null,
     closeEndDateTime?: Date | null,
     message?: string | null,
   ): Promise<void> {
-    try {
-      const buyerApiUrl = process.env.TAZTY_BUYER_API_BASE_URL;
-      if (!buyerApiUrl) {
-        this.logger.warn(
-          `TAZTY_BUYER_API_BASE_URL not configured. Skipping buyer timing webhook for store ${storeId}`,
-        );
-        return;
-      }
+    const payload = [
+      this.buildStoreTimingStatusPayload(
+        storeId,
+        effectiveStatus,
+        closeStartDateTime,
+        closeEndDateTime,
+        message,
+      ),
+    ];
 
-      let payload: any[];
-
-      if (effectiveStatus === 'OPEN') {
-        // Store open payload
-        payload = [
-          {
-            store_id: storeId.toString(),
-            status: 'open',
-          },
-        ];
-      } else if (effectiveStatus === 'TEMP_CLOSED' && closeStartDateTime && closeEndDateTime) {
-        // Store closed temporarily with both start and end datetime
-        payload = [
-          {
-            store_id: storeId.toString(),
-            status: 'closed',
-            close_start_datetime: closeStartDateTime.toISOString(),
-            close_end_datetime: closeEndDateTime.toISOString(),
-            ...(message && { message }),
-          },
-        ];
-      } else if (effectiveStatus === 'TEMP_CLOSED' && closeEndDateTime) {
-        // Store closed temporarily with only end datetime (default start = now)
-        payload = [
-          {
-            store_id: storeId.toString(),
-            status: 'closed',
-            close_end_datetime: closeEndDateTime.toISOString(),
-            ...(message && { message }),
-          },
-        ];
-      } else if (effectiveStatus === 'CLOSED_BY_SCHEDULE' && closeEndDateTime) {
-        // Store closed by schedule with end datetime
-        payload = [
-          {
-            store_id: storeId.toString(),
-            status: 'closed',
-            close_end_datetime: closeEndDateTime.toISOString(),
-            ...(message && { message }),
-          },
-        ];
-      } else if (effectiveStatus === 'CLOSED' && closeEndDateTime) {
-        // Store closed with end datetime
-        payload = [
-          {
-            store_id: storeId.toString(),
-            status: 'closed',
-            close_end_datetime: closeEndDateTime.toISOString(),
-            ...(message && { message }),
-          },
-        ];
-      } else {
-        // Fallback: closed without datetime information
-        payload = [
-          {
-            store_id: storeId.toString(),
-            status: 'closed',
-            ...(message && { message }),
-          },
-        ];
-      }
-
-      this.logger.log(
-        `Pushing store timing status to buyer: ${JSON.stringify(payload)}`,
-      );
-
-      const apiUrl = `${buyerApiUrl}/buyer/webhook/store-timing-status`;
-      const response = await fetch(apiUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          accept: 'application/json',
-        },
-        body: JSON.stringify(payload),
-      });
-
-      const data = await response.json().catch(() => ({}));
-
-      if (!response.ok) {
-        this.logger.error(
-          `Buyer timing API failed for store ${storeId}: ${response.status} - ${JSON.stringify(data)}`,
-        );
-        return;
-      }
-
-      this.logger.log(
-        `Store timing status successfully pushed to buyer for store ${storeId}`,
-      );
-    } catch (error) {
-      this.logger.error(
-        `Failed to push store timing status to buyer for store ${storeId}: ${error.message}`,
-        error.stack,
-      );
-    }
+    await this.queueStoreWebhook(
+      storeId,
+      '/buyer/webhook/store-timing-status',
+      payload,
+      manager,
+    );
   }
 
   /**
@@ -851,9 +784,6 @@ export class StoreStateService {
         computedAt: at,
       });
 
-      let shouldNotifyBuyer = false;
-      let buyerMessage: string | null = null;
-
       if (!previousState || previousState.effective_status !== effective) {
         await queryRunner.manager.save(StoreOutboxEvent, {
           storeId,
@@ -869,20 +799,11 @@ export class StoreStateService {
           processedAt: null,
         });
 
-        shouldNotifyBuyer = true;
-        buyerMessage = override?.note || null;
+        const buyerMessage = override?.note || null;
 
-        this.logger.log(
-          `State recomputed for store ${storeId}: ${previousState?.effective_status || 'NONE'} -> ${effective}`,
-        );
-      }
-
-      await queryRunner.commitTransaction();
-
-      if (shouldNotifyBuyer) {       
-        // Push timing status to buyer
         if (effective === 'OPEN') {
-          await this.pushStoreTimingStatusToBuyer(
+          await this.queueStoreTimingStatusToBuyer(
+            queryRunner.manager,
             storeId,
             effective,
             null,
@@ -890,8 +811,8 @@ export class StoreStateService {
             buyerMessage,
           );
         } else if (effective === 'TEMP_CLOSED' && activeOverride) {
-          // For TEMP_CLOSED, use override's createdAt as start time and expiresAt as end time
-          await this.pushStoreTimingStatusToBuyer(
+          await this.queueStoreTimingStatusToBuyer(
+            queryRunner.manager,
             storeId,
             effective,
             activeOverride.createdAt || at,
@@ -899,8 +820,8 @@ export class StoreStateService {
             buyerMessage,
           );
         } else {
-          // For CLOSED_BY_SCHEDULE or CLOSED, use nextChangeAt as end time
-          await this.pushStoreTimingStatusToBuyer(
+          await this.queueStoreTimingStatusToBuyer(
+            queryRunner.manager,
             storeId,
             effective,
             null,
@@ -908,7 +829,13 @@ export class StoreStateService {
             buyerMessage,
           );
         }
+
+        this.logger.log(
+          `State recomputed for store ${storeId}: ${previousState?.effective_status || 'NONE'} -> ${effective}`,
+        );
       }
+
+      await queryRunner.commitTransaction();
     } catch (error) {
       await queryRunner.rollbackTransaction();
       this.logger.error(`Failed to recompute state for store ${storeId}: ${error.message}`, error.stack);
