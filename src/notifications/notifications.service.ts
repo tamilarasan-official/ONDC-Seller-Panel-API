@@ -461,6 +461,28 @@ export class NotificationsService {
     orderId: number,
     status: string,
   ): Promise<void> {
+    let title = '';
+    let body = '';
+    if(status === 'pending') {
+      title = 'New Order Placed';
+      body = `New Order #${orderId} has been placed. Please review the details below and prepare for fulfillment.`;
+    }else if(status === 'cancelled') {
+      title = 'Order Cancelled';
+      body = `Order #${orderId} has been cancelled.`;
+    }
+    else if(status === 'billed') {
+      title = 'Order Accepted';
+      body = `Order #${orderId} has been accepted. Please prepare for fulfillment.`;
+    }
+    else if(status === 'delivered') {
+      title = 'Order Delivered';
+      body = `Order #${orderId} has been delivered`;
+    }
+    else if(status === 'cancelled') {
+      title = 'Order Cancelled';
+      body = `Order #${orderId} has been cancelled`;
+    }
+    
     await this.sendStoreNotification({
       store_id: storeId,
       title: 'Order Update',

@@ -1193,6 +1193,12 @@ export class OrdersService {
       }),
     );
 
+    await this.notificationsService.sendOrderNotificationToStore(
+      order.store.id,
+      order.id,
+      generateInvoiceDto.type === 'cancel' ? 'cancelled' : 'billed'
+    );
+
     return new ResponseDto(true, 'Invoice Created Successfully', 200);
   }
 
