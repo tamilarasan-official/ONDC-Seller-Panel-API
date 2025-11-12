@@ -659,7 +659,7 @@ export class ProductsService {
             } else {
               variant = this.productVariantRepository.create({
                 ...restVariant,
-                product,
+                product: { id: product.id } as any,
               });
 
               const imageFile = files.find(
