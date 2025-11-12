@@ -19,14 +19,24 @@ import {
 } from './dto/account-deletion-request.dto';
 import { DeletionRequestStatus } from './entities/account-deletion-request.entity';
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
+import { Request } from 'express';
+
+type RequestWithUser = Request & { user: any };
+
+const extractOrgCode = (req: Request): string => {
+  const orgHeader = req.headers['org-code'];
+  const orgCode = Array.isArray(orgHeader) ? orgHeader[0] : orgHeader;
+  return orgCode ?? '';
+};
 
 @Controller('users')
 export class UsersController {
   constructor(private readonly usersService: UsersService) {}
 
   @Post()
-  create(@Body() createUserDto: CreateUserDto) {
-    return this.usersService.create(createUserDto);
+  create(@Body() createUserDto: CreateUserDto, @Req() req: Request) {
+    const orgCode = extractOrgCode(req);
+    return this.usersService.create(createUserDto, orgCode);
   }
 
   @Post('user-register')
@@ -39,23 +49,27 @@ export class UsersController {
   findAll(
     @Query('page') page: number,
     @Query('limit') limit: number,
-    @Req() req,
+    @Req() req: RequestWithUser,
   ) {
-    const orgCode = req.headers['org-code'];
+    const orgCode = extractOrgCode(req);
     return this.usersService.findAll(page, limit, req.user, orgCode);
   }
 
   @UseGuards(JwtAuthGuard)
   @Get(':id')
-  findOne(@Param('id') id: string, @Req() req) {
-    const orgCode = req.headers['org-code'];
+  findOne(@Param('id') id: string, @Req() req: Request) {
+    const orgCode = extractOrgCode(req);
     return this.usersService.findOne(+id, orgCode);
   }
 
   @UseGuards(JwtAuthGuard)
   @Patch(':id')
-  update(@Param('id') id: string, @Body() updateUserDto: UpdateUserDto, @Req() req) {
-    const orgCode = req.headers['org-code'];
+  update(
+    @Param('id') id: string,
+    @Body() updateUserDto: UpdateUserDto,
+    @Req() req: Request,
+  ) {
+    const orgCode = extractOrgCode(req);
     return this.usersService.update(+id, updateUserDto, orgCode);
   }
 
@@ -66,33 +80,42 @@ export class UsersController {
 
   @UseGuards(JwtAuthGuard)
   @Get('auth/profile')
-  getProfile(@Req() req) {
-    const orgCode = req.headers['org-code'];
+  getProfile(@Req() req: RequestWithUser) {
+    const orgCode = extractOrgCode(req);
     return this.usersService.profile(req.user, orgCode);
   }
 
   @UseGuards(JwtAuthGuard)
   @Post('auth/change-password')
-  changePassword(@Req() req, @Body() changePasswordDto: ChangePasswordDto) {
+  changePassword(
+    @Req() req: RequestWithUser,
+    @Body() changePasswordDto: ChangePasswordDto,
+  ) {
     return this.usersService.changePassword(req.user, changePasswordDto);
   }
 
   @UseGuards(JwtAuthGuard)
   @Patch('auth/profile-update')
-  updateProfile(@Req() req, @Body() updateUserDto: UpdateUserDto) {
+  updateProfile(
+    @Req() req: RequestWithUser,
+    @Body() updateUserDto: UpdateUserDto,
+  ) {
     return this.usersService.updateProfile(req.user, updateUserDto);
   }
 
   @Delete('account/:id/delete')
   @UseGuards(JwtAuthGuard)
-  accountDelete(@Param('id') id: string, @Req() req) {
+  accountDelete(@Param('id') id: string, @Req() req: RequestWithUser) {
     return this.usersService.accountDelete(+id, req.user);
   }
 
   // Account Deletion Request Endpoints
 
   @Post('request-account-deletion')
-  requestAccountDeletion(@Body() webDeletionDto: WebDeletionRequestDto, @Req() req) {
+  requestAccountDeletion(
+    @Body() webDeletionDto: WebDeletionRequestDto,
+    @Req() req: RequestWithUser,
+  ) {
     return this.usersService.requestAccountDeletionWeb(webDeletionDto, req);
   }
 
@@ -111,7 +134,7 @@ export class UsersController {
   reviewDeletionRequest(
     @Param('id') id: string,
     @Body() reviewDto: ReviewDeletionRequestDto,
-    @Req() req
+    @Req() req: RequestWithUser,
   ) {
     return this.usersService.reviewDeletionRequest(+id, reviewDto, req.user);
   }
@@ -124,7 +147,7 @@ export class UsersController {
 
   @Get('my-deletion-requests')
   @UseGuards(JwtAuthGuard)
-  getUserDeletionRequests(@Req() req) {
+  getUserDeletionRequests(@Req() req: RequestWithUser) {
     return this.usersService.getUserDeletionRequests(req.user.id);
   }
 }
