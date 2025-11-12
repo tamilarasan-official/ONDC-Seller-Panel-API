@@ -117,7 +117,7 @@ export class OrdersService {
         );
       }
 
-      if(createOrderDto.payment_method === 'online' && createOrderDto.payment_status != 'received'){
+      if (createOrderDto.payment_method === 'online' && createOrderDto.payment_status != 'received') {
         throw new ResponseDto(
           false,
           'For Online Payments, system accepts only paid order status',
@@ -212,6 +212,7 @@ export class OrdersService {
         customer,
         shipping_address: shippingAddress,
         store_data: {
+          id: store.id,
           name: store.name,
           logo: store.logo,
           gst_no: store.gst_no,
@@ -1192,6 +1193,14 @@ export class OrdersService {
         }
       }),
     );
+
+    if (order?.store_data?.id) {
+      await this.notificationsService.sendOrderNotificationToStore(
+        order?.store_data?.id as number,
+        order?.id as number,
+        generateInvoiceDto.type === 'cancel' ? 'cancelled' : 'billed'
+      );
+    }
 
     return new ResponseDto(true, 'Invoice Created Successfully', 200);
   }
