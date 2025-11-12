@@ -325,6 +325,9 @@ export class StoresService {
           if (isFoodStore) {
             timings.opening_time = '07:00';
             timings.closing_time = '22:00';
+          }else{
+            timings.opening_time = '06:00';
+            timings.closing_time = '23:00';
           }
 
           const storeTiming = queryRunner.manager.create(StoreTiming, {
@@ -870,6 +873,36 @@ export class StoresService {
             );
             await queryRunner.manager.save(storeHolidays);
           }
+        }else{
+          const timings: any = {};
+          const available_days = [1, 2, 3, 4, 5, 6, 7];
+          if (isFoodStore) {
+            timings.opening_time = '07:00';
+            timings.closing_time = '22:00';
+          }else{
+            timings.opening_time = '06:00';
+            timings.closing_time = '23:00';
+          }
+          const storeTiming = queryRunner.manager.create(StoreTiming, {
+            ...timings,
+            store,
+          });
+          await queryRunner.manager.save(storeTiming);
+
+          // Handle available days
+          if (available_days && available_days.length > 0) {
+            const availableDays = available_days.map(
+              (day) =>
+                queryRunner.manager.create(StoreAvailableDay, {
+                  day: Number(day),
+                  store,
+                }),
+            );
+            await queryRunner.manager.save(availableDays);
+          }
+
+          store.timing = storeTiming;
+          await queryRunner.manager.save(store);
         }
 
         // Handle payment method - Default COD is disabled and Online payment is enabled
@@ -985,39 +1018,102 @@ export class StoresService {
           // Link config to store
           store.config = storeConfig;
           await queryRunner.manager.save(store);
+        }else {
+          const config: any = {};
+          if (isFoodStore || isGroceryStore) {
+            config.is_ondc_enabled = false;
+            config.is_auto_invoice = false;
+            config.is_gst_inclusive = isFoodStore ? false : true;
+            config.is_stock_check = isFoodStore ? false : true;
+            config.is_pickup_available = false;
+            config.minimum_purchase_amount = 100;
 
-          // Add Product Timings after storeConfig is saved (config must exist)
-          if (orgCode === 'tazty' && isFoodStore) {
-            const defaultProductTimings = [
-              {
-                name: 'Breakfast',
-                start_time: '07:00:00',
-                end_time: '10:00:00',
-              },
-              {
-                name: 'Lunch',
-                start_time: '12:00:00',
-                end_time: '14:00:00',
-              },
-              {
-                name: 'Snacks',
-                start_time: '16:00:00',
-                end_time: '18:00:00',
-              },
-              {
-                name: 'Dinner',
-                start_time: '18:00:00',
-                end_time: '20:00:00',
-              },
-            ];
-            const productTimings = defaultProductTimings.map((timing) =>
-              queryRunner.manager.create(StoreConfigProductTimings, {
-                ...timing,
-                config: storeConfig,
-              }),
-            );
-            await queryRunner.manager.save(productTimings);
+            if (isFoodStore) {
+              config.order_preparation_time = 'PT10M';
+            } else {
+              config.order_preparation_time = 'PT1H';
+            }
+            if (orgCode === 'tazty') {
+              config.order_commission_percentage = 8;
+            } else {
+              config.order_commission_percentage = 5;
+            }
+            config.delivery_type = 1;
+            config.delivery_charge_type = orgCode === 'tazty' ? 2 : 1;
+            config.delivery_charges_acquired_by = 1;
+            if (isFoodStore) {
+              config.delivery_tat = 'PT30M';
+            } else {
+              config.delivery_tat = 'PT24H';
+            }
+            config.delivery_radius = 5;
+          } else {
+            config.is_ondc_enabled = false;
+            config.is_auto_invoice = false;
+            config.is_gst_inclusive = true;
+            config.is_stock_check = true;
+            config.is_pickup_available = false;
+            config.minimum_purchase_amount = 100;
+
+            config.order_preparation_time = 'PT24H';
+            if (orgCode === 'tazty') {
+              config.order_commission_percentage = 8;
+            } else {
+              config.order_commission_percentage = 5;
+            }
+            config.delivery_type = 1;
+            config.delivery_charge_type = orgCode === 'tazty' ? 2 : 1;
+            config.delivery_charges_acquired_by = 1;
+            if (isFoodStore) {
+              config.delivery_tat = 'PT30M';
+            } else {
+              config.delivery_tat = 'PT24H';
+            }
+            config.delivery_radius = 5;
           }
+
+          const storeConfig = queryRunner.manager.create(StoreConfig, {
+            ...config,
+            store,
+          });
+          await queryRunner.manager.save(storeConfig);
+
+          // Link config to store
+          store.config = storeConfig;
+          await queryRunner.manager.save(store);
+        }
+
+        // Add Product Timings after storeConfig is saved (config must exist)
+        if (store.config && isFoodStore) {
+          const defaultProductTimings = [
+            {
+              name: 'Breakfast',
+              start_time: '07:00:00',
+              end_time: '10:00:00',
+            },
+            {
+              name: 'Lunch',
+              start_time: '12:00:00',
+              end_time: '14:00:00',
+            },
+            {
+              name: 'Snacks',
+              start_time: '16:00:00',
+              end_time: '18:00:00',
+            },
+            {
+              name: 'Dinner',
+              start_time: '18:00:00',
+              end_time: '20:00:00',
+            },
+          ];
+          const productTimings = defaultProductTimings.map((timing) =>
+            queryRunner.manager.create(StoreConfigProductTimings, {
+              ...timing,
+              config: store.config,
+            }),
+          );
+          await queryRunner.manager.save(productTimings);
         }
 
         // Handle file uploads - KYC documents should be shared, logo per store
