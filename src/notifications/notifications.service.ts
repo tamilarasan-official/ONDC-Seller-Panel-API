@@ -485,8 +485,8 @@ export class NotificationsService {
     
     await this.sendStoreNotification({
       store_id: storeId,
-      title: 'Order Update',
-      body: `Order #${orderId} status changed to ${status}`,
+      title,
+      body,
       type: 'order',
       icon: '/order-icon.png',
       click_action: `/orders/${orderId}`,
