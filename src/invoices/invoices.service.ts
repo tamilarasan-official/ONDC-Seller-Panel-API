@@ -255,19 +255,26 @@ export class InvoicesService {
       const delivery_address = deliveryAddressParts.join(', ');
 
       const payload: any = {
-        preparation_time: order.preparation_time,
         external_ref: order.id.toString(),
         customer_name: customerName,
         customer_phone: customerPhone,
         customer_email: customerEmail,
         pickup_address,
         delivery_address,
-        pickup_lat: Number((order.store_data as any)?.address?.latitude || 0) || 0,
-        pickup_lng: Number((order.store_data as any)?.address?.longitude || 0) || 0,
-        delivery_lat: Number(order.shipping_address_snapshot?.gps?.split(',')[0] || 0) || 0,
-        delivery_lng: Number(order.shipping_address_snapshot?.gps?.split(',')[1] || 0) || 0,
         priority: 'normal',
+        pickup:{
+          lat: Number((order.store_data as any)?.address?.latitude || 0) || 0,
+          lng: Number((order.store_data as any)?.address?.longitude || 0) || 0,
+        },
+        dropoff:{
+          lat: Number(order.shipping_address_snapshot?.gps?.split(',')[0] || 0) || 0,
+          lng: Number(order.shipping_address_snapshot?.gps?.split(',')[1] || 0) || 0,
+        },
+        preparation_time: order.preparation_time,
+        payment_mode: order.payment_method === 'online' ? 'online' : 'cod',
+        payment_collected: order.payment_method === 'online' ? true : false,
         details: {
+          total_amount: order.total_amount,
           order_notes: order.instructions,
           items,
         },
@@ -1060,59 +1067,61 @@ export class InvoicesService {
 
     const orderDetail = await this.orderService.findOneLightweight(invoice.order.id)
 
+    let status : any= {status:newStatus}
     if(orderDetail?.order_through === 'tazty') {
       switch(newStatus) {
         case 'packed':
-          await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, { status: 'packed', preparation_time: orderDetail?.preparation_time, estimated_delivery_time: new Date(new Date().getTime() + 1000 * 60 * 30).toISOString()});
+          status = { status: 'packed', preparation_time: orderDetail?.preparation_time, estimated_delivery_time: new Date(new Date().getTime() + 1000 * 60 * 30).toISOString()};
           break;
         case 'agent-assigned':
-          await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, { status: 'agent-assigned', estimated_delivery_time: new Date(new Date().getTime() + 1000 * 60 * 30).toISOString()});
+          status = { status: 'agent-assigned', estimated_delivery_time: new Date(new Date().getTime() + 1000 * 60 * 30).toISOString()}
           break;
         case 'agent-enroute-restaurant':
-          await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, { status: 'agent-enroute-restaurant'});
+          status = { status: 'agent-enroute-restaurant'}
           break;
         case 'agent-arrived-restaurant':
-          await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, { status: 'agent-arrived-restaurant'});
+          status = { status: 'agent-arrived-restaurant'}
           break;
         case 'restaurant-delay':
-          await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, { status: 'restaurant-delay'});
+          status = { status: 'restaurant-delay'}
           break;
         case 'picked':
-          await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, { status: 'picked'});
+          status =  { status: 'picked'}
           break;
         case 'out-for-delivery':
-          await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, { status: 'out-for-delivery'});
+          status = { status: 'out-for-delivery'}
           break;
         case 'agent-enroute-to-customer':
-          await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, { status: 'agent-enroute-to-customer'});
+          status = { status: 'agent-enroute-to-customer'}
           break;
         case 'agent-nearby':
-          await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, { status: 'agent-nearby'});
+          status = { status: 'agent-nearby'}
           break;
         case 'traffic-delay':
-          await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, { status: 'traffic-delay'});
+          status = { status: 'traffic-delay'}
           break;
         case 'weather-delay':
-          await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, { status: 'weather-delay'});
+          status = { status: 'weather-delay'}
           break;
         case 'customer-delay':
-          await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, { status: 'customer-delay'});
+          status = { status: 'customer-delay'}
           break;
         case 'operational-delay':
-          await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, { status: 'operational-delay'});
+          status = { status: 'operational-delay'}
           break;
         case 'delivered':
-          await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, { status: 'delivered'});
+          status = { status: 'delivered'}
           break;
         case 'cancelled':
-          await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, { status: 'cancelled'});
+          status = { status: 'cancelled'}
           break;
         default:
           break;
       }
+      await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, status);
     }
 
-    return new ResponseDto(true, 'Invoice Status updated successfully', 200);
+    return new ResponseDto(true, 'Invoice Status updated successfully', 200, status);
   }
 
   async returnInvoice(returnInvoiceDto: ReturnInvoiceDto) {
