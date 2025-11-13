@@ -45,4 +45,9 @@ export class OndcController {
       return res.status(400).json({ success: false, message: error.message });
     }
   }
+
+  @Get('order-details')
+  async fetchOrderDetails(@Query() orderDetailsDto: any) {
+    return this.ondcService.fetchOrderDetails(orderDetailsDto.id);
+  }
 }

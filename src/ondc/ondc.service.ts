@@ -26,6 +26,10 @@ import { Model } from 'mongoose';
 import { OndcTransactionLog } from './schemas/ondc-transaction-log.schema';
 import { City } from './schemas/city.schema';
 import { Parser as Json2csvParser } from 'json2csv';
+import { Order } from 'src/orders/entities/order.entity';
+import { Invoice } from 'src/invoices/entities/invoice.entity';
+import { AuditLog } from 'src/audit-logs/entities/audit-log.entity';
+import { DtoFactory } from 'src/shared/mappers/factory.util';
 
 @Injectable()
 export class OndcService {
@@ -35,6 +39,15 @@ export class OndcService {
 
     @InjectRepository(Product)
     private readonly productRepository: Repository<Product>,
+
+    @InjectRepository(Order)
+    private readonly orderRepository: Repository<Order>,
+
+    @InjectRepository(Invoice)
+    private readonly invoiceRepository: Repository<Invoice>,
+
+    @InjectRepository(AuditLog)
+    private readonly auditLogRepository: Repository<AuditLog>,
 
     @InjectModel(OndcTransactionLog.name)
     private ondcTransactionLogModel: Model<OndcTransactionLog>,
@@ -438,5 +451,59 @@ export class OndcService {
 
   async getTransactionLogs(page: number = 1, limit: number = 10) {
     return await (this.ondcTransactionLogModel as any).paginate({}, { page, limit });
+  }
+
+  async fetchOrderDetails(orderId: string) {
+    if (!orderId) {
+      throw new BadRequestException('Order ID is required');
+    }
+
+    const normalizedOrderId = orderId.toString();
+
+    const order = await this.orderRepository.findOne({
+      where: { external_order_id: normalizedOrderId },
+      relations: [
+        'customer',
+        'order_items',
+        'order_items.product',
+        'order_items.product_variant',
+        'order_items.product_addon',
+      ],
+    });
+
+    if (!order) {
+      throw new NotFoundException('Order not found');
+    }
+
+    const invoices = await this.invoiceRepository.find({
+      where: { order: { id: order.id } },
+      relations: [
+        'order',
+        'order.customer',
+        'order.timeline',
+        'invoice_items',
+        'invoice_items.order_item',
+        'invoice_items.order_item.product',
+        'invoice_items.order_item.product_variant',
+        'invoice_items.order_item.product_addon',
+      ],
+      order: { created_at: 'DESC' },
+    });
+
+    const auditTrail = await this.auditLogRepository.find({
+      where: { order: { id: order.id } },
+      relations: ['invoice'],
+      order: { created_at: 'ASC' },
+    });
+
+    const orderPayload = DtoFactory.orderDto(order);
+    const invoicesPayload = await DtoFactory.invoiceDtoArray(invoices);
+    const auditTrailPayload = DtoFactory.auditLogDtoArray(auditTrail);
+
+    return new ResponseDto(true, 'Order details fetched successfully', 200, {
+      order: orderPayload,
+      invoices: invoicesPayload,
+      audit_trail: auditTrailPayload,
+    });
   }
 }

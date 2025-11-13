@@ -85,7 +85,8 @@ export class OrdersController {
   deliveryPartnerStatus(@Body() deliveryPartnerStatusDto: any) {
     console.log('Delivery partner Order status : '+JSON.stringify(deliveryPartnerStatusDto));
     logger.log('Delivery partner Order status : ', JSON.stringify(deliveryPartnerStatusDto));
-    return new ResponseDto(true, 'Delivery partner status updated successfully', 200);
+    // return new ResponseDto(true, 'Delivery partner status updated successfully', 200);
+    return this.ordersService.deliveryPartnerStatus(deliveryPartnerStatusDto);
   }
 
   @Post('webhook/delivery-partner/rider-status')

@@ -978,9 +978,9 @@ export class InvoicesService {
 
       // Define allowed transitions for each normal status
       const allowedTransitions = {
-        'billed': ['packed'],
+        'billed': ['packed','agent-assigned','picked', 'out-for-delivery', 'delivered'],
         'packed': ['agent-assigned', 'picked', 'out-for-delivery', 'delivered'],
-        'agent-assigned': ['picked', 'out-for-delivery', 'delivered'],
+        'agent-assigned': ['packed','picked', 'out-for-delivery', 'delivered'],
         'picked': ['out-for-delivery', 'delivered'],
         'out-for-delivery': ['delivered'],
         'delivered': [], // No transitions allowed from delivered
