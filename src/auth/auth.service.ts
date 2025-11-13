@@ -36,7 +36,7 @@ export class AuthService {
 
   async userLogin(userLoginDto: UserLoginDto, orgCode: string) {
 
-    if(!this.usersService.verifyPasswordStrength(userLoginDto.password).isValid) {
+    if (!this.usersService.verifyPasswordStrength(userLoginDto.password).isValid) {
       throw new ResponseDto(false, this.usersService.verifyPasswordStrength(userLoginDto.password).message || 'Password does not meet security requirements', 400);
     }
 
@@ -85,7 +85,7 @@ export class AuthService {
       const user = verifyRefreshToken(refreshTokenDto.refresh_token) as any;
       if (user.stores.length === 0 && [3, 4].includes(user.roles[0])) {
         throw new ResponseDto(false, 'Access denied. User does not belong to any store. Please contact the support team.', 400);
-      }else{
+      } else {
         return new ResponseDto(true, 'Token updated', 200, {
           accessToken: generateAccessToken({
             id: user.id,
@@ -200,7 +200,7 @@ export class AuthService {
       );
     }
 
-    if(!this.usersService.verifyPasswordStrength(resetPasswordDto.new_password).isValid) {
+    if (!this.usersService.verifyPasswordStrength(resetPasswordDto.new_password).isValid) {
       throw new ResponseDto(
         false,
         this.usersService.verifyPasswordStrength(resetPasswordDto.new_password).message || 'Password does not meet security requirements',
@@ -222,6 +222,7 @@ export class AuthService {
     }
 
     const hashedPassword = await bcrypt.hash(resetPasswordDto.new_password, 10);
+  
     await this.usersService.update(user.id, {
       password: hashedPassword,
       reset_token: '',

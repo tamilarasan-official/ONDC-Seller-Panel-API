@@ -31,9 +31,11 @@ import { StoreStateController } from './store-state.controller';
 import { StoreStatusOverride } from './entities/store-status-override.entity';
 import { StoreOperationalState } from './entities/store-operational-state.entity';
 import { StoreOutboxEvent } from './entities/store-outbox-event.entity';
+import { StoreWebhookOutbox } from './entities/store-webhook-outbox.entity';
 import { StoreEventsPublisher } from './publishers/store-events.publisher';
 import { StoreOutboxService } from './outbox/store-outbox.service';
 import { StoreStateSchedulerWorker } from './schedulers/store-state-scheduler.worker';
+import { StoreWebhookOutboxWorker } from './schedulers/store-webhook-outbox.worker';
 
 @Module({
   imports: [
@@ -62,6 +64,7 @@ import { StoreStateSchedulerWorker } from './schedulers/store-state-scheduler.wo
       StoreStatusOverride,
       StoreOperationalState,
       StoreOutboxEvent,
+      StoreWebhookOutbox,
     ]),
     UsersModule,
   ],
@@ -75,6 +78,7 @@ import { StoreStateSchedulerWorker } from './schedulers/store-state-scheduler.wo
     StoreEventsPublisher,
     StoreOutboxService,
     StoreStateSchedulerWorker,
+    StoreWebhookOutboxWorker,
   ],
   exports: [StoresService, StoreStateService],
 })

@@ -2,8 +2,7 @@ import { Expose } from 'class-transformer';
 import { Category } from 'src/category/entities/category.entity';
 import { FieldAttribute } from 'src/field-attribute/entities/field-attribute.entity';
 import { Product } from 'src/products/entities/product.entity';
-import { Column, Entity, OneToMany, PrimaryGeneratedColumn } from 'typeorm';
-import { ManyToOne } from 'typeorm';
+import { Column, Entity, OneToMany, PrimaryGeneratedColumn, RelationId, ManyToOne } from 'typeorm';
 import { ProductCategoryAttribute } from './product-category-attribute.entity';
 import { Store } from 'src/stores/entities/store.entity';
 
@@ -80,6 +79,9 @@ export class ProductCategory {
     nullable: true,
   })
   store?: Store;
+
+  @RelationId((productCategory: ProductCategory) => productCategory.store)
+  storeId?: number | null;
 
   @Column({ type: 'int', default: 0, nullable: false })
   sequence: number;
