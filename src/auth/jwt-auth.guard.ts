@@ -28,6 +28,10 @@ export class JwtAuthGuard implements CanActivate {
       { method: 'POST', pattern: /^\/ondc\/delivery_charges(\/|$)/ },
       { method: 'GET', pattern: /^\/ondc\/transactions(\/|$)/ },
       { method: 'POST', pattern: /^\/users\/request-account-deletion(\/|$)/ },
+      { method: 'POST', pattern: /^\/orders\/webhook\/delivery-partner\/status(\/|$)/ },
+      { method: 'POST', pattern: /^\/orders\/webhook\/delivery-partner\/rider-status(\/|$)/ },
+      { method: 'POST', pattern: /^\/orders\/webhook\/delivery-partner\/location-status(\/|$)/ },
+      { method: 'GET', pattern: /^\/ondc\/order-details(\/|$)/ },
     ];
     if (
       openRoutes.some((route) => {

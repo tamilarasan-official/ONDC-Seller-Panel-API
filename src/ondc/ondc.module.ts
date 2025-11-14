@@ -6,11 +6,14 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { Store } from 'src/stores/entities/store.entity';
 import { Product } from 'src/products/entities/product.entity';
+import { Order } from 'src/orders/entities/order.entity';
+import { Invoice } from 'src/invoices/entities/invoice.entity';
+import { AuditLog } from 'src/audit-logs/entities/audit-log.entity';
 import { OndcTransactionLog, OndcTransactionLogSchema } from './schemas/ondc-transaction-log.schema';
 import { City, CitySchema } from './schemas/city.schema';
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Store, Product]),
+    TypeOrmModule.forFeature([Store, Product, Order, Invoice, AuditLog]),
     MongooseModule.forRootAsync({
       imports: [ConfigModule],
       useFactory: async (configService: ConfigService) => {

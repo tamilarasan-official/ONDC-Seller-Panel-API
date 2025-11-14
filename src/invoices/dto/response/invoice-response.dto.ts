@@ -44,6 +44,9 @@ export class InvoiceResponseDto {
   is_from_buyer: boolean;
   timeline: AuditLogResponseDto[];
   preparation_time?: string;
+  delivery_reference_id?: string;
+  tracking_id?: string;
+  agent_details?: any;
 }
 
 export class InvoiceItemResponseDto {
@@ -87,4 +90,7 @@ export class InvoiceListResponseDto {
   items: InvoiceItemResponseDto[];
   cancel_reason?: OrderCancelReasonResponseDto | null;
   preparation_time?: string;
+  delivery_reference_id?: string;
+  tracking_id?: string;
+  agent_details?: any;
 }

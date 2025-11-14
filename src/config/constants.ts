@@ -174,4 +174,5 @@ export const FOOD_TYPES: FoodType[] = [
   { id: 'non-veg', value: 'Non Veg' },
   { id: 'egg', value: 'Egg' },
   { id: 'veg-and-non-veg', value: 'Veg and Non-Veg' },
+  { id: 'pure-veg', value: 'Pure Veg' },
 ];

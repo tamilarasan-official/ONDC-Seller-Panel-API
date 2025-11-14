@@ -7,6 +7,7 @@ import {
   Param,
   Delete,
   Query,
+  Logger,
 } from '@nestjs/common';
 import { OrdersService } from './orders.service';
 import { CreateOrderDto } from './dto/create-order.dto';
@@ -17,6 +18,9 @@ import {
   ReturnInvoiceDto,
 } from './dto/generate-invoice.dto';
 import { DeliveryPartnerStatusDto } from './dto/delivery-partner-status.dto';
+import { ResponseDto } from 'src/shared/response.dto';
+
+const logger = new Logger('OrdersController');
 
 @Controller('orders')
 export class OrdersController {
@@ -72,9 +76,31 @@ export class OrdersController {
     return this.ordersService.preparationTime(preparationTimeDto);
   }
 
+  // @Post('webhook/delivery-partner/status')
+  // deliveryPartnerStatus(@Body() deliveryPartnerStatusDto: DeliveryPartnerStatusDto) {
+  //   return this.ordersService.deliveryPartnerStatus(deliveryPartnerStatusDto);
+  // }
+
   @Post('webhook/delivery-partner/status')
-  deliveryPartnerStatus(@Body() deliveryPartnerStatusDto: DeliveryPartnerStatusDto) {
+  deliveryPartnerStatus(@Body() deliveryPartnerStatusDto: any) {
+    console.log('Delivery partner Order status : '+JSON.stringify(deliveryPartnerStatusDto));
+    logger.log('Delivery partner Order status : ', JSON.stringify(deliveryPartnerStatusDto));
+    // return new ResponseDto(true, 'Delivery partner status updated successfully', 200);
     return this.ordersService.deliveryPartnerStatus(deliveryPartnerStatusDto);
+  }
+
+  @Post('webhook/delivery-partner/rider-status')
+  deliveryPartnerRiderStatus(@Body() deliveryPartnerStatusDto: any) {
+    console.log('Tazty Rider status : '+JSON.stringify(deliveryPartnerStatusDto));
+    logger.log('Tazty Rider status : ', JSON.stringify(deliveryPartnerStatusDto));
+    return new ResponseDto(true, 'Delivery partner status updated successfully', 200);
+  }
+
+  @Post('webhook/delivery-partner/location-status')
+  deliveryPartnerRiderLocationStatus(@Body() deliveryPartnerStatusDto: any) {
+    console.log('Tazty Rider status : '+JSON.stringify(deliveryPartnerStatusDto));
+    logger.log('Tazty Rider location status : ', JSON.stringify(deliveryPartnerStatusDto));
+    return new ResponseDto(true, 'Delivery partner status updated successfully', 200);
   }
 
 }
