@@ -1581,6 +1581,10 @@ export class StoresService {
         await this.storeAddressRepository.save(store.address);
       }
 
+      if(updateStoreDto.fssai_no){
+        store.fssai_no=updateStoreDto.fssai_no
+      }
+
       // Update Config
       if (updateStoreDto.config) {
         const storeConfig =

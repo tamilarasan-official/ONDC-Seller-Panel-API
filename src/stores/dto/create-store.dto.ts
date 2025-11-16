@@ -522,7 +522,6 @@ export class CreateStoreDto {
   aadhar_no?: string;
 
   @IsOptional()
-
   store_type?: string;
 
   @IsOptional()
