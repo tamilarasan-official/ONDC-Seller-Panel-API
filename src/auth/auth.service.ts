@@ -62,6 +62,13 @@ export class AuthService {
         400,
       );
 
+    await this.userRepository
+      .createQueryBuilder()
+      .update(User)
+      .set({ last_login_at: new Date() })
+      .where("id = :id", { id: user.id })
+      .execute();
+
     const payload = {
       id: user.id,
       email: user.email,
@@ -222,7 +229,7 @@ export class AuthService {
     }
 
     const hashedPassword = await bcrypt.hash(resetPasswordDto.new_password, 10);
-  
+
     await this.usersService.update(user.id, {
       password: hashedPassword,
       reset_token: '',
