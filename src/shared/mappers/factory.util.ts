@@ -674,6 +674,7 @@ export class DtoFactory {
           .filter((store) => store !== undefined && store !== null),
       ),
       status: user.status,
+      last_login_at: user.last_login_at
     };
   }
 
