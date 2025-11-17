@@ -93,7 +93,8 @@ export class OrdersController {
   deliveryPartnerRiderStatus(@Body() deliveryPartnerStatusDto: any) {
     console.log('Tazty Rider status : '+JSON.stringify(deliveryPartnerStatusDto));
     logger.log('Tazty Rider status : ', JSON.stringify(deliveryPartnerStatusDto));
-    return new ResponseDto(true, 'Delivery partner status updated successfully', 200);
+
+    return this.ordersService.deliveryPartnerRiderStatus(deliveryPartnerStatusDto);
   }
 
   @Post('webhook/delivery-partner/location-status')

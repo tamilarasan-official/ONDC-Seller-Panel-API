@@ -1625,4 +1625,92 @@ export class OrdersService {
     }
   }
 
+  async deliveryPartnerRiderStatus(deliveryPartnerRiderStatusDto: any) {
+    try {
+      const {
+        order_id:delivery_reference_id,
+        external_ref,
+        rider:agent_details,
+        timestamps,
+        tracking_url,
+        estimated_pickup_at,
+        estimated_delivery_time,
+        delay_reason,
+        pickup_code,
+        delivery_code
+      } = deliveryPartnerRiderStatusDto.data;
+
+      let status : string;
+
+
+      const order = await this.orderRepository.findOne({
+        where: { id: external_ref, order_through: 'tazty' },
+        relations: ['invoices', 'store'],
+      });
+
+      if (!order) {
+        return new ResponseDto(false, `Order with external_ref ${external_ref} not found`, 404);
+      }
+      
+      const invoice = await this.invoiceRepository.findOne({
+        where: {
+          order: { id: order.id },
+          type: 'bill',
+          delivery_reference_id: delivery_reference_id
+            ? String(delivery_reference_id)
+            : undefined,
+        },
+      });
+
+      if (!invoice) {
+        return new ResponseDto(false, `Invoice with delivery reference id ${String(delivery_reference_id)} not found`, 404);
+      }
+
+      agent_details.estimated_pickup_at = estimated_pickup_at;
+      agent_details.estimated_delivery_time = estimated_delivery_time;
+
+      invoice.agent_details = agent_details;
+      
+      await this.invoiceRepository.save(invoice);
+
+      if(!invoice?.agent_details){
+        status = 'assigned';
+      }else{
+        return new ResponseDto(false, `Unknown rider partner status`, 400);
+      }
+
+      // Map delivery partner status to our invoice status
+      const statusMapping: Record<string, string> = {
+        'assigned': 'agent-assigned', // avail
+        'agent-enroute-restaurant': 'agent-assigned',
+        'agent-arrived-restaurant': 'agent-assigned',
+        'restaurant-delay': 'agent-assigned',
+        'picked_up': 'picked', // avail
+        'out-for-delivery': 'out-for-delivery',
+        'agent-enroute-to-customer': 'out-for-delivery',
+        'agent-nearby': 'out-for-delivery',
+        'traffic-delay': 'out-for-delivery',
+        'weather-delay': 'out-for-delivery',
+        'customer-delay': 'out-for-delivery',
+        'operational-delay': 'out-for-delivery',
+        'delivered': 'delivered', // avail
+        'cancelled': 'cancelled',
+      };
+
+      const mappedStatus = statusMapping[status];
+
+      await this.invoiceService.updateInvoiceStatus(invoice.id, { status: mappedStatus });
+
+
+      return new ResponseDto(true, 'Delivery partner rider status updated successfully', 200, {
+        order_id: order.id,
+        invoice_id: invoice.id,
+        status: mappedStatus
+      });
+    } catch (error) {
+      console.error('Error updating delivery partner rider status:', error);
+      return new ResponseDto(false, error?.message || 'Failed to update delivery partner rider status', 500);
+    }
+  }
+
 }

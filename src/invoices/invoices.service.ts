@@ -1220,43 +1220,43 @@ export class InvoicesService {
           status = { status: 'packed', preparation_time: orderDetail?.preparation_time, estimated_delivery_time: new Date(new Date().getTime() + 1000 * 60 * 30).toISOString()};
           break;
         case 'agent-assigned':
-          status = { status: 'agent-assigned', estimated_delivery_time: new Date(new Date().getTime() + 1000 * 60 * 30).toISOString()}
+          status = { status: 'agent-assigned', estimated_delivery_time: new Date(new Date().getTime() + 1000 * 60 * 30).toISOString(), agent_details: invoice?.agent_details}
           break;
         case 'agent-enroute-restaurant':
-          status = { status: 'agent-enroute-restaurant'}
+          status = { status: 'agent-enroute-restaurant',agent_details: invoice?.agent_details}
           break;
         case 'agent-arrived-restaurant':
-          status = { status: 'agent-arrived-restaurant'}
+          status = { status: 'agent-arrived-restaurant',agent_details: invoice?.agent_details}
           break;
         case 'restaurant-delay':
-          status = { status: 'restaurant-delay'}
+          status = { status: 'restaurant-delay',agent_details: invoice?.agent_details}
           break;
         case 'picked':
-          status =  { status: 'picked'}
+          status =  { status: 'picked', agent_details: invoice?.agent_details}
           break;
         case 'out-for-delivery':
-          status = { status: 'out-for-delivery'}
+          status = { status: 'out-for-delivery',agent_details: invoice?.agent_details}
           break;
         case 'agent-enroute-to-customer':
-          status = { status: 'agent-enroute-to-customer'}
+          status = { status: 'agent-enroute-to-customer',agent_details: invoice?.agent_details}
           break;
         case 'agent-nearby':
-          status = { status: 'agent-nearby'}
+          status = { status: 'agent-nearby',agent_details: invoice?.agent_details}
           break;
         case 'traffic-delay':
-          status = { status: 'traffic-delay'}
+          status = { status: 'traffic-delay',agent_details: invoice?.agent_details}
           break;
         case 'weather-delay':
-          status = { status: 'weather-delay'}
+          status = { status: 'weather-delay',agent_details: invoice?.agent_details}
           break;
         case 'customer-delay':
-          status = { status: 'customer-delay'}
+          status = { status: 'customer-delay',agent_details: invoice?.agent_details}
           break;
         case 'operational-delay':
-          status = { status: 'operational-delay'}
+          status = { status: 'operational-delay',agent_details: invoice?.agent_details}
           break;
         case 'delivered':
-          status = { status: 'delivered'}
+          status = { status: 'delivered',agent_details: invoice?.agent_details}
           break;
         case 'cancelled':
           status = { status: 'cancelled'}
