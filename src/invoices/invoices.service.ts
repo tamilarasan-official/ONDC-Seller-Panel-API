@@ -42,6 +42,7 @@ const logger = new AppLoggerService();
 
 @Injectable()
 export class InvoicesService {
+  private readonly logger = new Logger(InvoicesService.name);
   constructor(
     @InjectRepository(Order)
     private readonly orderRepository: Repository<Order>,
@@ -79,6 +80,7 @@ export class InvoicesService {
   ) { }
 
   async generate(generateInvoiceDto: GenerateInvoiceDto) {
+    this.logger.log("generateInvoiceDto", JSON.stringify(generateInvoiceDto));
     const { order_id, items, cancel_reason_id, type, preparation_time } = generateInvoiceDto;
 
     const order = await this.orderRepository.findOne({
@@ -127,6 +129,11 @@ export class InvoicesService {
         );
         return sum + (invoiceItem ? invoiceItem.quantity : 0);
       }, 0);
+
+      this.logger.log(`Item Id : ${item.item_id} - ${orderItem.quantity} - ${item.quantity} - ${totalInvoicedQuantity}`, orderItem.quantity);
+      this.logger.log("item.quantity", item.quantity);
+      this.logger.log("totalInvoicedQuantity", totalInvoicedQuantity);
+
       if (item.quantity + totalInvoicedQuantity > orderItem.quantity) {
         throw new ResponseDto(
           false,
@@ -136,6 +143,7 @@ export class InvoicesService {
         );
       }
     }
+    this.logger.log("proceeding to generate invoice");
 
     try {
       await this.dataSource.transaction(async (manager) => {
@@ -210,8 +218,11 @@ export class InvoicesService {
 
       });
 
+      this.logger.log("invoice generated successfully");
+
       return new ResponseDto(true, 'Invoice generated successfully', 201, []);
     } catch (err) {
+      this.logger.error("invoice generation failed", err);
       return new ResponseDto(
         false,
         err.message || 'Invoice generation failed',

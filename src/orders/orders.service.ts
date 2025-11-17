@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
   forwardRef,
 } from '@nestjs/common';
@@ -37,10 +38,12 @@ import { MailService } from 'src/shared/mail.service';
 import { NotificationsService } from 'src/notifications/notifications.service';
 import { StoreConfig } from 'src/stores/entities/store-config.entity';
 import { OrderSettlement, SettledByType } from 'src/settlements/entities/order-settlement.entity';
+
 @Injectable()
 export class OrdersService {
   // Customer matching configuration
   private static readonly CUSTOMER_NAME_SIMILARITY_THRESHOLD = 0.8;
+  private readonly logger = new Logger(OrdersService.name);
   constructor(
     @InjectRepository(Product)
     private readonly productRepository: Repository<Product>,
@@ -1141,10 +1144,13 @@ export class OrdersService {
   }
 
   async generateInvoice(generateInvoiceDto: GenerateInvoiceDto) {
+    this.logger.log("generateInvoiceDto", JSON.stringify(generateInvoiceDto));
+
     const order = await this.orderRepository.findOne({
       where: { id: generateInvoiceDto.order_id },
       relations: ['order_items'],
     });
+
     if (!order) {
       throw new ResponseDto(
         false,
@@ -1163,6 +1169,8 @@ export class OrdersService {
         400,
       );
     }
+
+    this.logger.log("proceeding to generate invoice");
 
     const invoice = await this.invoiceService.generate(generateInvoiceDto);
 
