@@ -127,4 +127,11 @@ export class UsersController {
   getUserDeletionRequests(@Req() req) {
     return this.usersService.getUserDeletionRequests(req.user.id);
   }
+
+  @Post(':id/password-resend')
+  async resendPassword(
+    @Param('id') userId: number,
+  ) {
+    return await this.usersService.passwordResend(userId);
+  }
 }
