@@ -1621,11 +1621,11 @@ export class OrdersService {
       agent_details.status_history=status_history;
       agent_details.timestamps=timestamps;
 
-     const updatedInvoice = await this.invoiceService.updateInvoiceStatus(invoice.id, { status: mappedStatus });
-    if(updatedInvoice.success){
+     const updatedInvoiceResponse = await this.invoiceService.updateInvoiceStatus(invoice.id, { status: mappedStatus });
+    if(updatedInvoiceResponse.success){
       invoice.status = mappedStatus;
     }else{
-      return new ResponseDto(false, updatedInvoice.message, updatedInvoice.statusCode);
+      return new ResponseDto(false, updatedInvoiceResponse.message, updatedInvoiceResponse.statusCode, updatedInvoiceResponse.data);
     }
       // Update invoice with additional delivery partner data if provided
       if (delivery_reference_id && invoice.delivery_reference_id !== delivery_reference_id.toString()) {
