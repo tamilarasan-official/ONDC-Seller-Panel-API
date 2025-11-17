@@ -920,7 +920,7 @@ export class UsersService {
     };
   }
 
-  async passwordResend(userId: number) {
+  async passwordResend(userId: number, orgCode: any) {
     const user = await this.userRepository.findOne({ where: { id: userId } });
 
     if (!user) {
@@ -937,13 +937,14 @@ export class UsersService {
     user.password = hashedPassword;
     await this.userRepository.save(user);
 
-    const baseUrl = `${process.env.FRONTEND_URL}`;
+    const frontendUrl = orgCode === 'valar' ? this.configService.get('VALAR_FRONTEND_URL') : this.configService.get('TAZTY_FRONTEND_URL');
+
     setImmediate(() => {
       this.mailService
         .userCreation(user.email, {
           email: user.email,
           password: plainPassword,
-          loginUrl: baseUrl,
+          loginUrl: frontendUrl,
         })
         .catch((err) => {
           console.error('Error sending store creation email:', err.message);
