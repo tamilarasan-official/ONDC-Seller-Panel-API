@@ -1566,6 +1566,10 @@ export class StoresService {
       } = updateStoreDto;
       Object.assign(store, filteredUpdateDto);
 
+      if (address?.fssai_no) {
+        store.fssai_no = address.fssai_no;
+      }
+
       await this.storeRepository.save(store);
 
       // Update Address (single address relationship)

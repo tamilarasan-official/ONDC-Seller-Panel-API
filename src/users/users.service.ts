@@ -919,4 +919,39 @@ export class UsersService {
       updated_at: request.updated_at
     };
   }
+
+  async passwordResend(userId: number) {
+    const user = await this.userRepository.findOne({ where: { id: userId } });
+
+    if (!user) {
+      throw new BadRequestException('User not found');
+    }
+
+    if (user.status === 'active' && user.last_login_at) {
+      throw new BadRequestException('User has already logged in, cannot resend password');
+    }
+
+    const plainPassword = this.generateSecurePassword(6);
+    const hashedPassword = await bcrypt.hash(plainPassword, 10);
+
+    user.password = hashedPassword;
+    await this.userRepository.save(user);
+
+    const baseUrl = `${process.env.FRONTEND_URL}`;
+    setImmediate(() => {
+      this.mailService
+        .userCreation(user.email, {
+          email: user.email,
+          password: plainPassword,
+          loginUrl: baseUrl,
+        })
+        .catch((err) => {
+          console.error('Error sending store creation email:', err.message);
+        });
+    });
+    return {
+      success: true,
+      message: 'Password resent successfully',
+    };
+  }
 }
