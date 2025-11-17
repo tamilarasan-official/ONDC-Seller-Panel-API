@@ -1556,6 +1556,8 @@ export class OrdersService {
         delivery_code
       } = deliveryPartnerStatusDto.data;
 
+      this.logger.log('Delivery partner status Initiated');
+
       if(status === 'assigned' && !agent_details){
         return new ResponseDto(false, 'Agent details are required for assigned status', 400);
       }
@@ -1611,7 +1613,7 @@ export class OrdersService {
       };
 
       const mappedStatus = statusMapping[status];
-
+      this.logger.log('Mapped status : '+mappedStatus);
       if (!mappedStatus) {
         return new ResponseDto(false, `Unknown delivery partner status: ${status}`, 400);
       }
@@ -1668,6 +1670,8 @@ export class OrdersService {
         pickup_code,
         delivery_code
       } = deliveryPartnerRiderStatusDto.data;
+
+      this.logger.log('Delivery partner rider status Initiated');
 
       let status : string | null = null;
 
