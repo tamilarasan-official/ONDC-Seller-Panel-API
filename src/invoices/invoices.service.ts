@@ -81,75 +81,109 @@ export class InvoicesService {
 
   async generate(generateInvoiceDto: GenerateInvoiceDto) {
     this.logger.log("generateInvoiceDto", JSON.stringify(generateInvoiceDto));
-    const { order_id, items, cancel_reason_id, type, preparation_time } = generateInvoiceDto;
+    const { order_id, items, cancel_reason_id, type, preparation_time, cancel_entire_order } = generateInvoiceDto;
 
-    const order = await this.orderRepository.findOne({
-      where: { id: order_id },
-      relations: ['order_items'],
-    });
-
-    if (!order) {
-      throw new ResponseDto(false, 'Order not found', 404, []);
+    // Basic validation outside transaction
+    if (!items && !cancel_entire_order) {
+      throw new ResponseDto(false, 'Items are required when cancel_entire_order is false', 400, []);
     }
-
-    const existingInvoices = await this.invoiceRepository.find({
-      where: { order: { id: order.id }, type: In(['bill', 'cancel']) },
-      relations: ['invoice_items', 'invoice_items.order_item'],
-    });
-
-    if(preparation_time) {
-      order.preparation_time = preparation_time;
-    }
-
-    for (const item of items) {
-      const orderItem = order.order_items.find(
-        (detail) => detail.id === item.item_id,
-      );
-      if (!orderItem) {
-        return new ResponseDto(false, `Invalid Item: ${item.item_id}`, 404, []);
-      }
-
-      const { product, variant, addon } = await this.fetchProduct(
-        String(item.product_id),
-      );
-
-      if (type === 'cancel') {
-        if (!orderItem.is_cancellable) {
-          throw new ResponseDto(
-            false,
-            `Product with id ${item.product_id} is not cancellable`,
-            400,
-          );
-        }
-      }
-
-      const totalInvoicedQuantity = existingInvoices.reduce((sum, invoice) => {
-        const invoiceItem = invoice.invoice_items.find(
-          (invItem) => invItem.order_item.id === item.item_id,
-        );
-        return sum + (invoiceItem ? invoiceItem.quantity : 0);
-      }, 0);
-
-      this.logger.log(`Item Id : ${item.item_id} - ${orderItem.quantity} - ${item.quantity} - ${totalInvoicedQuantity}`, orderItem.quantity);
-      this.logger.log("item.quantity", item.quantity);
-      this.logger.log("totalInvoicedQuantity", totalInvoicedQuantity);
-
-      if (item.quantity + totalInvoicedQuantity > orderItem.quantity) {
-        throw new ResponseDto(
-          false,
-          `Total quantity for item ${item.item_id} exceeds available quantity`,
-          400,
-          [],
-        );
-      }
-    }
-    this.logger.log("proceeding to generate invoice");
 
     try {
       await this.dataSource.transaction(async (manager) => {
         const invoiceRepo = manager.getRepository(Invoice);
         const invoiceItemRepo = manager.getRepository(InvoiceItem);
         const orderItemRepo = manager.getRepository(OrderItem);
+        const orderRepo = manager.getRepository(Order);
+
+        // Lock the order row first (without relations) to prevent concurrent invoice creation
+        const orderLocked = await orderRepo
+          .createQueryBuilder('order')
+          .where('order.id = :id', { id: order_id })
+          .setLock('pessimistic_write')
+          .getOne();
+
+        if (!orderLocked) {
+          throw new ResponseDto(false, 'Order not found', 404, []);
+        }
+
+        // Load relations after locking
+        const order = await orderRepo.findOne({
+          where: { id: order_id },
+          relations: ['order_items', 'order_items.product'],
+        });
+
+        if (!order) {
+          throw new ResponseDto(false, 'Order not found', 404, []);
+        }
+
+        // Re-fetch existing invoices inside transaction after locking
+        const existingInvoices = await invoiceRepo.find({
+          where: { order: { id: order.id }, type: In(['bill', 'cancel']) },
+          relations: ['invoice_items', 'invoice_items.order_item'],
+        });
+
+        if(preparation_time) {
+          order.preparation_time = preparation_time;
+        }
+
+        // Validate items inside transaction (after locking)
+        if (items && items.length > 0) {
+          for (const item of items) {
+            const orderItem = order.order_items.find(
+              (detail) => detail.id === item.item_id,
+            );
+            if (!orderItem) {
+              throw new ResponseDto(false, `Invalid Item: ${item.item_id}`, 404, []);
+            }
+
+            const { product, variant, addon } = await this.fetchProduct(
+              String(item.product_id),
+            );
+
+            if (type === 'cancel') {
+              if (!orderItem.is_cancellable) {
+                throw new ResponseDto(
+                  false,
+                  `Product with id ${item.product_id} is not cancellable`,
+                  400,
+                );
+              }
+            }
+
+            const totalInvoicedQuantity = existingInvoices.reduce((sum, invoice) => {
+              const invoiceItem = invoice.invoice_items.find(
+                (invItem) => invItem.order_item.id === item.item_id,
+              );
+              return sum + (invoiceItem ? invoiceItem.quantity : 0);
+            }, 0);
+
+            this.logger.log(`Item Id : ${item.item_id} - ${orderItem.quantity} - ${item.quantity} - ${totalInvoicedQuantity}`, orderItem.quantity);
+            this.logger.log("item.quantity", item.quantity);
+            this.logger.log("totalInvoicedQuantity", totalInvoicedQuantity);
+
+            if (item.quantity + totalInvoicedQuantity > orderItem.quantity) {
+              throw new ResponseDto(
+                false,
+                `Total quantity for item ${item.item_id} exceeds available quantity`,
+                400,
+                [],
+              );
+            }
+          }
+        } else if (cancel_entire_order && type === 'cancel') {
+          // Handle cancel entire order - validate all items can be cancelled
+          for (const orderItem of order.order_items) {
+            if (!orderItem.is_cancellable) {
+              throw new ResponseDto(
+                false,
+                `Product with id ${orderItem.product?.id || orderItem.id} is not cancellable`,
+                400,
+              );
+            }
+          }
+        }
+
+        this.logger.log("proceeding to generate invoice");
 
         const invoice = invoiceRepo.create();
         invoice.order = order;
@@ -179,7 +213,13 @@ export class InvoicesService {
 
         const savedInvoice = await invoiceRepo.save(invoice);
         const deliveryItems : { name: string, qty: number, price: number }[] = [];
-        for (const item of items) {
+        
+        // Handle items - either from items array or all order items if cancel_entire_order
+        const itemsToProcess = cancel_entire_order && type === 'cancel'
+          ? order.order_items.map(oi => ({ item_id: oi.id, product_id: oi.product?.id || oi.fid, quantity: oi.quantity }))
+          : items || [];
+
+        for (const item of itemsToProcess) {
           const orderItem = await orderItemRepo.findOne({
             where: { id: item.item_id },
           });

@@ -1184,8 +1184,13 @@ export class OrdersService {
       throw new Error(`Error updating order status`);
     }
 
+    // Handle items update - either from items array or all order items if cancel_entire_order
+    const itemsToUpdate = generateInvoiceDto.cancel_entire_order && generateInvoiceDto.type === 'cancel'
+      ? order.order_items.map(oi => ({ item_id: oi.id, quantity: oi.quantity }))
+      : generateInvoiceDto.items || [];
+
     await Promise.all(
-      generateInvoiceDto.items.map(async (item) => {
+      itemsToUpdate.map(async (item) => {
         const orderItem = order.order_items.find(
           (detail) => detail.id === item.item_id,
         );
