@@ -11,10 +11,12 @@ import {
   UseGuards,
   Req,
   BadRequestException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { DashboardService } from './dashboard.service';
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 import { CreateDashboardDto } from './dto/create-dashboard.dto';
+import { UserRole } from 'src/config/constants';
 
 @Controller('dashboard')
 export class DashboardController {
@@ -95,4 +97,21 @@ export class DashboardController {
   async getKpiSummary(@Req() req: any, @Query('filter') filter = 'this_month') {
     return this.dashboardService.getKpiSummary(req.user, filter);
   }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('overall')
+  async getOverallKpiSummary(@Req() req: any, @Query('filter') filter = 'this_month') {
+    const user = req.user;
+    const orgCode = req.headers['org-code'] || '';
+    if(user.roles.includes(UserRole.SuperAdmin) || user.roles.includes(UserRole.SuperUser)) {
+      return this.dashboardService.getKpiSummary(user, filter, orgCode);
+    }
+    else if(user.roles.includes(UserRole.StoreAdmin)) {
+      return this.dashboardService.getStoreAdminKpiSummary(user, filter, orgCode);
+    }
+    else {
+      throw new ForbiddenException('You are not authorized to access this resource');
+    }
+  }
+
 }

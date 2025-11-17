@@ -185,7 +185,7 @@ export class UsersService {
     return { isValid: true };
   }
 
-  async create(createUserDto: CreateUserDto) {
+  async create(createUserDto: CreateUserDto, orgCode: string) {
     // Generate secure password: 6 chars, 1 uppercase, 1 number, 1 special char
     const plainPassword = this.generateSecurePassword(6);
     const hashedPassword = await bcrypt.hash(plainPassword, 10);
@@ -243,7 +243,7 @@ export class UsersService {
       }
     }
 
-    const frontendUrl = this.configService.get('FRONTEND_URL');
+    const frontendUrl = orgCode === 'valar' ? this.configService.get('VALAR_FRONTEND_URL') : this.configService.get('TAZTY_FRONTEND_URL');
 
     setImmediate(() => {
       this.mailService

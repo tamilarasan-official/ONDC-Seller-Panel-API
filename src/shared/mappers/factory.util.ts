@@ -464,6 +464,9 @@ export class DtoFactory {
       is_from_buyer: invoice.is_from_buyer,
       timeline: this.auditLogDtoArray(invoice.order.timeline),
       preparation_time: invoice.preparation_time,
+      delivery_reference_id: invoice.delivery_reference_id,
+      tracking_id: invoice.tracking_id,
+      agent_details: invoice.agent_details,
     };
   }
 
@@ -504,6 +507,9 @@ export class DtoFactory {
       total_amount: summary.total,
       cancel_reason: this.orderCancelReasonDto(invoice.cancel_reason),
       preparation_time: invoice.preparation_time,
+      delivery_reference_id: invoice.delivery_reference_id,
+      tracking_id: invoice.tracking_id,
+      agent_details: invoice.agent_details,
     };
   }
 

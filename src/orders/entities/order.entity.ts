@@ -33,7 +33,15 @@ export class Order {
   store: Store;
 
   @Column({ type: 'jsonb', nullable: false })
-  store_data: object;
+  store_data: {
+    id: number;
+    name: string;
+    logo: string | null;
+    gst_no: string | null;
+    fssai_no: string | null;
+    address: any;
+    gst_inclusive: boolean;
+  };
 
   @ManyToOne(() => Customer, (customer) => customer.orders, {
     nullable: false,
