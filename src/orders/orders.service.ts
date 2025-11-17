@@ -1640,7 +1640,11 @@ export class OrdersService {
         delivery_code
       } = deliveryPartnerRiderStatusDto.data;
 
-      let status : string;
+      let status : string | null = null;
+
+      if(deliveryPartnerRiderStatusDto.event === 'rider.assigned'){
+        status = 'assigned';
+      }
 
 
       const order = await this.orderRepository.findOne({
@@ -1667,17 +1671,11 @@ export class OrdersService {
       }
 
       agent_details.estimated_pickup_at = estimated_pickup_at;
-      agent_details.estimated_delivery_time = estimated_delivery_time;
 
       invoice.agent_details = agent_details;
-      
-      await this.invoiceRepository.save(invoice);
+      invoice.tracking_id = tracking_url;
 
-      if(!invoice?.agent_details){
-        status = 'assigned';
-      }else{
-        return new ResponseDto(false, `Unknown rider partner status`, 400);
-      }
+      await this.invoiceRepository.save(invoice);
 
       // Map delivery partner status to our invoice status
       const statusMapping: Record<string, string> = {
@@ -1697,16 +1695,19 @@ export class OrdersService {
         'cancelled': 'cancelled',
       };
 
-      const mappedStatus = statusMapping[status];
+      if(status){
+        const mappedStatus = statusMapping[status];
 
-      await this.invoiceService.updateInvoiceStatus(invoice.id, { status: mappedStatus });
-
-
-      return new ResponseDto(true, 'Delivery partner rider status updated successfully', 200, {
-        order_id: order.id,
-        invoice_id: invoice.id,
-        status: mappedStatus
-      });
+        await this.invoiceService.updateInvoiceStatus(invoice.id, { status: mappedStatus });
+  
+  
+        return new ResponseDto(true, 'Delivery partner rider status updated successfully', 200, {
+          order_id: order.id,
+          invoice_id: invoice.id,
+          status: mappedStatus
+        });
+      }
+      return new ResponseDto(false, 'Delivery partner rider status not updated', 400);
     } catch (error) {
       console.error('Error updating delivery partner rider status:', error);
       return new ResponseDto(false, error?.message || 'Failed to update delivery partner rider status', 500);
