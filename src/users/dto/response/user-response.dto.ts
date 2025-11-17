@@ -9,4 +9,5 @@ export class UserResponseDto {
   role: RoleResponseDto;
   stores?: StoreBasicResponseDto[] | null;
   status: string;
+  last_login_at: Date | null;
 }
