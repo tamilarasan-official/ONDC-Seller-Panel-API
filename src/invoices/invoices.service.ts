@@ -14,7 +14,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Order } from 'src/orders/entities/order.entity';
 import { Invoice } from './entities/invoice.entity';
-import { Repository, DataSource, In } from 'typeorm';
+import { Repository, DataSource, In, EntityManager } from 'typeorm';
 import { InvoiceItem } from './entities/invoice-item.entity';
 import { OrderItem } from 'src/orders/entities/order-item.entity';
 import { OrderCancelReason } from 'src/order-cancel-reasons/entities/order-cancel-reason.entity';
@@ -88,6 +88,11 @@ export class InvoicesService {
       throw new ResponseDto(false, 'Items are required when cancel_entire_order is false', 400, []);
     }
 
+    // Variables to store data needed for external API calls after transaction
+    let orderThrough: string | null = null;
+    let needsExternalCalls = false;
+    let deliveryItems: { name: string, qty: number, price: number }[] = [];
+
     try {
       await this.dataSource.transaction(async (manager) => {
         const invoiceRepo = manager.getRepository(Invoice);
@@ -95,18 +100,29 @@ export class InvoicesService {
         const orderItemRepo = manager.getRepository(OrderItem);
         const orderRepo = manager.getRepository(Order);
 
-        // Lock the order row first (without relations) to prevent concurrent invoice creation
-        const orderLocked = await orderRepo
-          .createQueryBuilder('order')
-          .where('order.id = :id', { id: order_id })
-          .setLock('pessimistic_write')
-          .getOne();
-
-        if (!orderLocked) {
-          throw new ResponseDto(false, 'Order not found', 404, []);
+        // Use PostgreSQL advisory lock instead of pessimistic lock
+        // Advisory locks are lightweight and don't have LEFT JOIN limitations
+        // Using order_id as the lock key (PostgreSQL requires bigint for pg_advisory_xact_lock)
+        // pg_advisory_xact_lock waits for the lock (with timeout) instead of failing immediately
+        // Set lock timeout to 5 seconds to prevent indefinite waiting
+        await manager.query('SET LOCAL lock_timeout = 5000');
+        
+        try {
+          await manager.query('SELECT pg_advisory_xact_lock($1)', [order_id]);
+        } catch (error) {
+          // Lock timeout occurred - another transaction is holding the lock
+          if (error.code === '57014' || error.message?.includes('timeout')) {
+            throw new ResponseDto(
+              false,
+              'Another invoice generation is in progress for this order. Please try again.',
+              409,
+              []
+            );
+          }
+          throw error;
         }
 
-        // Load relations after locking
+        // Load order with relations (no locking needed, advisory lock handles concurrency)
         const order = await orderRepo.findOne({
           where: { id: order_id },
           relations: ['order_items', 'order_items.product'],
@@ -115,6 +131,9 @@ export class InvoicesService {
         if (!order) {
           throw new ResponseDto(false, 'Order not found', 404, []);
         }
+
+        // Store order_through for external API calls
+        orderThrough = order.order_through;
 
         // Re-fetch existing invoices inside transaction after locking
         const existingInvoices = await invoiceRepo.find({
@@ -128,6 +147,10 @@ export class InvoicesService {
 
         // Validate items inside transaction (after locking)
         if (items && items.length > 0) {
+          // Batch fetch all products to reduce database queries while holding lock
+          const productIds = items.map(item => String(item.product_id));
+          const productMap = await this.batchFetchProducts(productIds, manager);
+
           for (const item of items) {
             const orderItem = order.order_items.find(
               (detail) => detail.id === item.item_id,
@@ -136,9 +159,14 @@ export class InvoicesService {
               throw new ResponseDto(false, `Invalid Item: ${item.item_id}`, 404, []);
             }
 
-            const { product, variant, addon } = await this.fetchProduct(
-              String(item.product_id),
-            );
+            const productData = productMap.get(String(item.product_id));
+            if (!productData) {
+              throw new ResponseDto(
+                false,
+                `Product with id ${item.product_id} not found`,
+                404,
+              );
+            }
 
             if (type === 'cancel') {
               if (!orderItem.is_cancellable) {
@@ -212,7 +240,6 @@ export class InvoicesService {
         }
 
         const savedInvoice = await invoiceRepo.save(invoice);
-        const deliveryItems : { name: string, qty: number, price: number }[] = [];
         
         // Handle items - either from items array or all order items if cancel_entire_order
         const itemsToProcess = cancel_entire_order && type === 'cancel'
@@ -248,21 +275,60 @@ export class InvoicesService {
             });
           }
         }
-        
-        if(deliveryItems.length > 0 && order.order_through === 'tazty' && type === 'bill') {
-          await this.pushtoDeliveryPartner(order, savedInvoice, deliveryItems);
-          await this.pushOrderStatusToBuyer(order.external_order_id, { status: 'billed', preparation_time: order.preparation_time, estimated_delivery_time: new Date(new Date().getTime() + 1000 * 60 * 30).toISOString()});
-        }else if(deliveryItems.length > 0 && order.order_through === 'tazty' && type === 'cancel') {
-          await this.pushOrderStatusToBuyer(order.external_order_id, { status: 'cancelled'});
+
+        // Determine if external API calls are needed
+        needsExternalCalls = orderThrough === 'tazty' && (deliveryItems.length > 0 || type === 'cancel');
+
+        // Save order preparation_time if updated
+        if(preparation_time && order.preparation_time !== preparation_time) {
+          order.preparation_time = preparation_time;
+          await orderRepo.save(order);
         }
 
       });
+
+      // External API calls moved outside transaction to prevent rollback on API failures
+      // These are best-effort operations that shouldn't affect invoice creation
+      if (needsExternalCalls) {
+        // Re-fetch invoice and order after transaction commits
+        const savedInvoice = await this.invoiceRepository.findOne({
+          where: { order: { id: order_id }, type },
+          order: { created_at: 'DESC' },
+        });
+        const orderForExternalCalls = await this.orderRepository.findOne({
+          where: { id: order_id },
+        });
+
+        if (savedInvoice && orderForExternalCalls) {
+          try {
+            if (type === 'bill') {
+              await this.pushtoDeliveryPartner(orderForExternalCalls, savedInvoice, deliveryItems);
+              await this.pushOrderStatusToBuyer(orderForExternalCalls.external_order_id, { 
+                status: 'billed', 
+                preparation_time: orderForExternalCalls.preparation_time, 
+                estimated_delivery_time: new Date(new Date().getTime() + 1000 * 60 * 30).toISOString()
+              });
+            } else if (type === 'cancel') {
+              await this.pushOrderStatusToBuyer(orderForExternalCalls.external_order_id, { status: 'cancelled'});
+            }
+          } catch (externalError) {
+            // Log external API errors but don't fail invoice creation
+            this.logger.error('External API call failed after invoice creation', externalError);
+          }
+        }
+      }
 
       this.logger.log("invoice generated successfully");
 
       return new ResponseDto(true, 'Invoice generated successfully', 201, []);
     } catch (err) {
       this.logger.error("invoice generation failed", err);
+      
+      // If it's a ResponseDto, re-throw it to preserve the original error
+      if (err instanceof ResponseDto) {
+        throw err;
+      }
+      
       return new ResponseDto(
         false,
         err.message || 'Invoice generation failed',
@@ -1290,6 +1356,79 @@ export class InvoicesService {
     }
 
     return new ResponseDto(true, 'Invoice generated successfully', 201, []);
+  }
+
+  /**
+   * Batch fetch products to reduce database queries while holding transaction lock
+   * Returns a Map of productId -> { product, variant, addon }
+   */
+  private async batchFetchProducts(
+    productIds: string[],
+    manager: EntityManager,
+  ): Promise<Map<string, { product: Product; variant?: ProductVariant; addon?: ProductAddon }>> {
+    const resultMap = new Map();
+    const productRepo = manager.getRepository(Product);
+    const variantRepo = manager.getRepository(ProductVariant);
+    const addonRepo = manager.getRepository(ProductAddon);
+
+    // Separate product IDs by type
+    const regularProducts: string[] = [];
+    const variantProducts: Array<{ id: string; productId: number; variantId: number }> = [];
+    const addonProducts: Array<{ id: string; productId: number; addonId: number }> = [];
+
+    for (const productId of productIds) {
+      if (productId.startsWith('v-')) {
+        const [, productIdNum, variantId] = productId.split('-').map(Number);
+        variantProducts.push({ id: productId, productId: productIdNum, variantId });
+      } else if (productId.startsWith('a-')) {
+        const [, productIdNum, addonId] = productId.split('-').map(Number);
+        addonProducts.push({ id: productId, productId: productIdNum, addonId });
+      } else {
+        regularProducts.push(productId);
+      }
+    }
+
+    // Batch fetch regular products using In operator
+    if (regularProducts.length > 0) {
+      const products = await productRepo.find({
+        where: { fid: In(regularProducts) },
+      });
+      for (const product of products) {
+        resultMap.set(product.fid, { product });
+      }
+    }
+
+    // Batch fetch variants
+    if (variantProducts.length > 0) {
+      const variantIds = variantProducts.map(v => v.variantId);
+      const variants = await variantRepo.find({
+        where: { id: In(variantIds) },
+        relations: ['product'],
+      });
+      for (const variant of variants) {
+        const variantProduct = variantProducts.find(v => v.variantId === variant.id);
+        if (variantProduct) {
+          resultMap.set(variantProduct.id, { product: variant.product, variant });
+        }
+      }
+    }
+
+    // Batch fetch addons
+    if (addonProducts.length > 0) {
+      const addonIds = addonProducts.map(a => a.addonId);
+      const addons = await addonRepo.find({
+        where: { id: In(addonIds) },
+        relations: ['product', 'addon'],
+      });
+      for (const addon of addons) {
+        const addonProduct = addonProducts.find(a => a.addonId === addon.id);
+        if (addonProduct) {
+          resultMap.set(addonProduct.id, { product: addon.product, addon });
+        }
+      }
+    }
+
+    return resultMap;
   }
 
   private async fetchProduct(productIdString: string) {
