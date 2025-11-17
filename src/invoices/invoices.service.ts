@@ -92,6 +92,9 @@ export class InvoicesService {
     let orderThrough: string | null = null;
     let needsExternalCalls = false;
     let deliveryItems: { name: string, qty: number, price: number }[] = [];
+    let savedInvoiceId: number | null = null;
+    let orderExternalId: string | null = null;
+    let orderPreparationTime: string | null = null;
 
     try {
       await this.dataSource.transaction(async (manager) => {
@@ -132,14 +135,32 @@ export class InvoicesService {
           throw new ResponseDto(false, 'Order not found', 404, []);
         }
 
-        // Store order_through for external API calls
+        // Store order data for external API calls (optimization: avoid re-fetching)
         orderThrough = order.order_through;
+        orderExternalId = order.external_order_id;
+        orderPreparationTime = order.preparation_time || preparation_time || null;
+
+        // Create Map of order items by ID for O(1) lookup (optimization)
+        const orderItemsMap = new Map<number, typeof order.order_items[0]>();
+        for (const oi of order.order_items) {
+          orderItemsMap.set(oi.id, oi);
+        }
 
         // Re-fetch existing invoices inside transaction after locking
         const existingInvoices = await invoiceRepo.find({
           where: { order: { id: order.id }, type: In(['bill', 'cancel']) },
           relations: ['invoice_items', 'invoice_items.order_item'],
         });
+
+        // Pre-calculate invoiced quantities by order_item_id for O(1) lookup (optimization)
+        const invoicedQuantitiesMap = new Map<number, number>();
+        for (const invoice of existingInvoices) {
+          for (const invoiceItem of invoice.invoice_items) {
+            const orderItemId = invoiceItem.order_item.id;
+            const currentQty = invoicedQuantitiesMap.get(orderItemId) || 0;
+            invoicedQuantitiesMap.set(orderItemId, currentQty + invoiceItem.quantity);
+          }
+        }
 
         if(preparation_time) {
           order.preparation_time = preparation_time;
@@ -152,9 +173,8 @@ export class InvoicesService {
           const productMap = await this.batchFetchProducts(productIds, manager);
 
           for (const item of items) {
-            const orderItem = order.order_items.find(
-              (detail) => detail.id === item.item_id,
-            );
+            // Use Map lookup instead of Array.find() for O(1) instead of O(n)
+            const orderItem = orderItemsMap.get(item.item_id);
             if (!orderItem) {
               throw new ResponseDto(false, `Invalid Item: ${item.item_id}`, 404, []);
             }
@@ -178,16 +198,8 @@ export class InvoicesService {
               }
             }
 
-            const totalInvoicedQuantity = existingInvoices.reduce((sum, invoice) => {
-              const invoiceItem = invoice.invoice_items.find(
-                (invItem) => invItem.order_item.id === item.item_id,
-              );
-              return sum + (invoiceItem ? invoiceItem.quantity : 0);
-            }, 0);
-
-            this.logger.log(`Item Id : ${item.item_id} - ${orderItem.quantity} - ${item.quantity} - ${totalInvoicedQuantity}`, orderItem.quantity);
-            this.logger.log("item.quantity", item.quantity);
-            this.logger.log("totalInvoicedQuantity", totalInvoicedQuantity);
+            // Use Map lookup instead of nested loops for O(1) instead of O(n*m)
+            const totalInvoicedQuantity = invoicedQuantitiesMap.get(item.item_id) || 0;
 
             if (item.quantity + totalInvoicedQuantity > orderItem.quantity) {
               throw new ResponseDto(
@@ -210,8 +222,6 @@ export class InvoicesService {
             }
           }
         }
-
-        this.logger.log("proceeding to generate invoice");
 
         const invoice = invoiceRepo.create();
         invoice.order = order;
@@ -240,16 +250,19 @@ export class InvoicesService {
         }
 
         const savedInvoice = await invoiceRepo.save(invoice);
+        savedInvoiceId = savedInvoice.id; // Store invoice ID to avoid re-fetching
         
         // Handle items - either from items array or all order items if cancel_entire_order
         const itemsToProcess = cancel_entire_order && type === 'cancel'
           ? order.order_items.map(oi => ({ item_id: oi.id, product_id: oi.product?.id || oi.fid, quantity: oi.quantity }))
           : items || [];
 
+        // Batch create all invoice items (optimization: use already loaded order items, batch save)
+        const invoiceItemsToSave: any[] = [];
+        
         for (const item of itemsToProcess) {
-          const orderItem = await orderItemRepo.findOne({
-            where: { id: item.item_id },
-          });
+          // Use already loaded order item from Map instead of fetching from DB (optimization)
+          const orderItem = orderItemsMap.get(item.item_id);
 
           if (!orderItem) {
             throw new ResponseDto(
@@ -265,7 +278,7 @@ export class InvoicesService {
             invoice: savedInvoice,
           });
 
-          await invoiceItemRepo.save(invoiceItem);
+          invoiceItemsToSave.push(invoiceItem);
 
           if(type === 'bill') {
             deliveryItems.push({
@@ -274,6 +287,11 @@ export class InvoicesService {
               price: Number(orderItem.total_price) || 0,
             });
           }
+        }
+
+        // Batch save all invoice items at once instead of individual saves (optimization)
+        if (invoiceItemsToSave.length > 0) {
+          await invoiceItemRepo.save(invoiceItemsToSave);
         }
 
         // Determine if external API calls are needed
@@ -289,27 +307,38 @@ export class InvoicesService {
 
       // External API calls moved outside transaction to prevent rollback on API failures
       // These are best-effort operations that shouldn't affect invoice creation
-      if (needsExternalCalls) {
-        // Re-fetch invoice and order after transaction commits
-        const savedInvoice = await this.invoiceRepository.findOne({
-          where: { order: { id: order_id }, type },
-          order: { created_at: 'DESC' },
-        });
-        const orderForExternalCalls = await this.orderRepository.findOne({
-          where: { id: order_id },
-        });
+      if (needsExternalCalls && savedInvoiceId && orderExternalId) {
+        // Fetch invoice and order (optimization: use invoice ID instead of querying by order_id + type)
+        const [savedInvoice, orderForExternalCalls] = await Promise.all([
+          this.invoiceRepository.findOne({
+            where: { id: savedInvoiceId },
+          }),
+          this.orderRepository.findOne({
+            where: { id: order_id },
+            select: [
+              'id',
+              'external_order_id',
+              'preparation_time',
+              'shipping_address_snapshot',
+              'store_data',
+              'payment_method',
+              'total_amount',
+              'instructions',
+            ],
+          }),
+        ]);
 
         if (savedInvoice && orderForExternalCalls) {
           try {
             if (type === 'bill') {
               await this.pushtoDeliveryPartner(orderForExternalCalls, savedInvoice, deliveryItems);
-              await this.pushOrderStatusToBuyer(orderForExternalCalls.external_order_id, { 
+              await this.pushOrderStatusToBuyer(orderExternalId, { 
                 status: 'billed', 
-                preparation_time: orderForExternalCalls.preparation_time, 
+                preparation_time: orderPreparationTime || undefined, 
                 estimated_delivery_time: new Date(new Date().getTime() + 1000 * 60 * 30).toISOString()
               });
             } else if (type === 'cancel') {
-              await this.pushOrderStatusToBuyer(orderForExternalCalls.external_order_id, { status: 'cancelled'});
+              await this.pushOrderStatusToBuyer(orderExternalId, { status: 'cancelled'});
             }
           } catch (externalError) {
             // Log external API errors but don't fail invoice creation
