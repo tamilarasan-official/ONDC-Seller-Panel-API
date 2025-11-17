@@ -1172,11 +1172,14 @@ export class OrdersService {
 
     this.logger.log("proceeding to generate invoice");
 
-    const invoice = await this.invoiceService.generate(generateInvoiceDto);
+    const invoiceResponse : any= await this.invoiceService.generate(generateInvoiceDto);
 
-    if (!invoice.success) {
-      return new ResponseDto(false, invoice.message, invoice.statusCode);
+    if (!invoiceResponse.success) {
+      return new ResponseDto(false, invoiceResponse.message, invoiceResponse.statusCode);
     }
+
+    const savedInvoice = invoiceResponse.data?.invoice;
+    const savedInvoiceItems = invoiceResponse.data?.invoice_items;
 
     const updateOrderStatus = await this.updateOrderStatus(order.id);
 
@@ -1215,7 +1218,29 @@ export class OrdersService {
       );
     }
 
-    return new ResponseDto(true, 'Invoice Created Successfully', 200);
+    if(order.order_through === 'tazty'){
+        if(generateInvoiceDto.type === 'bill'){
+          await this.invoiceService.pushOrderStatusToBuyer(order.external_order_id, { 
+            status: 'billed', 
+            preparation_time: order.preparation_time || undefined, 
+            estimated_delivery_time: new Date(new Date().getTime() + 1000 * 60 * 30).toISOString()
+          });
+
+          const deliveryItems = savedInvoiceItems.map(item => ({
+            name: item.order_item.product_name,
+            qty: item.quantity,
+            price: Number(item?.order_item?.total_price) || 0,
+          })) || [];
+
+          await this.invoiceService.pushtoDeliveryPartner(order, savedInvoice, deliveryItems);
+        }
+        else if(generateInvoiceDto.type === 'cancel'){
+          await this.invoiceService.pushOrderStatusToBuyer(order.external_order_id, { status: 'cancelled'});
+        }
+    }
+
+    return new ResponseDto(true, 'Invoice Created Successfully', 200, {invoice:savedInvoice, invoice_items:savedInvoiceItems});
+
   }
 
   async updateOrderStatus(order_id: number) {

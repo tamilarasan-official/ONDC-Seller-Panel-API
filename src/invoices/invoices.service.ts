@@ -92,7 +92,9 @@ export class InvoicesService {
     let orderThrough: string | null = null;
     let needsExternalCalls = false;
     let deliveryItems: { name: string, qty: number, price: number }[] = [];
+    let savedInvoice: Invoice | null = null;
     let savedInvoiceId: number | null = null;
+    let savedInvoiceItems: InvoiceItem[] = [];
     let orderExternalId: string | null = null;
     let orderPreparationTime: string | null = null;
 
@@ -249,7 +251,7 @@ export class InvoicesService {
           invoice.preparation_time = order.preparation_time;
         }
 
-        const savedInvoice = await invoiceRepo.save(invoice);
+        savedInvoice = await invoiceRepo.save(invoice);
         savedInvoiceId = savedInvoice.id; // Store invoice ID to avoid re-fetching
         
         // Handle items - either from items array or all order items if cancel_entire_order
@@ -291,11 +293,8 @@ export class InvoicesService {
 
         // Batch save all invoice items at once instead of individual saves (optimization)
         if (invoiceItemsToSave.length > 0) {
-          await invoiceItemRepo.save(invoiceItemsToSave);
+          savedInvoiceItems = await invoiceItemRepo.save(invoiceItemsToSave);
         }
-
-        // Determine if external API calls are needed
-        needsExternalCalls = orderThrough === 'tazty' && (deliveryItems.length > 0 || type === 'cancel');
 
         // Save order preparation_time if updated
         if(preparation_time && order.preparation_time !== preparation_time) {
@@ -305,51 +304,9 @@ export class InvoicesService {
 
       });
 
-      // External API calls moved outside transaction to prevent rollback on API failures
-      // These are best-effort operations that shouldn't affect invoice creation
-      if (needsExternalCalls && savedInvoiceId && orderExternalId) {
-        // Fetch invoice and order (optimization: use invoice ID instead of querying by order_id + type)
-        const [savedInvoice, orderForExternalCalls] = await Promise.all([
-          this.invoiceRepository.findOne({
-            where: { id: savedInvoiceId },
-          }),
-          this.orderRepository.findOne({
-            where: { id: order_id },
-            select: [
-              'id',
-              'external_order_id',
-              'preparation_time',
-              'shipping_address_snapshot',
-              'store_data',
-              'payment_method',
-              'total_amount',
-              'instructions',
-            ],
-          }),
-        ]);
-
-        if (savedInvoice && orderForExternalCalls) {
-          try {
-            if (type === 'bill') {
-              await this.pushtoDeliveryPartner(orderForExternalCalls, savedInvoice, deliveryItems);
-              await this.pushOrderStatusToBuyer(orderExternalId, { 
-                status: 'billed', 
-                preparation_time: orderPreparationTime || undefined, 
-                estimated_delivery_time: new Date(new Date().getTime() + 1000 * 60 * 30).toISOString()
-              });
-            } else if (type === 'cancel') {
-              await this.pushOrderStatusToBuyer(orderExternalId, { status: 'cancelled'});
-            }
-          } catch (externalError) {
-            // Log external API errors but don't fail invoice creation
-            this.logger.error('External API call failed after invoice creation', externalError);
-          }
-        }
-      }
-
       this.logger.log("invoice generated successfully");
 
-      return new ResponseDto(true, 'Invoice generated successfully', 201, []);
+      return new ResponseDto(true, 'Invoice generated successfully', 201, {invoice:savedInvoice, invoice_items:savedInvoiceItems});
     } catch (err) {
       this.logger.error("invoice generation failed", err);
       
