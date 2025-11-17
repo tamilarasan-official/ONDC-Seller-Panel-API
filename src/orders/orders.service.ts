@@ -1594,8 +1594,12 @@ export class OrdersService {
       agent_details.status_history=status_history;
       agent_details.timestamps=timestamps;
 
-      await this.invoiceService.updateInvoiceStatus(invoice.id, { status: mappedStatus });
-
+     const updatedInvoice = await this.invoiceService.updateInvoiceStatus(invoice.id, { status: mappedStatus });
+    if(updatedInvoice.success){
+      invoice.status = mappedStatus;
+    }else{
+      return new ResponseDto(false, updatedInvoice.message, updatedInvoice.statusCode);
+    }
       // Update invoice with additional delivery partner data if provided
       if (delivery_reference_id && invoice.delivery_reference_id !== delivery_reference_id.toString()) {
         invoice.delivery_reference_id = delivery_reference_id.toString();
@@ -1698,8 +1702,15 @@ export class OrdersService {
       if(status){
         const mappedStatus = statusMapping[status];
 
-        await this.invoiceService.updateInvoiceStatus(invoice.id, { status: mappedStatus });
-  
+        const updatedInvoice = await this.invoiceService.updateInvoiceStatus(invoice.id, { status: mappedStatus });
+        
+        if(updatedInvoice.success){
+          invoice.status = mappedStatus;
+        }else{
+          return new ResponseDto(false, updatedInvoice.message, updatedInvoice.statusCode);
+        }
+
+        await this.invoiceRepository.save(invoice);  
   
         return new ResponseDto(true, 'Delivery partner rider status updated successfully', 200, {
           order_id: order.id,

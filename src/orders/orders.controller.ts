@@ -84,13 +84,19 @@ export class OrdersController {
   @Post('webhook/delivery-partner/status')
   deliveryPartnerStatus(@Body() deliveryPartnerStatusDto: any) {
     logger.log('Delivery partner Order status : ', JSON.stringify(deliveryPartnerStatusDto));
-    return this.ordersService.deliveryPartnerStatus(deliveryPartnerStatusDto);
+    if(deliveryPartnerStatusDto.event === 'order.status_updated'){
+      return this.ordersService.deliveryPartnerStatus(deliveryPartnerStatusDto);
+    }
+    return new ResponseDto(true, 'Delivery partner status updated successfully', 200);
   }
 
   @Post('webhook/delivery-partner/rider-status')
   deliveryPartnerRiderStatus(@Body() deliveryPartnerStatusDto: any) {
     logger.log('Tazty Rider status : ', JSON.stringify(deliveryPartnerStatusDto));
+    if(deliveryPartnerStatusDto.event != 'rider.assigned'){
     return this.ordersService.deliveryPartnerRiderStatus(deliveryPartnerStatusDto);
+    }
+    return new ResponseDto(true, 'Delivery partner status updated successfully', 200);
   }
 
   @Post('webhook/delivery-partner/location-status')
