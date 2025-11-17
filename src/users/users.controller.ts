@@ -13,9 +13,9 @@ import {
 import { UsersService } from './users.service';
 import { ChangePasswordDto, CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
-import { 
-  WebDeletionRequestDto, 
-  ReviewDeletionRequestDto 
+import {
+  WebDeletionRequestDto,
+  ReviewDeletionRequestDto
 } from './dto/account-deletion-request.dto';
 import { DeletionRequestStatus } from './entities/account-deletion-request.entity';
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
@@ -31,7 +31,7 @@ const extractOrgCode = (req: Request): string => {
 
 @Controller('users')
 export class UsersController {
-  constructor(private readonly usersService: UsersService) {}
+  constructor(private readonly usersService: UsersService) { }
 
   @Post()
   create(@Body() createUserDto: CreateUserDto, @Req() req: Request) {
@@ -154,7 +154,9 @@ export class UsersController {
   @Post(':id/password-resend')
   async resendPassword(
     @Param('id') userId: number,
+    @Req() req: Request
   ) {
-    return await this.usersService.passwordResend(userId);
+    const orgCode = extractOrgCode(req);
+    return await this.usersService.passwordResend(userId, orgCode);
   }
 }
