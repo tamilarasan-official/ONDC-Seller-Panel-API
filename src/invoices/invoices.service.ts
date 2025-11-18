@@ -1159,8 +1159,8 @@ export class InvoicesService {
       return new ResponseDto(false, 'Current invoice status invalid', 400);
     }
 
-    invoice.status = newStatus;
-    await this.invoiceRepository.save(invoice);
+    const updateInvoice = await this.invoiceRepository.update(invoice.id, {status: newStatus});
+    console.log('updateInvoice', updateInvoice);
 
     const order = await this.orderService.updateOrderStatus(invoice.order.id);
 
