@@ -7,6 +7,10 @@ export class UpdateStoreDto extends PartialType(CreateStoreDto) {
   @IsOptional()
   @IsString()
   display_name?: string;
+
+  @IsOptional()
+  @IsString()
+  fssai_no?: string;
   
   @ValidateNested()
   @Type(() => StoreConfigDto)
