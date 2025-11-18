@@ -421,6 +421,44 @@ export class InvoicesService {
     }
   }
 
+  async pushOrderStatusToDeliveryPartner(order_id: string, status: { status:string, preparation_time}){
+    try {
+      const apiUrl = process.env.TAZTY_DELIVERY_PARTNER_API_BASE_URL+'/partner/orders';
+      const apiKey = process.env.TAZTY_DELIVERY_PARTNER_API_KEY;
+      if (!apiUrl || !apiKey) {
+        return new ResponseDto(false, 'Delivery partner credentials missing', 500);
+      }
+
+      const payload: any = {
+        order_id: order_id,
+        status: status.status,
+      };
+
+      const response = await fetch(apiUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-API-Key': apiKey,
+        },
+        body: JSON.stringify(payload),
+      });
+
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        return new ResponseDto(
+          false,
+          data?.message || `Delivery partner API failed with ${response.status}`,
+          response.status,
+          { error: data }
+        );
+      }
+
+      return new ResponseDto(true, 'Order status pushed to delivery partner', 200, data);
+    } catch (error) {
+      return new ResponseDto(false, error?.message || 'Delivery partner API error', 500);
+    }
+  }
+
   async pushOrderStatusToBuyer(order_id: string, status: { status: string, preparation_time?: string, estimated_delivery_time?: string, agent_details?:{name: string, phone?: string, vehicle_number?: string, eta?: string, photo?: string} }) {  
     try {
       const buyer_status = ['billed', 'packed', 'agent-assigned','agent-enroute-restaurant',
@@ -1136,7 +1174,7 @@ export class InvoicesService {
 
       // Define allowed transitions for each delivery status
       const allowedTransitions = {
-        'agent-assigned': ['agent-enroute-restaurant', 'agent-arrived-restaurant', 'restaurant-delay'],
+        'agent-assigned': ['agent-enroute-restaurant', 'agent-arrived-restaurant', 'restaurant-delay', 'picked'],
         'agent-enroute-restaurant': ['agent-arrived-restaurant', 'restaurant-delay', 'picked', 'out-for-delivery'],
         'agent-arrived-restaurant': ['restaurant-delay', 'picked', 'out-for-delivery'],
         'restaurant-delay': ['picked', 'out-for-delivery'],
@@ -1172,9 +1210,11 @@ export class InvoicesService {
 
     let status : any= {status:newStatus}
     if(orderDetail?.order_through === 'tazty') {
+
       switch(newStatus) {
         case 'packed':
           status = { status: 'packed', preparation_time: orderDetail?.preparation_time, estimated_delivery_time: new Date(new Date().getTime() + 1000 * 60 * 30).toISOString()};
+          await this.pushOrderStatusToDeliveryPartner(orderDetail?.id.toString(), { status: 'ready', preparation_time: new Date().toISOString() });
           break;
         case 'agent-assigned':
           status = { status: 'agent-assigned', estimated_delivery_time: new Date(new Date().getTime() + 1000 * 60 * 30).toISOString(), agent_details: invoice?.agent_details}
