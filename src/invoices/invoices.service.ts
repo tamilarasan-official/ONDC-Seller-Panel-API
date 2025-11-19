@@ -1206,7 +1206,16 @@ export class InvoicesService {
     }
 
     const updateInvoice = await this.invoiceRepository.update(invoice.id, {status: newStatus});
-    console.log('updateInvoice', updateInvoice);
+
+    const updatedInvoice = await this.invoiceRepository.findOne({
+      where: { id: invoice.id },
+      relations: [
+        'order',
+        'invoice_items',
+        'invoice_items.order_item',
+        'order.order_items'
+      ],
+    });
 
     const order = await this.orderService.updateOrderStatus(invoice.order.id);
 
@@ -1272,7 +1281,7 @@ export class InvoicesService {
       await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, status);
     }
 
-    return new ResponseDto(true, 'Invoice Status updated successfully', 200, {updateInvoice});
+    return new ResponseDto(true, 'Invoice Status updated successfully', 200, {updatedInvoice});
   }
 
   async returnInvoice(returnInvoiceDto: ReturnInvoiceDto) {
