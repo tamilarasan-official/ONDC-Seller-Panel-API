@@ -245,12 +245,27 @@ export class UsersService {
 
     const frontendUrl = orgCode === 'valar' ? this.configService.get('VALAR_FRONTEND_URL') : this.configService.get('TAZTY_FRONTEND_URL');
 
+    const isValar = orgCode === 'valar';
+
+    const brandName = isValar ? 'Valar Commerce' : 'Tazty';
+    const supportEmail = isValar
+      ? 'support@valardigital.in'
+      : 'support@tazty.in';
+
+    const dashboardInfo = isValar
+      ? 'Start selling on the Valar Commerce network'
+      : 'Start managing your Tazty restaurant operations';
+
     setImmediate(() => {
       this.mailService
-        .userCreation(createUserDto.email, {
-          email: createUserDto.email,
+        .userCreation(user.email, {
+          email: user.email,
           password: plainPassword,
           loginUrl: frontendUrl,
+          brandName,
+          supportEmail,
+          dashboardInfo,
+          orgCode,
         })
         .catch((err) => {
           console.error('Error sending store creation email:', err.message);
