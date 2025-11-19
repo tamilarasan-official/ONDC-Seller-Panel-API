@@ -1075,7 +1075,8 @@ export class InvoicesService {
     const normalStatusFlow = [
       'billed',
       'packed',
-      // 'agent-assigned',
+      'agent-assigned',
+      'agent-arrived-restaurant',
       'picked',
       'out-for-delivery',
       'delivered',
@@ -1123,9 +1124,10 @@ export class InvoicesService {
 
       // Define allowed transitions for each normal status
       const allowedTransitions = {
-        'billed': ['packed','agent-assigned','picked', 'out-for-delivery', 'delivered'],
-        'packed': ['agent-assigned', 'picked', 'out-for-delivery', 'delivered'],
-        'agent-assigned': ['packed','picked', 'out-for-delivery', 'delivered'],
+        'billed': ['packed','agent-assigned','agent-arrived-restaurant','picked', 'out-for-delivery', 'delivered'],
+        'packed': ['agent-assigned','agent-arrived-restaurant', 'picked', 'out-for-delivery', 'delivered'],
+        'agent-assigned': ['packed','agent-arrived-restaurant','picked', 'out-for-delivery', 'delivered'],
+        'agent-arrived-restaurant': ['packed','agent-assigned','picked', 'out-for-delivery', 'delivered'],
         'picked': ['out-for-delivery', 'delivered'],
         'out-for-delivery': ['delivered'],
         'delivered': [], // No transitions allowed from delivered
