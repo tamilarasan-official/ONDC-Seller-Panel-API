@@ -571,6 +571,15 @@ export class ProductsService {
     }
 
     const imageFiles = files.filter((f) => f.fieldname.startsWith('images'));
+
+    if (imageFiles.length > 0) {
+      if (product.images.length + imageFiles.length > 5) {
+        throw new NotFoundException(
+          new ResponseDto(false, 'Maximum upload limit reached', 404),
+        );
+      }
+    }
+
     if (imageFiles.length) {
       const newImages = await Promise.all(
         imageFiles.map(async (file) =>
@@ -2198,10 +2207,12 @@ export class ProductsService {
 
       const imageFiles = files.filter((f) => f.fieldname.startsWith('images'));
 
-      if (menu.images.length >= 5) {
-        throw new NotFoundException(
-          new ResponseDto(false, 'Maximum upload limit reached', 404),
-        );
+      if (imageFiles.length > 0) {
+        if (menu.images.length + imageFiles.length > 5) {
+          throw new NotFoundException(
+            new ResponseDto(false, 'Maximum upload limit reached', 404),
+          );
+        }
       }
 
       if (imageFiles.length) {

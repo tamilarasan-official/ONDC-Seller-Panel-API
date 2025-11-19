@@ -873,13 +873,13 @@ export class StoresService {
             );
             await queryRunner.manager.save(storeHolidays);
           }
-        }else{
+        } else {
           const timings: any = {};
           const available_days = [1, 2, 3, 4, 5, 6, 7];
           if (isFoodStore) {
             timings.opening_time = '07:00';
             timings.closing_time = '22:00';
-          }else{
+          } else {
             timings.opening_time = '06:00';
             timings.closing_time = '23:00';
           }
@@ -1018,7 +1018,7 @@ export class StoresService {
           // Link config to store
           store.config = storeConfig;
           await queryRunner.manager.save(store);
-        }else {
+        } else {
           const config: any = {};
           if (isFoodStore || isGroceryStore) {
             config.is_ondc_enabled = false;
@@ -1824,7 +1824,6 @@ export class StoresService {
         await this.storeRepository.save(store);
       }
 
-      // Handle File Uploads
       if (files?.length) {
         const fileFields = ['logo'];
         const kycDocumentFields = [
@@ -1835,43 +1834,98 @@ export class StoresService {
           'owner_pan_card',
           'store_front_image',
         ];
+
         const allowedMimeTypes = ['image/jpeg', 'image/png', 'application/pdf'];
         const maxFileSize = 2 * 1024 * 1024;
 
-        const kycDocument =
-          store.kycDocument ||
-          this.storeKYCDocumentRepository.create({});
+        let kycDocument;
+
+        if (store.store_role === 'branch' && store.parent_store_id) {
+          const parent = await this.storeRepository.findOne({
+            where: { id: store.parent_store_id },
+            relations: ['kycDocument'],
+          });
+
+          if (parent?.kycDocument) {
+            kycDocument = parent.kycDocument;
+          }
+        }
+
+        if (!kycDocument && store.kycDocument) {
+          kycDocument = store.kycDocument;
+        }
+
+        if (!kycDocument) {
+          kycDocument = this.storeKYCDocumentRepository.create({});
+          await this.storeKYCDocumentRepository.save(kycDocument);
+
+          store.kycDocument = kycDocument;
+          await this.storeRepository.save(store);
+
+          await this.dataSource.transaction(async (manager) => {
+
+            store.kycDocument = kycDocument;
+            await manager.save(store);
+
+            if (store.store_role === 'main') {
+              const branches = await manager.find(Store, {
+                where: { parent_store_id: store.id },
+              });
+
+              for (const branch of branches) {
+                branch.kycDocument = kycDocument;
+                await manager.save(branch);
+              }
+
+              return;
+            }
+
+            if (store.store_role === 'branch' && store.parent_store_id) {
+              const parent = await manager.findOne(Store, {
+                where: { id: store.parent_store_id },
+              });
+
+              if (parent) {
+                parent.kycDocument = kycDocument;
+                await manager.save(parent);
+
+                const siblings = await manager.find(Store, {
+                  where: { parent_store_id: store.parent_store_id },
+                });
+
+                for (const sibling of siblings) {
+                  sibling.kycDocument = kycDocument;
+                  await manager.save(sibling);
+                }
+              }
+            }
+          });
+        }
 
         for (const file of files) {
           if (fileFields.includes(file.fieldname)) {
             store.logo = await this.saveFile(file, store.id, 'logo');
-          } else if (file.fieldname.startsWith('kycDocument[')) {
-            if (
-              !allowedMimeTypes.includes(file.mimetype) ||
-              file.size > maxFileSize
-            ) {
+            continue;
+          }
+
+          if (file.fieldname.startsWith('kycDocument[')) {
+            if (!allowedMimeTypes.includes(file.mimetype) || file.size > maxFileSize) {
               throw new BadRequestException(
-                new ResponseDto(
-                  false,
-                  'Attached files must be jpg, png, or pdf under 2MB.',
-                  400,
-                ),
+                new ResponseDto(false, 'Files must be jpg, png, or pdf under 2MB.', 400),
               );
             }
 
             const match = file.fieldname.match(/kycDocument\[(.+?)\]/);
-            if (match && kycDocumentFields.includes(match[1])) {
-              kycDocument[match[1]] = await this.saveFile(
+            const field = match?.[1];
+
+            if (field && kycDocumentFields.includes(field)) {
+              kycDocument[field] = await this.saveFile(
                 file,
                 store.id,
                 'kyc-documents',
               );
             }
           }
-        }
-
-        if (!store.kycDocument) {
-          store.kycDocument = kycDocument;
         }
 
         await this.storeKYCDocumentRepository.save(kycDocument);
