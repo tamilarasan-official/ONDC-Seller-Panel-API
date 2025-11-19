@@ -1575,6 +1575,9 @@ export class OrdersService {
       else if(delivery_partner_status === 'picked_up'){
         status = delivery_partner_status;
       }
+      else if(delivery_partner_status === 'out_for_delivery'){
+        status = delivery_partner_status;
+      }
 
       // Find order by external_order_id
       const order = await this.orderRepository.findOne({
@@ -1612,7 +1615,7 @@ export class OrdersService {
         'restaurant-delay': 'restaurant-delay',
         'picked_up': 'picked', // avail
         'agent-enroute-to-customer': 'agent-enroute-to-customer',
-        'out-for-delivery': 'out-for-delivery',
+        'out_for_delivery': 'out-for-delivery',
         'agent-nearby': 'agent-nearby',
         'traffic-delay': 'traffic-delay',
         'weather-delay': 'weather-delay',
