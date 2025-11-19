@@ -1272,7 +1272,7 @@ export class InvoicesService {
       await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, status);
     }
 
-    return new ResponseDto(true, 'Invoice Status updated successfully', 200, {invoice});
+    return new ResponseDto(true, 'Invoice Status updated successfully', 200, {updateInvoice});
   }
 
   async returnInvoice(returnInvoiceDto: ReturnInvoiceDto) {
