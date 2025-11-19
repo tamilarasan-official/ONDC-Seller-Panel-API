@@ -1608,7 +1608,7 @@ export class OrdersService {
       const statusMapping: Record<string, string> = {
         'assigned': 'agent-assigned', // avail
         'agent-enroute-restaurant': 'agent-enroute-restaurant',
-        'reached-restaurant': 'agent-arrived-restaurant', // avail
+        'reached_restaurant': 'agent-arrived-restaurant', // avail
         'restaurant-delay': 'restaurant-delay',
         'picked_up': 'picked', // avail
         'agent-enroute-to-customer': 'agent-enroute-to-customer',
