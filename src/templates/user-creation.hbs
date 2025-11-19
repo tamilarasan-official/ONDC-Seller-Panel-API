@@ -16,10 +16,31 @@
           <!-- Header with Logo -->
           <tr>
             <td align="center" style="padding: 30px;">
-              <img src="https://sqc-bucket.in-maa-1.linodeobjects.com/Valar%20Logo.png" alt="Valar Commerce Logo" width="120"
-                style="margin-bottom: 15px;">
-              <h2 style="color: #2c3e50;">🎉 Welcome to Valar Commerce!</h2>
+
+              {{#if isValar}}
+              <img src="https://sqc-bucket.in-maa-1.linodeobjects.com/Valar%20Logo.png" alt="Valar Commerce Logo"
+                style="width: 120px; margin-bottom: 15px; display: block;" />
+              <h2 style="color: #2c3e50;">🎉 Welcome to Valar Partner!</h2>
+
+              {{else}}
+              {{#if isTazty}}
+              <img src="https://sqc-bucket.in-maa-1.linodeobjects.com/tazty.png" alt="Tazty Restaurant Logo"
+                style="width: 120px; margin-bottom: 15px; display: block;" />
+              <h2 style="color: #2c3e50;">🎉 Welcome to Tazty Restaurant Partner!</h2>
+
+              {{else}}
+              <h2 style="color: #2c3e50;">🎉 Welcome Partner!</h2>
+              {{/if}}
+              {{/if}}
+
               <p style="font-size: 16px; color: #333;">Your user account is now ready.</p>
+
+              {{#if branchName}}
+              <p style="font-size: 14px; color: #666;">Branch Assigned:
+                <strong>{{branchName}}</strong>
+              </p>
+              {{/if}}
+
             </td>
           </tr>
 
@@ -30,7 +51,7 @@
               <table width="100%" style="font-size: 15px; color: #333;">
                 <tr>
                   <td><strong>Login URL:</strong></td>
-                  <td><a href={{loginUrl}} style="color: #1a73e8;">{{loginUrl}}</a></td>
+                  <td><a href="{{loginUrl}}" style="color: #1a73e8;">{{loginUrl}}</a></td>
                 </tr>
                 <tr>
                   <td><strong>Email:</strong></td>
@@ -41,23 +62,36 @@
                   <td>{{password}}</td>
                 </tr>
               </table>
-              <p style="font-size: 14px; color: #e67e22; margin-top: 10px;"><strong>Note:</strong> Please change your
-                password after your first login.</p>
+
+              <p style="font-size: 14px; color: #e67e22; margin-top: 10px;">
+                <strong>Note:</strong> Please change your password after your first login.
+              </p>
             </td>
           </tr>
 
-          <!-- How to proceed -->
+          <!-- Dashboard & Next Steps -->
           <tr>
             <td style="padding: 0 30px 20px 30px;">
               <p style="font-size: 15px; color: #333;">
                 You can now:
-              <ul>
+              </p>
+
+              <ul style="font-size: 15px; color: #333;">
                 <li>Access your Seller Dashboard</li>
                 <li>Update your store details and KYC documents</li>
                 <li>Upload and manage your products</li>
-                <li>Start selling on the [ONDC/Valar Commerce] network</li>
+
+                {{#if dashboardUrl}}
+                <li>Open Dashboard:
+                  <a href="{{dashboardUrl}}" style="color:#1a73e8;">{{dashboardUrl}}</a>
+                </li>
+                {{/if}}
+
+                {{#if dashboardInfo}}
+                <li>{{dashboardInfo}}</li>
+                {{/if}}
               </ul>
-              </p>
+
             </td>
           </tr>
 
@@ -65,15 +99,17 @@
           <tr>
             <td style="padding: 10px 30px 20px 30px;">
               <p style="font-size: 15px; color: #333;">
-                If you have any questions or need assistance, feel free to reach out to our support team at 
-                <a href="mailto:support@valardigital.in" style="color: #1a73e8;">support@valardigital.in</a>.
+                If you have any questions or need assistance, feel free to reach out to our support team at
+                <a href="mailto:{{supportEmail}}" style="color: #1a73e8;">{{supportEmail}}</a>.
               </p>
+
               <p style="font-size: 15px; color: #333;">
                 We’re here to help you grow your business online 🚀
               </p>
+
               <p style="font-size: 15px; color: #333;">
-                Best regards,<br>
-                <strong>The Valar Commerce Team</strong>
+                Best regards,<br />
+                <strong>The {{brandName}} Team</strong>
               </p>
             </td>
           </tr>
@@ -82,12 +118,11 @@
           <tr>
             <td style="background-color: #f9f9f9; padding: 20px 30px; text-align: center; border-top: 1px solid #eee;">
               <p style="font-size: 13px; color: #999;">
-                Need help? Contact us at <a href="mailto:support@valardigital.in"
-                  style="color: #1a73e8;">support@valardigital.in</a>
+                Need help? Contact us at <a href="mailto:{{supportEmail}}" style="color: #1a73e8;">{{supportEmail}}</a>
               </p>
-             
+
               <p style="font-size: 12px; color: #ccc; margin-top: 10px;">
-                &copy; 2025 Valar Commerce. All rights reserved.
+                &copy; 2025 {{brandName}}. All rights reserved.
               </p>
             </td>
           </tr>

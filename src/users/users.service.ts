@@ -937,6 +937,17 @@ export class UsersService {
     user.password = hashedPassword;
     await this.userRepository.save(user);
 
+    const isValar = orgCode === 'valar';
+
+    const brandName = isValar ? 'Valar Commerce' : 'Tazty';
+    const supportEmail = isValar
+      ? 'support@valardigital.in'
+      : 'support@tazty.in';
+
+    const dashboardInfo = isValar
+      ? 'Start selling on the Valar Commerce network'
+      : 'Start managing your Tazty restaurant operations';
+
     const frontendUrl = orgCode === 'valar' ? this.configService.get('VALAR_FRONTEND_URL') : this.configService.get('TAZTY_FRONTEND_URL');
 
     setImmediate(() => {
@@ -945,6 +956,10 @@ export class UsersService {
           email: user.email,
           password: plainPassword,
           loginUrl: frontendUrl,
+          brandName,
+          supportEmail,
+          dashboardInfo,
+          orgCode,
         })
         .catch((err) => {
           console.error('Error sending store creation email:', err.message);
