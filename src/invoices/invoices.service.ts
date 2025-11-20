@@ -359,6 +359,8 @@ export class InvoicesService {
 
       const payload: any = {
         external_ref: order.id.toString(),
+        restaurant_name: (order.store_data as any)?.name,
+        restaurant_phone: (order.store_data as any)?.address?.phone_number,
         customer_name: customerName,
         customer_phone: customerPhone,
         customer_email: customerEmail,
