@@ -359,6 +359,8 @@ export class InvoicesService {
 
       const payload: any = {
         external_ref: order.id.toString(),
+        restaurant_name: (order.store_data as any)?.name,
+        restaurant_phone: (order.store_data as any)?.address?.phone_number,
         customer_name: customerName,
         customer_phone: customerPhone,
         customer_email: customerEmail,
@@ -421,21 +423,22 @@ export class InvoicesService {
     }
   }
 
-  async pushOrderStatusToDeliveryPartner(order_id: string, status: { status:string, preparation_time}){
+  async pushOrderStatusToDeliveryPartner(order_id: string, status: { status:string, preparation_time:string}){
     try {
-      const apiUrl = process.env.TAZTY_DELIVERY_PARTNER_API_BASE_URL+'/partner/orders';
+      const apiUrl = process.env.TAZTY_DELIVERY_PARTNER_API_BASE_URL+'/partner/orders/'+order_id+'/status';
       const apiKey = process.env.TAZTY_DELIVERY_PARTNER_API_KEY;
       if (!apiUrl || !apiKey) {
         return new ResponseDto(false, 'Delivery partner credentials missing', 500);
       }
 
       const payload: any = {
-        order_id: order_id,
         status: status.status,
+        preparation_time: status.preparation_time
       };
-
+      logger.log(`Delivery partner API payload: ${JSON.stringify(payload)}`);
+      logger.log(`Delivery partner API URL: ${apiUrl}`);
       const response = await fetch(apiUrl, {
-        method: 'POST',
+        method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
           'X-API-Key': apiKey,
@@ -444,6 +447,7 @@ export class InvoicesService {
       });
 
       const data = await response.json().catch(() => ({}));
+      logger.log(`Delivery partner API response: ${JSON.stringify(data)}`);
       if (!response.ok) {
         return new ResponseDto(
           false,
@@ -561,6 +565,7 @@ export class InvoicesService {
         body: JSON.stringify(payload),
       });
       const data = await response.json().catch(() => ({}));
+      logger.log(`Buyer API response: ${JSON.stringify(data)}`);
       if (!response.ok) {
         return new ResponseDto(false, data?.message || `Buyer API failed with ${response.status}`, response.status, { error: data });
       }
@@ -1073,6 +1078,7 @@ export class InvoicesService {
       'billed',
       'packed',
       'agent-assigned',
+      'agent-arrived-restaurant',
       'picked',
       'out-for-delivery',
       'delivered',
@@ -1094,6 +1100,7 @@ export class InvoicesService {
       'agent-enroute-restaurant',
       'agent-arrived-restaurant',
       'restaurant-delay',
+      'packed',
       'picked',
       'out-for-delivery',
       'agent-enroute-to-customer',
@@ -1119,9 +1126,10 @@ export class InvoicesService {
 
       // Define allowed transitions for each normal status
       const allowedTransitions = {
-        'billed': ['packed','agent-assigned','picked', 'out-for-delivery', 'delivered'],
-        'packed': ['agent-assigned', 'picked', 'out-for-delivery', 'delivered'],
-        'agent-assigned': ['packed','picked', 'out-for-delivery', 'delivered'],
+        'billed': ['packed','agent-assigned','agent-arrived-restaurant','picked', 'out-for-delivery', 'delivered'],
+        'packed': ['agent-assigned','agent-arrived-restaurant', 'picked', 'out-for-delivery', 'delivered'],
+        'agent-assigned': ['packed','agent-arrived-restaurant','picked', 'out-for-delivery', 'delivered'],
+        'agent-arrived-restaurant': ['packed','agent-assigned','picked', 'out-for-delivery', 'delivered'],
         'picked': ['out-for-delivery', 'delivered'],
         'out-for-delivery': ['delivered'],
         'delivered': [], // No transitions allowed from delivered
@@ -1174,10 +1182,12 @@ export class InvoicesService {
 
       // Define allowed transitions for each delivery status
       const allowedTransitions = {
-        'agent-assigned': ['agent-enroute-restaurant', 'agent-arrived-restaurant', 'restaurant-delay', 'picked'],
-        'agent-enroute-restaurant': ['agent-arrived-restaurant', 'restaurant-delay', 'picked', 'out-for-delivery'],
-        'agent-arrived-restaurant': ['restaurant-delay', 'picked', 'out-for-delivery'],
-        'restaurant-delay': ['picked', 'out-for-delivery'],
+        'agent-assigned': ['agent-enroute-restaurant', 'agent-arrived-restaurant', 'restaurant-delay', 'packed','picked'],
+        'agent-enroute-restaurant': ['agent-arrived-restaurant', 'restaurant-delay', 'packed','picked', 'out-for-delivery'],
+        'agent-arrived-restaurant': ['restaurant-delay', 'packed','picked', 'out-for-delivery'],
+        'reached-restaurant': ['restaurant-delay', 'packed','picked', 'out-for-delivery'],
+        'restaurant-delay': ['packed','picked', 'out-for-delivery'],
+        'packed': ['agent-arrived-restaurant','picked', 'out-for-delivery'],
         'picked': ['out-for-delivery'],
         'out-for-delivery': ['delivered'],
         'agent-enroute-to-customer': ['agent-nearby', 'traffic-delay', 'weather-delay', 'customer-delay', 'operational-delay', 'delivered'],
@@ -1198,7 +1208,16 @@ export class InvoicesService {
     }
 
     const updateInvoice = await this.invoiceRepository.update(invoice.id, {status: newStatus});
-    console.log('updateInvoice', updateInvoice);
+
+    const updatedInvoice = await this.invoiceRepository.findOne({
+      where: { id: invoice.id },
+      relations: [
+        'order',
+        'invoice_items',
+        'invoice_items.order_item',
+        'order.order_items'
+      ],
+    });
 
     const order = await this.orderService.updateOrderStatus(invoice.order.id);
 
@@ -1264,7 +1283,7 @@ export class InvoicesService {
       await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, status);
     }
 
-    return new ResponseDto(true, 'Invoice Status updated successfully', 200, {invoice});
+    return new ResponseDto(true, 'Invoice Status updated successfully', 200, {updatedInvoice});
   }
 
   async returnInvoice(returnInvoiceDto: ReturnInvoiceDto) {

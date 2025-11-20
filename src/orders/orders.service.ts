@@ -1546,7 +1546,7 @@ export class OrdersService {
         order_id: delivery_reference_id,
         external_ref,
         old_status,
-        new_status: status,
+        new_status,
         status_history,
         rider: agent_details,
         timestamps,
@@ -1554,16 +1554,29 @@ export class OrdersService {
         estimated_delivery_time,
         delay_reason,
         pickup_code,
-        delivery_code
+        delivery_code,
+        delivery_status: delivery_partner_status
       } = deliveryPartnerStatusDto.data;
 
       this.logger.log('Delivery partner status Initiated');
+
+      let status = new_status;
 
       if (status === 'assigned' && !agent_details) {
         return new ResponseDto(false, 'Agent details are required for assigned status', 400);
       }
       if (status === 'cancelled' && !delay_reason) {
         return new ResponseDto(false, 'Rider cancelled the order. No need to update the status to buyer side', 400);
+      }
+
+      if(delivery_partner_status === 'reached_restaurant'){
+        status = delivery_partner_status;
+      }
+      else if(delivery_partner_status === 'picked_up'){
+        status = delivery_partner_status;
+      }
+      else if(delivery_partner_status === 'out_for_delivery'){
+        status = delivery_partner_status;
       }
 
       // Find order by external_order_id
@@ -1597,17 +1610,17 @@ export class OrdersService {
       // Map delivery partner status to our invoice status
       const statusMapping: Record<string, string> = {
         'assigned': 'agent-assigned', // avail
-        'agent-enroute-restaurant': 'agent-assigned',
-        'agent-arrived-restaurant': 'agent-assigned',
-        'restaurant-delay': 'agent-assigned',
+        'agent-enroute-restaurant': 'agent-enroute-restaurant',
+        'reached_restaurant': 'agent-arrived-restaurant', // avail
+        'restaurant-delay': 'restaurant-delay',
         'picked_up': 'picked', // avail
-        'out-for-delivery': 'out-for-delivery',
-        'agent-enroute-to-customer': 'out-for-delivery',
-        'agent-nearby': 'out-for-delivery',
-        'traffic-delay': 'out-for-delivery',
-        'weather-delay': 'out-for-delivery',
-        'customer-delay': 'out-for-delivery',
-        'operational-delay': 'out-for-delivery',
+        'agent-enroute-to-customer': 'agent-enroute-to-customer',
+        'out_for_delivery': 'out-for-delivery',
+        'agent-nearby': 'agent-nearby',
+        'traffic-delay': 'traffic-delay',
+        'weather-delay': 'weather-delay',
+        'customer-delay': 'customer-delay',
+        'operational-delay': 'operational-delay',
         'delivered': 'delivered', // avail
         'cancelled': 'cancelled',
       };

@@ -48,18 +48,26 @@ export class MailService {
     try {
       await this.mailerService.sendMail({
         to,
-        subject: 'Your User Account Is Ready',
-        template: 'user-creation',
+        subject: "Your User Account Is Ready",
+        template: "user-creation",
         context: {
           email: userDetails.email,
           password: userDetails.password,
           loginUrl: userDetails.loginUrl,
+          dashboardInfo: userDetails.dashboardInfo || null,
+          supportEmail: userDetails.supportEmail,
+          brandName: userDetails.brandName || null,
+          isValar: userDetails.orgCode === "valar",
+          isTazty: userDetails.orgCode === "tazty",
         },
       });
 
       this.logger.log(`User creation email sent successfully to ${to}`);
     } catch (error) {
-      this.logger.error(`Failed to send user creation email to ${to}:`, error);
+      this.logger.error(
+        `Failed to send user creation email to ${to}:`,
+        error,
+      );
     }
   }
 
