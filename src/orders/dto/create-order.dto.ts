@@ -198,6 +198,12 @@ export class CreateOrderDto {
 
   @IsNumber()
   @Type(() => Number)
+  @IsOptional()
+  @Min(0, { message: 'tip_amount must be zero or positive' })
+  tip_amount?: number;
+
+  @IsNumber()
+  @Type(() => Number)
   @IsNotEmpty()
   @IsPositive({ message: 'total_amount must be positive' })
   total_amount: number;

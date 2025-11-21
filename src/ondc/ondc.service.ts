@@ -479,6 +479,7 @@ export class OndcService {
       where: { order: { id: order.id } },
       relations: [
         'order',
+        'order.invoices',
         'order.customer',
         'order.timeline',
         'invoice_items',

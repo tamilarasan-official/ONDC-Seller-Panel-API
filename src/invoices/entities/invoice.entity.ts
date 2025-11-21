@@ -60,6 +60,14 @@ export class Invoice {
   @Column({ type: 'varchar', length: 100, nullable: true })
   preparation_time: string;
 
+  // Order-level charges (stored for audit trail and performance)
+  // These are calculated at invoice creation based on Approach 1 logic
+  @Column({ type: 'decimal', precision: 10, scale: 2, nullable: false, default: 0 })
+  shipping_charge: number;
+
+  @Column({ type: 'decimal', precision: 10, scale: 2, nullable: false, default: 0 })
+  tip_amount: number;
+
   // Delivery partner fields
   @Column({ type: 'varchar', length: 255, nullable: true })
   delivery_reference_id: string;
