@@ -357,6 +357,9 @@ export class InvoicesService {
       ].filter(Boolean);
       const delivery_address = deliveryAddressParts.join(', ');
 
+      const pickup_code = Math.floor(1000 + Math.random() * 9000).toString();
+      const delivery_code = Math.floor(1000 + Math.random() * 9000).toString();
+
       const payload: any = {
         external_ref: order.id.toString(),
         restaurant_name: (order.store_data as any)?.name,
@@ -370,14 +373,17 @@ export class InvoicesService {
         pickup:{
           lat: Number((order.store_data as any)?.address?.latitude || 0) || 0,
           lng: Number((order.store_data as any)?.address?.longitude || 0) || 0,
+          pickup_code: pickup_code,
         },
         dropoff:{
           lat: Number(order.shipping_address_snapshot?.gps?.split(',')[0] || 0) || 0,
           lng: Number(order.shipping_address_snapshot?.gps?.split(',')[1] || 0) || 0,
+          delivery_code: delivery_code,
         },
         preparation_time: order.preparation_time,
         payment_mode: order.payment_method === 'online' ? 'online' : 'cod',
         payment_collected: order.payment_method === 'online' ? true : false,
+        tip_amount: 0,
         details: {
           total_amount: order.total_amount,
           order_notes: order.instructions,
@@ -406,13 +412,10 @@ export class InvoicesService {
       }
 
       // Store delivery partner response data in invoice
-      if (data?.order?.id) {
-        invoice.delivery_reference_id = data.order.id.toString();
-      
-        const pickup_code = Math.floor(1000 + Math.random() * 9000).toString();
+      const delivery_order : any= data?.data?.order;
+      if (delivery_order) {
+        invoice.delivery_reference_id = delivery_order.id.toString();
         invoice.pickup_code = pickup_code;
-      
-        const delivery_code = Math.floor(1000 + Math.random() * 9000).toString();
         invoice.delivery_code = delivery_code;
       }
       await this.invoiceRepository.save(invoice);

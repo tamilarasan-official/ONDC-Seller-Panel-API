@@ -1602,7 +1602,7 @@ export class OrdersService {
       if (!invoice) {
         return new ResponseDto(
           false,
-          `Invoice with delivery reference id ${String(delivery_reference_id)} not found`,
+          `Invoice with delivery reference id ${String(external_ref)} not found`,
           404,
         );
       }
