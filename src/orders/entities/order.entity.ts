@@ -87,6 +87,9 @@ export class Order {
   @Column({ type: 'decimal', precision: 10, scale: 2, nullable: false })
   shipping_charge: number;
 
+  @Column({ type: 'decimal', precision: 10, scale: 2, nullable: false, default: 0 })
+  tip_amount: number;
+
   @Column({ type: 'decimal', precision: 10, scale: 2, nullable: false })
   cgst: number;
 
