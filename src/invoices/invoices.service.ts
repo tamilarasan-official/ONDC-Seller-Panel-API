@@ -501,7 +501,7 @@ export class InvoicesService {
         'agent-enroute-to-customer','agent-nearby','traffic-delay','weather-delay',
         'customer-delay','operational-delay', 'delivered', 'cancelled'];
       
-      const apiUrl = process.env.TAZTY_BUYER_API_BASE_URL+'/buyer/webhook/seller-status';
+      const apiUrl = process.env.TAZTY_BUYER_API_BASE_URL+'api/buyer/webhook/seller-status';
       if (!apiUrl) {
         return new ResponseDto(false, 'Buyer API credentials missing', 500);
       }
