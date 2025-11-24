@@ -219,6 +219,10 @@ export class OndcService {
         'product.additional_information',
         'product_additional_information',
       )
+      .leftJoinAndSelect(
+        'product.productConfigTimings',
+        'productConfigTimings',
+      )
       .where('product.storeId = :store_id', { store_id })
       .andWhere('product.status = :status', { status: true });
 
