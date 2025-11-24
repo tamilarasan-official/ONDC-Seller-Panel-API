@@ -617,7 +617,7 @@ export class StoreStateService {
     payload: Record<string, unknown>[],
     manager?: EntityManager,
   ): Promise<void> {
-    const buyerApiUrl = process.env.TAZTY_BUYER_API_BASE_URL;
+    const buyerApiUrl = process.env.TAZTY_BUYER_API_BASE_URL ? process.env.TAZTY_BUYER_API_BASE_URL + '/api' : null;
     if (!buyerApiUrl) {
       this.logger.warn(
         `TAZTY_BUYER_API_BASE_URL not configured. Skipping buyer webhook for store ${storeId}`,
