@@ -2879,7 +2879,7 @@ export class ProductsService {
   //     await qr.release();
   //   }
   // }
-  
+
   private arrayChunk = <T>(array: T[], size: number): T[][] => {
     const chunkedArr: T[][] = [];
     for (let i = 0; i < array.length; i += size) {
@@ -3466,11 +3466,13 @@ export class ProductsService {
           await qr.manager.save(Product, product);
         }
       }
-
+      
+      console.log('qr: ', qr);
       await qr.commitTransaction();
       return { message: `F&B Bulk Upload completed successfully. ${savedProducts.length} products processed.` };
     } catch (err) {
       await qr.rollbackTransaction();
+      console.log('err.message: ', err.message);
       throw new BadRequestException(`Error during import: ${err.message}`);
     } finally {
       await qr.release();
