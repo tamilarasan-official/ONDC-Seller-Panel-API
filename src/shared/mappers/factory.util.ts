@@ -71,32 +71,32 @@ export class DtoFactory {
     dto.phone_number = store.address?.phone_number;
     dto.email = store.address?.email;
     dto.status = store.status;
-    if(store.status === 'pending') {
-      if(store.is_kyc_verified) {
+    if (store.status === 'pending') {
+      if (store.is_kyc_verified) {
         dto.status_description = "KYC verified";
-      }else{
+      } else {
         dto.status_description = "KYC verification pending";
       }
-      if(store.logo) {
+      if (store.logo) {
         dto.status_description += " and Logo uploaded";
-      }else{
+      } else {
         dto.status_description += " and Logo not uploaded";
       }
       dto.buyer_app_visibility = false;
     }
-    else if(store.status === 'active') {
+    else if (store.status === 'active') {
       dto.status_description = "Store is Active";
-      if(store.config?.is_ondc_enabled) {
+      if (store.config?.is_ondc_enabled) {
         dto.buyer_app_visibility = true;
-      }else{
+      } else {
         dto.buyer_app_visibility = false;
       }
     }
-    else if(store.status === 'inactive') {
+    else if (store.status === 'inactive') {
       dto.status_description = "Store is Inactive";
       dto.buyer_app_visibility = false;
     }
-    else{
+    else {
       dto.status_description = "";
       dto.buyer_app_visibility = false;
     }
@@ -105,14 +105,31 @@ export class DtoFactory {
     dto.location_type = store.location_type;
     dto.store_role = store.store_role;
     dto.food_type = store.food_type || '';
-    if(store.store_role === 'branch') {
+    if (store.store_role === 'branch') {
       dto.parent_store_id = store.parent_store?.id || 0;
     }
     return dto;
   }
 
-  static storeListDtoArray(stores: Store[]): StoreListResponseDto[] {
-    return stores.map((store) => this.storeListDto(store));
+  static storeListDtoArray(
+    stores: Store[],
+    reviewMap?: Map<number, { count: number; avg: number }>
+  ): StoreListResponseDto[] {
+
+    return stores.map((store) => {
+      const dto = this.storeListDto(store);
+
+      if (reviewMap && reviewMap.has(store.id)) {
+        const review = reviewMap.get(store.id);
+        dto.review_count = review?.count;
+        dto.average_rating = review?.avg;
+      } else {
+        dto.review_count = 0;
+        dto.average_rating = null;
+      }
+
+      return dto;
+    });
   }
 
   static storeBasicDto(store: Store): StoreBasicResponseDto {
@@ -144,6 +161,8 @@ export class DtoFactory {
       variants: product.variants.map((variant) =>
         this.productVariantListDto(variant),
       ),
+      review_count: 0,
+      average_rating: null,
     };
   }
 
@@ -176,8 +195,24 @@ export class DtoFactory {
     };
   }
 
-  static productListDtoArray(products: Product[]): ProductListResponseDto[] {
-    return products.map((product) => this.productListDto(product));
+  // static productListDtoArray(products: Product[]): ProductListResponseDto[] {
+  //   return products.map((product) => this.productListDto(product));
+  // }
+
+  static productListDtoArray(
+    products: Product[],
+    reviewMap?: Map<number, { count: number; avg: number }>
+  ) {
+    return products.map((product) => {
+      const dto = this.productListDto(product);
+
+      const review = reviewMap?.get(product.id);
+
+      dto.review_count = review?.count ?? 0;
+      dto.average_rating = review?.avg ?? null;
+
+      return dto;
+    });
   }
 
   static productIdDto(product: Product): ProductIdResponseDto {
@@ -535,7 +570,7 @@ export class DtoFactory {
       invoice_date: invoice.created_at,
       status: invoice.status,
       type: invoice.type,
-      instructions:invoice?.order?.instructions,
+      instructions: invoice?.order?.instructions,
       sub_total: summary.sub_total,
       tax_amount: summary.total_tax,
       discount_amount: summary.discount_total,
