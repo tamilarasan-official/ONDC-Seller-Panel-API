@@ -2879,6 +2879,14 @@ export class ProductsService {
   //     await qr.release();
   //   }
   // }
+  
+  private arrayChunk = <T>(array: T[], size: number): T[][] => {
+    const chunkedArr: T[][] = [];
+    for (let i = 0; i < array.length; i += size) {
+      chunkedArr.push(array.slice(i, i + size));
+    }
+    return chunkedArr;
+  };
 
   async fAndbBulkUpload(
     file: Express.Multer.File,
@@ -3044,11 +3052,218 @@ export class ProductsService {
     }
   }
 
+  // private async processProductSaveFlow(
+  //   catalogData: any[],
+  //   categoryMap: Map<string, ProductCategory>,
+  //   store: Store
+  // ) {
+  //   const refCodes = catalogData
+  //     .map((r) => String(r['productcode'] ?? '').trim())
+  //     .filter(Boolean);
+
+  //   const existingProducts = await this.productRepository.find({
+  //     where: { store: { id: store.id }, reference_code: In(refCodes) },
+  //     select: ['id', 'reference_code'],
+  //   });
+
+  //   const refToExisting = new Map(existingProducts.map((p) => [p.reference_code, p]));
+  //   const nowBase = Date.now();
+  //   const upsertPayload: Partial<Product>[] = [];
+
+  //   for (let i = 0; i < catalogData.length; i++) {
+  //     const row = catalogData[i];
+
+  //     const refCode =
+  //       String(row['productcode'] ?? '').trim() || `auto-${nowBase}-${i}`;
+
+  //     const catName = String(
+  //       row['productsubcategory'] ?? row['productcategory'] ?? ''
+  //     )
+  //       .trim()
+  //       .toLowerCase();
+
+  //     const category = categoryMap.get(catName);
+  //     if (!category) continue;
+
+  //     const price = Number(row['mrp'] ?? 0) || 0;
+  //     const gst = Number(row['gst_percentage'] ?? 0) || 0;
+
+  //     const baseProduct: Partial<Product> = {
+  //       store: { id: store.id } as Store,
+  //       category: { id: category.id } as ProductCategory,
+  //       reference_code: refCode,
+  //       name: String(row['productname'] ?? '').trim(),
+  //       long_description: row['description'] ?? '',
+  //       original_price: price,
+  //       price,
+  //       gst_percentage: gst,
+  //       status:
+  //         String(row['status'] ?? 'active').trim().toLowerCase() === 'active',
+  //       sequence: i + 1,
+  //       is_cancellable: true,
+  //     };
+
+  //     const existing = refToExisting.get(refCode);
+  //     if (existing) baseProduct.id = existing.id;
+
+  //     upsertPayload.push(baseProduct);
+  //   }
+
+  //   const savedProducts = await this.productRepository.save(upsertPayload);
+
+  //   for (const product of savedProducts) {
+  //     product.fid = `${product.id}`;
+  //     await this.productRepository.save(product);
+  //   }
+
+  //   const refToProduct = new Map(savedProducts.map((p) => [p.reference_code, p]));
+  //   const allInfos: Partial<ProductAdditionalInformation>[] = [];
+  //   const tagRows: Partial<ProductTag>[] = [];
+
+  //   const uniqueFoodTimings = new Set(
+  //     catalogData
+  //       .map((r) => String(r['foodtimings'] ?? '').split(','))
+  //       .flat()
+  //       .map((s) => s.trim())
+  //       .filter(Boolean)
+  //   );
+
+  //   const allExistingTimings = uniqueFoodTimings.size
+  //     ? await this.storeConfigProductTimingsRepository.find({
+  //       where: { config: { store: { id: store.id } }, name: In([...uniqueFoodTimings]) },
+  //       select: ['id', 'name'],
+  //     })
+  //     : [];
+
+  //   const timingMap = new Map(allExistingTimings.map((t) => [t.name.toLowerCase(), t]));
+  //   const productIdToTimings = new Map<number, StoreConfigProductTimings[]>();
+
+  //   for (const row of catalogData) {
+  //     const refCode = String(row['productcode'] ?? '').trim();
+  //     const product = refToProduct.get(refCode);
+  //     if (!product) continue;
+
+  //     const predefinedTags = String(row['predefinedtags'] ?? '')
+  //       .split(',')
+  //       .map((s) => s.trim())
+  //       .filter(Boolean);
+
+  //     const tags = Array.from(
+  //       new Set(
+  //         String(row['tags'] ?? '')
+  //           .split(',')
+  //           .map((s) => s.trim())
+  //           .filter(Boolean)
+  //       )
+  //     );
+
+  //     const foodTimings = String(row['foodtimings'] ?? '')
+  //       .split(',')
+  //       .map((s) => s.trim().toLowerCase())
+  //       .filter(Boolean);
+
+  //     const spiceLevels = String(row['spicelevel'] ?? '')
+  //       .split(',')
+  //       .map((s) => s.trim())
+  //       .filter(Boolean);
+
+  //     const frosting = String(row['frosting'] ?? '')
+  //       .split(',')
+  //       .map((f) => f.trim())
+  //       .filter(Boolean);
+
+  //     const nInfo = {
+  //       fat_count: { uom: String(row['fatunit'] ?? 'grams'), value: String(row['fatcount'] ?? '') },
+  //       fiber_count: { uom: String(row['fiberunit'] ?? 'grams'), value: String(row['fibercount'] ?? '') },
+  //       calorie_count: { uom: String(row['calorieunit'] ?? 'grams'), value: String(row['caloriecount'] ?? '') },
+  //       protein_count: { uom: String(row['proteinunit'] ?? 'grams'), value: String(row['proteincount'] ?? '') },
+  //       weight_per_serving: { uom: String(row['weightunit'] ?? 'grams'), value: String(row['weightperserving'] ?? '') },
+  //       carbohydrates_count: { uom: String(row['carbohydratesunit'] ?? 'grams'), value: String(row['carbohydratescount'] ?? '') },
+  //     };
+
+  //     const current = await this.productRepository
+  //       .createQueryBuilder('p')
+  //       .select('p.product_additional_information_id', 'aid')
+  //       .where('p.id = :pid', { pid: product.id })
+  //       .getRawOne<{ aid: number | null }>();
+
+  //     if (current?.aid) {
+  //       await this.productRepository
+  //         .createQueryBuilder()
+  //         .update(Product)
+  //         .set({ additional_information: null } as any)
+  //         .where('id = :pid', { pid: product.id })
+  //         .execute();
+
+  //       await this.productAdditionalInformationRepository
+  //         .createQueryBuilder()
+  //         .delete()
+  //         .from(ProductAdditionalInformation)
+  //         .where('id = :aid', { aid: current.aid })
+  //         .execute();
+  //     }
+
+  //     await this.productTagRepository
+  //       .createQueryBuilder()
+  //       .delete()
+  //       .from(ProductTag)
+  //       .where('"productId" = :pid', { pid: product.id })
+  //       .execute();
+
+  //     allInfos.push({
+  //       product: { id: product.id } as Product,
+  //       food_type: String(row['foodtype'] ?? 'veg').trim().toLowerCase(),
+  //       serving_info: String(row['numberofpeople'] ?? 1),
+  //       tags: predefinedTags,
+  //       spice_levels: spiceLevels,
+  //       frosting,
+  //       nutritional_info: nInfo,
+  //     });
+
+  //     for (const t of tags) {
+  //       tagRows.push({ product: { id: product.id } as Product, name: t });
+  //     }
+
+  //     const validTimings = foodTimings
+  //       .map((ft) => timingMap.get(ft))
+  //       .filter((t): t is StoreConfigProductTimings => !!t);
+
+  //     productIdToTimings.set(product.id, validTimings);
+  //   }
+
+  //   const qr = this.dataSource.createQueryRunner();
+  //   await qr.connect();
+  //   await qr.startTransaction();
+
+  //   try {
+  //     if (allInfos.length) await qr.manager.save(ProductAdditionalInformation, allInfos);
+  //     if (tagRows.length) await qr.manager.save(ProductTag, tagRows);
+
+  //     for (const [pid, timings] of productIdToTimings.entries()) {
+  //       const product = await qr.manager.findOne(Product, { where: { id: pid }, relations: ['productConfigTimings'] });
+  //       if (product) {
+  //         product.productConfigTimings = timings;
+  //         await qr.manager.save(Product, product);
+  //       }
+  //     }
+
+  //     await qr.commitTransaction();
+  //     return { message: `F&B Bulk Upload completed successfully. ${savedProducts.length} products processed.` };
+  //   } catch (err) {
+  //     await qr.rollbackTransaction();
+  //     throw new BadRequestException(`Error during import: ${err.message}`);
+  //   } finally {
+  //     await qr.release();
+  //   }
+  // }
+
   private async processProductSaveFlow(
     catalogData: any[],
     categoryMap: Map<string, ProductCategory>,
     store: Store
   ) {
+    const CHUNK_SIZE = 500; // Adjust chunk size as needed
+
     const refCodes = catalogData
       .map((r) => String(r['productcode'] ?? '').trim())
       .filter(Boolean);
@@ -3101,7 +3316,13 @@ export class ProductsService {
       upsertPayload.push(baseProduct);
     }
 
-    const savedProducts = await this.productRepository.save(upsertPayload);
+    let savedProducts: Product[] = [];
+    const productChunks = this.arrayChunk(upsertPayload, CHUNK_SIZE);
+
+    for (const chunk of productChunks) {
+      const chunkResult = await this.productRepository.save(chunk);
+      savedProducts.push(...chunkResult);
+    }
 
     for (const product of savedProducts) {
       product.fid = `${product.id}`;
@@ -3228,8 +3449,15 @@ export class ProductsService {
     await qr.startTransaction();
 
     try {
-      if (allInfos.length) await qr.manager.save(ProductAdditionalInformation, allInfos);
-      if (tagRows.length) await qr.manager.save(ProductTag, tagRows);
+      const infoChunks = this.arrayChunk(allInfos, CHUNK_SIZE);
+      for (const chunk of infoChunks) {
+        await qr.manager.save(ProductAdditionalInformation, chunk);
+      }
+
+      const tagChunks = this.arrayChunk(tagRows, CHUNK_SIZE);
+      for (const chunk of tagChunks) {
+        await qr.manager.save(ProductTag, chunk);
+      }
 
       for (const [pid, timings] of productIdToTimings.entries()) {
         const product = await qr.manager.findOne(Product, { where: { id: pid }, relations: ['productConfigTimings'] });
