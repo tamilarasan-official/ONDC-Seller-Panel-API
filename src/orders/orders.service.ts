@@ -234,6 +234,7 @@ export class OrdersService {
         discount_amount: 0,
         sub_total: 0,
         shipping_charge: createOrderDto.delivery_charge || 0,
+        tip_amount: createOrderDto.tip_amount || 0,
         cgst: 0,
         sgst: 0,
         igst: 0,
@@ -542,7 +543,8 @@ export class OrdersService {
           total_amount: 0,
         },
       );
-      summary.total_amount = Math.round((summary.total_amount + shippingCharge) * 100) / 100;
+      const tipAmount = createOrderDto.tip_amount || 0;
+      summary.total_amount = Math.round((summary.total_amount + shippingCharge + tipAmount) * 100) / 100;
 
       // Update order with calculated totals
       Object.assign(order, {
@@ -553,6 +555,7 @@ export class OrdersService {
         sgst: summary.sgst,
         total_amount: summary.total_amount,
         shipping_charge: shippingCharge,
+        tip_amount: tipAmount,
       });
 
       const savedOrder = await queryRunner.manager.save(order);
@@ -1575,6 +1578,9 @@ export class OrdersService {
       else if(delivery_partner_status === 'picked_up'){
         status = delivery_partner_status;
       }
+      else if(delivery_partner_status === 'out_for_delivery'){
+        status = delivery_partner_status;
+      }
 
       // Find order by external_order_id
       const order = await this.orderRepository.findOne({
@@ -1599,7 +1605,7 @@ export class OrdersService {
       if (!invoice) {
         return new ResponseDto(
           false,
-          `Invoice with delivery reference id ${String(delivery_reference_id)} not found`,
+          `Invoice with delivery reference id ${String(external_ref)} not found`,
           404,
         );
       }
@@ -1612,7 +1618,7 @@ export class OrdersService {
         'restaurant-delay': 'restaurant-delay',
         'picked_up': 'picked', // avail
         'agent-enroute-to-customer': 'agent-enroute-to-customer',
-        'out-for-delivery': 'out-for-delivery',
+        'out_for_delivery': 'out-for-delivery',
         'agent-nearby': 'agent-nearby',
         'traffic-delay': 'traffic-delay',
         'weather-delay': 'weather-delay',

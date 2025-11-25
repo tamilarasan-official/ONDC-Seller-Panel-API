@@ -899,8 +899,11 @@ export class DashboardService {
         `COUNT(CASE WHEN o.status = 'pending' THEN 1 END) as total_pending_orders`,
         `COUNT(CASE WHEN o.status = 'completed' THEN 1 END) as total_completed_orders`,
         `COUNT(CASE WHEN o.status = 'cancelled' THEN 1 END) as total_cancelled_orders`,
-        `SUM(o.total_amount) as revenue`,
-        `AVG(o.total_amount) as average_order_value`,
+        // Revenue excludes tip as it goes to delivery riders
+        `SUM(o.total_amount - COALESCE(o.tip_amount, 0)) as revenue`,
+        `AVG(o.total_amount - COALESCE(o.tip_amount, 0)) as average_order_value`,
+        // Track tips separately
+        `COALESCE(SUM(o.tip_amount), 0) as total_tips`,
       ])
       .getRawOne();
 
@@ -958,7 +961,8 @@ export class DashboardService {
       const revenueRows = await this.orderRepository
         .createQueryBuilder('o')
         .leftJoin('o.store', 'store')
-        .select([`${hourCase} as slot`, `SUM(o.total_amount) as total_revenue`])
+        // Revenue excludes tip as it goes to delivery riders
+        .select([`${hourCase} as slot`, `SUM(o.total_amount - COALESCE(o.tip_amount, 0)) as total_revenue`])
         .where('o.storeId = :storeId AND store.organization_code = :orgCode', { storeId, orgCode })
         .andWhere('o.created_at BETWEEN :from AND :to', { from, to })
         .andWhere('o.status = :status', { status: 'completed' })
@@ -1000,7 +1004,8 @@ export class DashboardService {
         .clone()
         .select([
           dateTruncFragments.select,
-          `SUM(o.total_amount) as revenue`,
+          // Revenue excludes tip as it goes to delivery riders
+          `SUM(o.total_amount - COALESCE(o.tip_amount, 0)) as revenue`,
         ])
         .groupBy(dateTruncFragments.groupBy)
         .orderBy(dateTruncFragments.orderBy, 'ASC')
@@ -1047,6 +1052,7 @@ export class DashboardService {
         total_cancelled_orders: Number(totals.total_cancelled_orders),
         revenue: Number(totals.revenue ?? 0),
         average_order_value: Number(totals.average_order_value ?? 0),
+        total_tips: Number(totals.total_tips ?? 0), // Tips go to delivery riders
       },
       product_totals: {
         total_products: Number(productTotals.total_products ?? 0),
@@ -1150,11 +1156,13 @@ export class DashboardService {
       .andWhere("o.status IN ('completed')")
       .andWhere('s.organization_code = :orgCode', { orgCode })
       .select([
-        // GMV = item price + item GST + delivery
+        // GMV = item price + item GST + delivery (tip excluded as it goes to riders)
         'COALESCE(SUM(oi.total_price + oi.gst_price), 0) + COALESCE(SUM(o.shipping_charge), 0) AS total_gmv',
 
         'COUNT(DISTINCT o.id) AS total_orders',
         'SUM(o.shipping_charge) AS total_delivery',
+        // Track tips separately (tips go to delivery riders)
+        'COALESCE(SUM(o.tip_amount), 0) AS total_tips',
       ])
       .getRawOne();
 
@@ -1166,14 +1174,16 @@ export class DashboardService {
       .andWhere("o.status IN ('completed')")
       .andWhere('s.organization_code = :orgCode', { orgCode })
       .select([
-        // total commission = SUM(order total * commission%)
-        'COALESCE(SUM((o.total_amount * sc.order_commission_percentage) / 100), 0) AS total_commission'
+        // total commission = SUM((order total - tip) * commission%)
+        // Tip excluded from commission as it goes to delivery riders
+        'COALESCE(SUM(((o.total_amount - COALESCE(o.tip_amount, 0)) * sc.order_commission_percentage) / 100), 0) AS total_commission'
       ])
       .getRawOne();
 
     const gmv = Number(orderStats?.total_gmv || 0);
     const orders = Number(orderStats?.total_orders || 0);
     const aov = orders > 0 ? gmv / orders : 0;
+    const totalTips = Number(orderStats?.total_tips || 0);
 
     const commission = Number(commissionStats?.total_commission || 0);
 
@@ -1434,11 +1444,13 @@ export class DashboardService {
       .andWhere("o.status IN ('completed')")
       .andWhere('o.storeId IN (:...storeIds)', { storeIds: orgStoreIds })
       .select([
-        // GMV = item price + item GST + delivery
+        // GMV = item price + item GST + delivery (tip excluded as it goes to riders)
         'COALESCE(SUM(oi.total_price + oi.gst_price), 0) + COALESCE(SUM(o.shipping_charge), 0) AS total_gmv',
 
         'COUNT(DISTINCT o.id) AS total_orders',
         'SUM(o.shipping_charge) AS total_delivery',
+        // Track tips separately (tips go to delivery riders)
+        'COALESCE(SUM(o.tip_amount), 0) AS total_tips',
       ])
       .getRawOne();
 
@@ -1450,14 +1462,16 @@ export class DashboardService {
       .andWhere("o.status IN ('completed')")
       .andWhere('o.storeId IN (:...storeIds)', { storeIds: orgStoreIds })
       .select([
-        // total commission = SUM(order total * commission%)
-        'COALESCE(SUM((o.total_amount * sc.order_commission_percentage) / 100), 0) AS total_commission'
+        // total commission = SUM((order total - tip) * commission%)
+        // Tip excluded from commission as it goes to delivery riders
+        'COALESCE(SUM(((o.total_amount - COALESCE(o.tip_amount, 0)) * sc.order_commission_percentage) / 100), 0) AS total_commission'
       ])
       .getRawOne();
 
     const gmv = Number(orderStats?.total_gmv || 0);
     const orders = Number(orderStats?.total_orders || 0);
     const aov = orders > 0 ? gmv / orders : 0;
+    const totalTips = Number(orderStats?.total_tips || 0);
 
     const commission = Number(commissionStats?.total_commission || 0);
 
@@ -1635,6 +1649,7 @@ export class DashboardService {
         aov,
         takeRate,
         netRevenue,
+        total_tips: totalTips, // Tips go to delivery riders
       },
       seller_product_performance: {
         top_sellers: {

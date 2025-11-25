@@ -22,6 +22,7 @@ export class OrderListResponseDto {
   discount_amount: number;
   sub_total: number;
   shipping_charge: number;
+  tip_amount: number;
   cgst: number;
   sgst: number;
   igst: number;
@@ -96,6 +97,7 @@ export class OrderResponseDto {
   discount_amount: number;
   sub_total: number;
   shipping_charge: number;
+  tip_amount: number;
   cgst: number;
   sgst: number;
   igst: number;

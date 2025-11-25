@@ -164,6 +164,31 @@ export class InvoicesService {
           }
         }
 
+        // Calculate order-level charges (tip_amount and shipping_charge) based on Approach 1
+        // This will be stored in the invoice entity for audit trail and performance
+        let allocatedShippingCharge = 0;
+        let allocatedTipAmount = 0;
+
+        // RETURN invoices: Never include tip/shipping
+        if (type !== 'return') {
+          // CANCEL invoices: Always include tip/shipping
+          if (type === 'cancel') {
+            allocatedShippingCharge = Number(order.shipping_charge) || 0;
+            allocatedTipAmount = Number(order.tip_amount) || 0;
+          } else if (type === 'bill') {
+            // BILL invoices: Include tip/shipping only if no other invoices (bill or cancel) exist
+            const otherInvoices = existingInvoices.filter(inv => 
+              inv.type === 'bill' || inv.type === 'cancel'
+            );
+            
+            // If no other invoices exist, this is the first invoice - allocate full tip/shipping
+            if (otherInvoices.length === 0) {
+              allocatedShippingCharge = Number(order.shipping_charge) || 0;
+              allocatedTipAmount = Number(order.tip_amount) || 0;
+            }
+          }
+        }
+
         if(preparation_time) {
           order.preparation_time = preparation_time;
         }
@@ -228,6 +253,9 @@ export class InvoicesService {
         const invoice = invoiceRepo.create();
         invoice.order = order;
         invoice.type = type;
+        // Store allocated order-level charges for audit trail and performance
+        invoice.shipping_charge = Math.round(allocatedShippingCharge * 100) / 100;
+        invoice.tip_amount = Math.round(allocatedTipAmount * 100) / 100;
 
         if (type === 'cancel') {
           invoice.status = 'cancelled';
@@ -357,8 +385,13 @@ export class InvoicesService {
       ].filter(Boolean);
       const delivery_address = deliveryAddressParts.join(', ');
 
+      const pickup_code = Math.floor(1000 + Math.random() * 9000).toString();
+      const delivery_code = Math.floor(1000 + Math.random() * 9000).toString();
+
       const payload: any = {
         external_ref: order.id.toString(),
+        restaurant_name: (order.store_data as any)?.name,
+        restaurant_phone: (order.store_data as any)?.address?.phone_number,
         customer_name: customerName,
         customer_phone: customerPhone,
         customer_email: customerEmail,
@@ -368,14 +401,17 @@ export class InvoicesService {
         pickup:{
           lat: Number((order.store_data as any)?.address?.latitude || 0) || 0,
           lng: Number((order.store_data as any)?.address?.longitude || 0) || 0,
+          pickup_code: pickup_code,
         },
         dropoff:{
           lat: Number(order.shipping_address_snapshot?.gps?.split(',')[0] || 0) || 0,
           lng: Number(order.shipping_address_snapshot?.gps?.split(',')[1] || 0) || 0,
+          delivery_code: delivery_code,
         },
         preparation_time: order.preparation_time,
         payment_mode: order.payment_method === 'online' ? 'online' : 'cod',
         payment_collected: order.payment_method === 'online' ? true : false,
+        tip_amount: order?.tip_amount || 0,
         details: {
           total_amount: order.total_amount,
           order_notes: order.instructions,
@@ -404,13 +440,10 @@ export class InvoicesService {
       }
 
       // Store delivery partner response data in invoice
-      if (data?.order?.id) {
-        invoice.delivery_reference_id = data.order.id.toString();
-      
-        const pickup_code = Math.floor(1000 + Math.random() * 9000).toString();
+      const delivery_order : any= data?.data?.order;
+      if (delivery_order) {
+        invoice.delivery_reference_id = delivery_order.id.toString();
         invoice.pickup_code = pickup_code;
-      
-        const delivery_code = Math.floor(1000 + Math.random() * 9000).toString();
         invoice.delivery_code = delivery_code;
       }
       await this.invoiceRepository.save(invoice);
@@ -468,7 +501,7 @@ export class InvoicesService {
         'agent-enroute-to-customer','agent-nearby','traffic-delay','weather-delay',
         'customer-delay','operational-delay', 'delivered', 'cancelled'];
       
-      const apiUrl = process.env.TAZTY_BUYER_API_BASE_URL+'/buyer/webhook/seller-status';
+      const apiUrl = process.env.TAZTY_BUYER_API_BASE_URL+'api/buyer/webhook/seller-status';
       if (!apiUrl) {
         return new ResponseDto(false, 'Buyer API credentials missing', 500);
       }
@@ -916,6 +949,7 @@ export class InvoicesService {
     const query = this.invoiceRepository
       .createQueryBuilder('invoice')
       .leftJoinAndSelect('invoice.order', 'order')
+      .leftJoinAndSelect('order.invoices', 'order_invoices')
       .leftJoinAndSelect('invoice.invoice_items', 'invoice_items')
       .leftJoinAndSelect('invoice_items.order_item', 'order_item')
       .leftJoinAndSelect('order_item.product', 'product')
@@ -997,6 +1031,7 @@ export class InvoicesService {
       where: { id },
       relations: [
         'order',
+        'order.invoices',
         'invoice_items',
         'invoice_items.order_item',
         'invoice_items.order_item.product',
@@ -1026,6 +1061,7 @@ export class InvoicesService {
       const invoice = await this.invoiceRepository
         .createQueryBuilder('invoice')
         .leftJoinAndSelect('invoice.order', 'order')
+        .leftJoinAndSelect('order.invoices', 'order_invoices')
         .leftJoinAndSelect('order.customer', 'customer')
         .leftJoinAndSelect('invoice.cancel_reason', 'cancel_reason')
         .leftJoinAndSelect('order.store', 'store')
@@ -1341,12 +1377,19 @@ export class InvoicesService {
       }
     }
 
+    // Calculate order-level charges for return invoice (returns never get tip/shipping)
+    const allocatedShippingCharge = 0;
+    const allocatedTipAmount = 0;
+
     const invoice = this.invoiceRepository.create({
       order,
       is_from_buyer,
       external_reference_value,
       type: 'return',
       status: 'created',
+      // Store allocated order-level charges (return invoices always have 0)
+      shipping_charge: allocatedShippingCharge,
+      tip_amount: allocatedTipAmount,
     });
 
     const savedInvoice = await this.invoiceRepository.save(invoice);
@@ -1524,6 +1567,7 @@ export class InvoicesService {
     const invoice = await this.invoiceRepository
       .createQueryBuilder('invoice')
       .leftJoinAndSelect('invoice.order', 'order')
+      .leftJoinAndSelect('order.invoices', 'order_invoices')
       .leftJoinAndSelect('invoice.invoice_items', 'invoice_items')
       .leftJoinAndSelect('invoice_items.order_item', 'order_item')
       .leftJoinAndSelect('order_item.product', 'product')
@@ -1551,6 +1595,7 @@ export class InvoicesService {
     const invoice = await this.invoiceRepository
       .createQueryBuilder('invoice')
       .leftJoinAndSelect('invoice.order', 'order')
+      .leftJoinAndSelect('order.invoices', 'order_invoices')
       .leftJoinAndSelect('invoice.invoice_items', 'invoice_items')
       .leftJoinAndSelect('invoice_items.order_item', 'order_item')
       .leftJoinAndSelect('order_item.product', 'product')
@@ -1625,15 +1670,44 @@ export class InvoicesService {
         };
       }),
 
-      // totals
+      // totals - Calculate order-level charges based on Approach 1
       payment_method: order.payment_method,
       sub_total: order.sub_total,
       cgst: order.cgst,
       sgst: order.sgst,
-      delivery_charges: order.shipping_charge,
-      total: order.total_amount,
-      amount_in_words: toWords(order.total_amount) + ' only',
+      delivery_charges: 0,
+      tip_amount: 0,
+      total: 0,
+      amount_in_words: '',
     };
+
+    // Use stored tip_amount and shipping_charge if available (preferred for performance)
+    // Fallback to calculation for backward compatibility with existing invoices
+    let shippingCharge: number;
+    let tipAmount: number;
+
+    if (invoice.shipping_charge !== undefined && invoice.tip_amount !== undefined) {
+      // Use stored values (new invoices)
+      shippingCharge = Number(invoice.shipping_charge) || 0;
+      tipAmount = Number(invoice.tip_amount) || 0;
+    } else {
+      // Calculate dynamically (backward compatibility for old invoices without stored values)
+      const orderLevelCharges = await DtoFactory.calculateOrderLevelCharges(invoice);
+      shippingCharge = orderLevelCharges.shippingCharge;
+      tipAmount = orderLevelCharges.tipAmount;
+    }
+    
+    // Calculate total: sub_total + tax + shipping + tip
+    const invoiceTotal = Math.round(
+      (Number(order.sub_total) + Number(order.cgst) + Number(order.sgst) + 
+       shippingCharge + tipAmount) * 100
+    ) / 100;
+
+    // Update data object with calculated values
+    data.delivery_charges = shippingCharge;
+    data.tip_amount = tipAmount;
+    data.total = invoiceTotal;
+    data.amount_in_words = toWords(invoiceTotal) + ' only';
 
     const pdf = new PdfService();
     const outputPath = path.resolve(process.cwd(), "out", "invoice.pdf");
