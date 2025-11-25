@@ -32,6 +32,7 @@ export class JwtAuthGuard implements CanActivate {
       { method: 'POST', pattern: /^\/orders\/webhook\/delivery-partner\/rider-status(\/|$)/ },
       { method: 'POST', pattern: /^\/orders\/webhook\/delivery-partner\/location-status(\/|$)/ },
       { method: 'GET', pattern: /^\/ondc\/order-details(\/|$)/ },
+      { method: 'POST', pattern: /^\/reviews(\/|$)/ },
     ];
     if (
       openRoutes.some((route) => {

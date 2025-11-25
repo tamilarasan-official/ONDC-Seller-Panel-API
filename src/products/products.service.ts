@@ -54,6 +54,7 @@ import { Readable } from 'typeorm/platform/PlatformTools';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as XLSX from 'xlsx-js-style';
+import { Review } from 'src/reviews/entities/review.entity';
 
 interface ProductRow {
   [key: string]: string | number;
@@ -125,6 +126,9 @@ export class ProductsService {
 
     @InjectRepository(Attribute)
     private readonly attributeRepository: Repository<Attribute>,
+
+    @InjectRepository(Review)
+    private readonly reviewRepository: Repository<Review>,
 
     private dataSource: DataSource,
   ) { }
@@ -412,15 +416,49 @@ export class ProductsService {
       return new ResponseDto(true, 'No products found', 200, []);
     }
 
-    const productList = DtoFactory.productListDtoArray(products);
+    const productIds = products.map(p => p.id);
 
-    return new ResponseDto(true, 'products retrieved successfully', 200, {
+    const rawReviews = await this.reviewRepository.query(
+      `
+      SELECT
+        (fq.value ->> 'product_id')::int AS product_id,
+        COUNT((fq.value ->> 'rating')::int) AS count,
+        AVG((fq.value ->> 'rating')::int) AS avg
+      FROM reviews review,
+      LATERAL jsonb_array_elements(review.food_quality) AS fq
+      WHERE (fq.value ->> 'product_id')::int = ANY($1)
+      GROUP BY (fq.value ->> 'product_id')::int;
+    `,
+      [productIds]
+    );
+
+    // Convert to Map
+    const reviewMap: any = new Map(
+      rawReviews.map(r => [
+        Number(r.product_id),
+        { count: Number(r.count), avg: Number(r.avg) }
+      ])
+    );
+
+    const productList = DtoFactory.productListDtoArray(products, reviewMap);
+
+    return new ResponseDto(true, "products retrieved successfully", 200, {
       products: productList,
       total,
       page,
       limit,
       totalPages: Math.ceil(total / limit),
     });
+
+    // const productList = DtoFactory.productListDtoArray(products);
+
+    // return new ResponseDto(true, 'products retrieved successfully', 200, {
+    //   products: productList,
+    //   total,
+    //   page,
+    //   limit,
+    //   totalPages: Math.ceil(total / limit),
+    // });
   }
 
   async findOne(id: number) {
@@ -468,10 +506,35 @@ export class ProductsService {
       throw new NotFoundException(`Product with ID ${id} not found`);
     }
 
-    // Convert to plain object to avoid circular references
+    const rawReviews = await this.reviewRepository.query(
+      `
+      SELECT
+        (fq.value ->> 'product_id')::int AS product_id,
+        COUNT((fq.value ->> 'rating')::int) AS count,
+        AVG((fq.value ->> 'rating')::float) AS avg
+      FROM reviews review,
+      LATERAL jsonb_array_elements(review.food_quality) AS fq
+      WHERE (fq.value ->> 'product_id')::int = $1
+      GROUP BY (fq.value ->> 'product_id')::int;
+    `,
+      [id]
+    );
+
+    const review = rawReviews.length > 0 ? rawReviews[0] : null;
+
+    let review_count = 0;
+    let average_rating = null;
+
+    if (review) {
+      review_count = Number(review.count);
+      average_rating = review.avg;
+    }
+
     const plainProduct = instanceToPlain(product, {
       enableCircularCheck: true,
     });
+    plainProduct.review_count = review_count;
+    plainProduct.average_rating = average_rating;
 
     return new ResponseDto(
       true,

@@ -36,6 +36,7 @@ import { StoreEventsPublisher } from './publishers/store-events.publisher';
 import { StoreOutboxService } from './outbox/store-outbox.service';
 import { StoreStateSchedulerWorker } from './schedulers/store-state-scheduler.worker';
 import { StoreWebhookOutboxWorker } from './schedulers/store-webhook-outbox.worker';
+import { Review } from 'src/reviews/entities/review.entity';
 
 @Module({
   imports: [
@@ -65,6 +66,7 @@ import { StoreWebhookOutboxWorker } from './schedulers/store-webhook-outbox.work
       StoreOperationalState,
       StoreOutboxEvent,
       StoreWebhookOutbox,
+      Review
     ]),
     UsersModule,
   ],
