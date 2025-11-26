@@ -3393,6 +3393,7 @@ export class ProductsService {
         weight_per_serving: { uom: String(row['weightunit'] ?? 'grams'), value: String(row['weightperserving'] ?? '') },
         carbohydrates_count: { uom: String(row['carbohydratesunit'] ?? 'grams'), value: String(row['carbohydratescount'] ?? '') },
       };
+      console.log('nInfo: ', nInfo);
 
       const current = await this.productRepository
         .createQueryBuilder('p')
@@ -3402,18 +3403,19 @@ export class ProductsService {
 
       if (current?.aid) {
         await this.productRepository
-          .createQueryBuilder()
-          .update(Product)
-          .set({ additional_information: null } as any)
-          .where('id = :pid', { pid: product.id })
-          .execute();
-
+        .createQueryBuilder()
+        .update(Product)
+        .set({ additional_information: null } as any)
+        .where('id = :pid', { pid: product.id })
+        .execute();
+        
         await this.productAdditionalInformationRepository
-          .createQueryBuilder()
-          .delete()
-          .from(ProductAdditionalInformation)
-          .where('id = :aid', { aid: current.aid })
-          .execute();
+        .createQueryBuilder()
+        .delete()
+        .from(ProductAdditionalInformation)
+        .where('id = :aid', { aid: current.aid })
+        .execute();
+        console.log('current: ', current);
       }
 
       await this.productTagRepository
@@ -3432,20 +3434,25 @@ export class ProductsService {
         frosting,
         nutritional_info: nInfo,
       });
+      console.log('allInfos: ', allInfos);
 
       for (const t of tags) {
+        console.log('t: ', t);
         tagRows.push({ product: { id: product.id } as Product, name: t });
       }
 
       const validTimings = foodTimings
-        .map((ft) => timingMap.get(ft))
-        .filter((t): t is StoreConfigProductTimings => !!t);
-
+      .map((ft) => timingMap.get(ft))
+      .filter((t): t is StoreConfigProductTimings => !!t);
+      
       productIdToTimings.set(product.id, validTimings);
+      console.log('validTimings: ', validTimings);
     }
 
     const qr = this.dataSource.createQueryRunner();
+    console.log('qr: -----connect', qr);
     await qr.connect();
+    console.log('qr: ----------startTransc', qr);
     await qr.startTransaction();
 
     try {
@@ -3467,7 +3474,7 @@ export class ProductsService {
         }
       }
       
-      console.log('qr: ', qr);
+      console.log('qr: ---------------endTransc', qr);
       await qr.commitTransaction();
       return { message: `F&B Bulk Upload completed successfully. ${savedProducts.length} products processed.` };
     } catch (err) {
