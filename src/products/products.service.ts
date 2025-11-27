@@ -192,6 +192,8 @@ export class ProductsService {
 
     product.fid = `${product.id}`;
 
+    product.reference_code = `STR-${store.id}-PRD-${product.id}`;
+
     await this.productRepository.save(product);
 
     if (createProductDto.brand) {
@@ -1949,6 +1951,8 @@ export class ProductsService {
 
       await queryRunner.manager.save(menu);
       menu.fid = `${menu.id}`;
+      menu.reference_code = `MNU-${store_id}-${menu.id}`;
+
       await queryRunner.manager.save(menu);
 
       const productDir = `stores/${store_id}/products/${menu.id}`;
