@@ -113,8 +113,11 @@ export class AirtelSmsProvider {
                 'Airtel SMS API error:',
                 error.response?.data || error.message,
               );
+              // throw new BadRequestException(
+              //   `SMS sending failed: ${error.response?.data?.message || error.message}`,
+              // );
               throw new BadRequestException(
-                `SMS sending failed: ${error.response?.data?.message || error.message}`,
+                `SMS sending failed: Due to maintainance`,
               );
             }),
           ),
