@@ -236,6 +236,21 @@ export class StoreConfigDto {
   zones?: StoreZoneDto[];
 
   @IsOptional()
+  @Transform(({ value }) => {
+    if (typeof value === 'string') {
+      try {
+        return JSON.parse(value);
+      } catch (e) {
+        // If parsing fails, return empty array for clearing
+        if (value === '' || value === '[]') {
+          return [];
+        }
+        return value;
+      }
+    }
+    // If already an array/object, return as is
+    return value;
+  })
   @ValidateNested({ each: true })
   @Type(() => ProductTimingDto)
   product_timings?: ProductTimingDto[];
