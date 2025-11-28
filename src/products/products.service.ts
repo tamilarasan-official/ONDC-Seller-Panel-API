@@ -2222,7 +2222,7 @@ export class ProductsService {
         where: { id },
         relations: ['store',
           // 'category', 
-          'variants', 'additional_information', 'images'],
+          'variants', 'additional_information', 'images', 'productConfigTimings'],
       });
 
       if (!menu) {
@@ -2512,30 +2512,38 @@ export class ProductsService {
         }
       }
 
-      if (product_timing_ids?.length) {
-        const timings = await queryRunner.manager.find(
-          StoreConfigProductTimings,
-          {
-            where: { id: In(product_timing_ids) },
-          },
-        );
-
-        if (timings.length !== product_timing_ids.length) {
-          throw new BadRequestException(
-            new ResponseDto(
-              false,
-              'One or more product timings are invalid',
-              400,
-            ),
+      // Handle product_timing_ids: if explicitly provided (including empty array), update timings
+      // If undefined, don't change existing timings
+      if (product_timing_ids !== undefined) {
+        if (product_timing_ids.length === 0) {
+          // Clear all product timings by setting to empty array
+          menu.productConfigTimings = [];
+          await queryRunner.manager.save(menu);
+        } else {
+          // Update with provided timing IDs
+          const timings = await queryRunner.manager.find(
+            StoreConfigProductTimings,
+            {
+              where: { id: In(product_timing_ids) },
+            },
           );
+
+          if (timings.length !== product_timing_ids.length) {
+            throw new BadRequestException(
+              new ResponseDto(
+                false,
+                'One or more product timings are invalid',
+                400,
+              ),
+            );
+          }
+          timings.map(timing => {
+            timing.status = true;
+          });
+
+          menu.productConfigTimings = timings;
+          await queryRunner.manager.save(menu);
         }
-        timings.map(timing => {
-          timing.status = true;
-        });
-
-        menu.productConfigTimings = timings;
-
-        await queryRunner.manager.save(menu);
       }
 
       await queryRunner.commitTransaction();
@@ -4187,12 +4195,25 @@ export class ProductsService {
     const upsertPayload: Partial<Product>[] = [];
     // Track which row indices correspond to which products (for mapping back later)
     const rowIndexToRefCode = new Map<number, string>();
+    const errors: Array<{ row: number; errors: { [key: string]: string }; rowData: any }> = [];
 
     for (let i = 0; i < catalogData.length; i++) {
       const row = catalogData[i];
+      const rowErrors: { [key: string]: string } = {};
 
       const refCode =
         String(row['productcode'] ?? '').trim() || `auto-${nowBase}-${i}`;
+
+      // Validate required fields
+      const productName = String(row['productname'] ?? '').trim();
+      if (!productName) {
+        rowErrors['productname'] = 'Product name is required';
+      }
+
+      const description = String(row['description'] ?? '').trim();
+      if (!description) {
+        rowErrors['description'] = 'Description is required';
+      }
 
       const catName = String(
         row['productsubcategory'] ?? row['productcategory'] ?? ''
@@ -4200,21 +4221,70 @@ export class ProductsService {
         .trim()
         .toLowerCase();
 
+      if (!catName) {
+        rowErrors['category'] = 'Product category or subcategory is required';
+      }
+
       const category = categoryMap.get(catName);
+      if (!category && catName) {
+        rowErrors['category'] = `Product category '${catName}' not found`;
+      }
+
+      // Validate numeric fields
+      const mrpValue = row['mrp'];
+      let price = 0;
+      if (mrpValue === undefined || mrpValue === null || mrpValue === '') {
+        rowErrors['mrp'] = 'MRP is required';
+      } else {
+        const numPrice = Number(mrpValue);
+        if (isNaN(numPrice) || numPrice < 0) {
+          rowErrors['mrp'] = 'MRP must be a valid positive number';
+        } else {
+          price = numPrice;
+        }
+      }
+
+      const gstValue = row['gst_percentage'];
+      let gst = 0;
+      if (gstValue === undefined || gstValue === null || gstValue === '') {
+        rowErrors['gst_percentage'] = 'GST percentage is required';
+      } else {
+        const numGst = Number(gstValue);
+        if (isNaN(numGst) || numGst < 0 || numGst > 100) {
+          rowErrors['gst_percentage'] = 'GST percentage must be a valid number between 0 and 100';
+        } else {
+          gst = numGst;
+        }
+      }
+
+      // Validate food type if provided
+      const foodType = String(row['foodtype'] ?? '').trim().toLowerCase();
+      if (foodType && !['veg', 'non-veg', 'vegan', 'egg'].includes(foodType)) {
+        rowErrors['foodtype'] = 'Food type must be one of: veg, non-veg, vegan, egg';
+      }
+
+      // If there are errors, collect them and skip this row
+      if (Object.keys(rowErrors).length > 0) {
+        errors.push({
+          row: i + 2, // +2 because Excel rows start at 1 and header is row 1
+          errors: rowErrors,
+          rowData: row,
+        });
+        continue;
+      }
+
+      // If category is still not found after validation, skip
       if (!category) continue;
 
       // Store the mapping of row index to refCode (even if auto-generated)
       rowIndexToRefCode.set(i, refCode);
 
-      const price = Number(row['mrp'] ?? 0) || 0;
-      const gst = Number(row['gst_percentage'] ?? 0) || 0;
-
       const baseProduct: Partial<Product> = {
         store: { id: store.id } as Store,
         category: { id: category.id } as ProductCategory,
         reference_code: refCode,
-        name: String(row['productname'] ?? '').trim(),
-        long_description: row['description'] ?? '',
+        name: productName,
+        long_description: description,
         original_price: price,
         price,
         gst_percentage: gst,
@@ -4230,7 +4300,7 @@ export class ProductsService {
       upsertPayload.push(baseProduct);
     }
 
-    // --- 1. SAVE PRODUCTS IN CHUNKS ---
+    // --- 1. SAVE PRODUCTS IN CHUNKS (only valid products) ---
     let savedProducts: Product[] = [];
     const productChunks = this.arrayChunk(upsertPayload, CHUNK_SIZE);
 
@@ -4415,7 +4485,40 @@ export class ProductsService {
       }
 
       await qr.commitTransaction();
-      return { message: `F&B Bulk Upload completed successfully. ${savedProducts.length} products processed.` };
+      
+      // Prepare response with validation error information
+      const totalRows = catalogData.length;
+      const validRows = savedProducts.length;
+      const errorCount = errors.length;
+      
+      if (errors.length > 0) {
+        return {
+          success: true,
+          message: `F&B Bulk Upload completed with ${validRows} valid products processed. ${errorCount} rows had validation errors.`,
+          data: {
+            totalRows,
+            validRows,
+            errorCount,
+            processedProducts: savedProducts.length,
+            errors: errors.map((e) => ({
+              row: e.row,
+              errors: e.errors,
+              rowData: e.rowData,
+            })),
+          },
+        };
+      }
+      
+      return {
+        success: true,
+        message: `F&B Bulk Upload completed successfully. ${savedProducts.length} products processed.`,
+        data: {
+          totalRows,
+          validRows,
+          errorCount: 0,
+          processedProducts: savedProducts.length,
+        },
+      };
     } catch (err) {
       await qr.rollbackTransaction();
       throw new BadRequestException(`Error during import: ${err.message}`);
