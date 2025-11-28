@@ -1437,15 +1437,19 @@ export class ProductsService {
 
         validProducts.push(newProduct);
 
-        const existingProduct = await this.productRepository.findOne({
-          where: {
-            store: { id: store.id },
-            reference_code: product.reference_code,
-          },
-        });
+        // Only lookup existing product if reference_code is provided
+        // If reference_code is null, skip lookup to avoid incorrect matches
+        if (product.reference_code) {
+          const existingProduct = await this.productRepository.findOne({
+            where: {
+              store: { id: store.id },
+              reference_code: product.reference_code,
+            },
+          });
 
-        if (existingProduct) {
-          newProduct.id = existingProduct.id;
+          if (existingProduct) {
+            newProduct.id = existingProduct.id;
+          }
         }
       }
     }
@@ -1457,6 +1461,11 @@ export class ProductsService {
       const rawRow = products[i].rawRow;
 
       product.fid = `${product.id}`;
+
+      // Auto-generate reference_code if it's null (consistent with regular creation)
+      if (!product.reference_code) {
+        product.reference_code = `STR-${store.id}-PRD-${product.id}`;
+      }
 
       if (rawRow['Images'] !== '') {
         const imageString = rawRow['Images'];
@@ -4004,10 +4013,22 @@ export class ProductsService {
     if (!catalogData.length)
       throw new BadRequestException('Catalog sheet is empty');
 
-    const store = await this.storeRepository.findOne({
-      where: { id: storeId },
-      relations: ['category'],
-    });
+    // Use QueryBuilder to avoid eager loading cascades that cause performance issues
+    // Only select what we need: store fields and category name
+    // This prevents loading productCategories, fieldAttributes, and other eager relations
+    const store = await this.storeRepository
+      .createQueryBuilder('store')
+      .leftJoinAndSelect('store.category', 'category')
+      .where('store.id = :storeId', { storeId })
+      .select([
+        'store.id',
+        'store.name',
+        'store.organization_code',
+        'store.status',
+        'category.id',
+        'category.name',
+      ])
+      .getOne();
 
     if (!store) throw new BadRequestException(`Store with id ${storeId} not found`);
     if (store.organization_code !== orgCode)
@@ -4148,16 +4169,24 @@ export class ProductsService {
 
     // --- FIX APPLIED HERE: Use QueryBuilder to select the raw foreign key ID ---
     // We cast the result to ensure TypeScript recognizes the raw column name.
-    const existingProducts = await this.productRepository
-      .createQueryBuilder('product')
-      .select(['product.id', 'product.reference_code', 'product.product_additional_information_id'])
-      .where('product.storeId = :storeId', { storeId: store.id }) // Use raw FK for store for consistency
-      .andWhere('product.reference_code IN (:...refCodes)', { refCodes })
-      .getRawMany() as (Product & { product_additional_information_id: number | null })[];
+    let existingProducts: (Product & { product_additional_information_id: number | null })[] = [];
+    
+    // Only query existing products if refCodes array is not empty
+    // Empty array in IN clause causes SQL syntax error: IN ()
+    if (refCodes.length > 0) {
+      existingProducts = await this.productRepository
+        .createQueryBuilder('product')
+        .select(['product.id', 'product.reference_code', 'product.product_additional_information_id'])
+        .where('product.storeId = :storeId', { storeId: store.id }) // Use raw FK for store for consistency
+        .andWhere('product.reference_code IN (:...refCodes)', { refCodes })
+        .getRawMany() as (Product & { product_additional_information_id: number | null })[];
+    }
 
     const refToExisting = new Map(existingProducts.map((p) => [p.reference_code, p]));
     const nowBase = Date.now();
     const upsertPayload: Partial<Product>[] = [];
+    // Track which row indices correspond to which products (for mapping back later)
+    const rowIndexToRefCode = new Map<number, string>();
 
     for (let i = 0; i < catalogData.length; i++) {
       const row = catalogData[i];
@@ -4173,6 +4202,9 @@ export class ProductsService {
 
       const category = categoryMap.get(catName);
       if (!category) continue;
+
+      // Store the mapping of row index to refCode (even if auto-generated)
+      rowIndexToRefCode.set(i, refCode);
 
       const price = Number(row['mrp'] ?? 0) || 0;
       const gst = Number(row['gst_percentage'] ?? 0) || 0;
@@ -4222,7 +4254,10 @@ export class ProductsService {
         .execute();
     }
 
+    // Create mapping from reference_code to product
+    // Note: refCode is always set (auto-generated if empty), so we can safely use it
     const refToProduct = new Map(savedProducts.map((p) => [p.reference_code, p]));
+    
     const allInfos: Partial<ProductAdditionalInformation>[] = [];
     const tagRows: Partial<ProductTag>[] = [];
 
@@ -4282,8 +4317,13 @@ export class ProductsService {
     // --- END OF BULK DELETE ---
 
     // Prepare Payload for Insert
-    for (const row of catalogData) {
-      const refCode = String(row['productcode'] ?? '').trim();
+    for (let rowIndex = 0; rowIndex < catalogData.length; rowIndex++) {
+      const row = catalogData[rowIndex];
+      
+      // Get the refCode that was used for this row (either original or auto-generated)
+      const refCode = rowIndexToRefCode.get(rowIndex);
+      if (!refCode) continue; // Skip if this row was skipped (category not found)
+      
       const product = refToProduct.get(refCode);
       if (!product) continue;
 
