@@ -4257,13 +4257,16 @@ export class ProductsService {
         }
       }
 
-      // Validate food type if provided
+      // Validate food type (now required)
       const foodType = String(row['foodtype'] ?? '').trim().toLowerCase();
-      if (foodType && !['veg', 'non-veg', 'vegan', 'egg'].includes(foodType)) {
+      
+      if (!foodType) {
+        rowErrors['foodtype'] = 'Food type is required';
+      } else if (!['veg', 'non-veg', 'vegan', 'egg'].includes(foodType)) {
         rowErrors['foodtype'] = 'Food type must be one of: veg, non-veg, vegan, egg';
       }
 
-      // If there are errors, collect them and skip this row
+      // If there are errors, collect them and continue to check all rows
       if (Object.keys(rowErrors).length > 0) {
         errors.push({
           row: i + 2, // +2 because Excel rows start at 1 and header is row 1
@@ -4273,8 +4276,15 @@ export class ProductsService {
         continue;
       }
 
-      // If category is still not found after validation, skip
-      if (!category) continue;
+      // If category is still not found after validation, add error
+      if (!category) {
+        errors.push({
+          row: i + 2,
+          errors: { category: `Product category '${catName}' not found` },
+          rowData: row,
+        });
+        continue;
+      }
 
       // Store the mapping of row index to refCode (even if auto-generated)
       rowIndexToRefCode.set(i, refCode);
@@ -4298,6 +4308,23 @@ export class ProductsService {
       if (existing) baseProduct.id = existing.id;
 
       upsertPayload.push(baseProduct);
+    }
+
+    // --- VALIDATION CHECK: Throw error if any validation errors found ---
+    if (errors.length > 0) {
+      const errorMessage = `Validation failed for ${errors.length} row(s). Please fix the errors and try again.`;
+      throw new BadRequestException(
+        new ResponseDto(false, errorMessage, 400, {
+          totalRows: catalogData.length,
+          errorCount: errors.length,
+          validRows: 0,
+          errors: errors.map((e) => ({
+            row: e.row,
+            errors: e.errors,
+            rowData: e.rowData,
+          })),
+        })
+      );
     }
 
     // --- 1. SAVE PRODUCTS IN CHUNKS (only valid products) ---
@@ -4486,39 +4513,18 @@ export class ProductsService {
 
       await qr.commitTransaction();
       
-      // Prepare response with validation error information
-      const totalRows = catalogData.length;
-      const validRows = savedProducts.length;
-      const errorCount = errors.length;
-      
-      if (errors.length > 0) {
-        return {
-          success: true,
-          message: `F&B Bulk Upload completed with ${validRows} valid products processed. ${errorCount} rows had validation errors.`,
-          data: {
-            totalRows,
-            validRows,
-            errorCount,
-            processedProducts: savedProducts.length,
-            errors: errors.map((e) => ({
-              row: e.row,
-              errors: e.errors,
-              rowData: e.rowData,
-            })),
-          },
-        };
-      }
-      
-      return {
-        success: true,
-        message: `F&B Bulk Upload completed successfully. ${savedProducts.length} products processed.`,
-        data: {
-          totalRows,
-          validRows,
+      // Return success response
+      return new ResponseDto(
+        true,
+        `F&B Bulk Upload completed successfully. ${savedProducts.length} products processed.`,
+        200,
+        {
+          totalRows: catalogData.length,
+          validRows: savedProducts.length,
           errorCount: 0,
           processedProducts: savedProducts.length,
-        },
-      };
+        }
+      );
     } catch (err) {
       await qr.rollbackTransaction();
       throw new BadRequestException(`Error during import: ${err.message}`);
