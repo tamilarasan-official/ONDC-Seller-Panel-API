@@ -50,11 +50,12 @@ import { ProductAdditionalInformation } from './entities/product-additional-info
 import { DataSource, In, QueryFailedError } from 'typeorm';
 import { instanceToPlain, plainToInstance } from 'class-transformer';
 import { StoreConfigProductTimings } from 'src/stores/entities/store-config-product-timing.entity';
-import { Readable } from 'typeorm/platform/PlatformTools';
+import { Readable } from 'stream';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as XLSX from 'xlsx-js-style';
 import { Review } from 'src/reviews/entities/review.entity';
+import { ExcelErrorHandler } from './utils/excel-error-handler.util';
 
 interface ProductRow {
   [key: string]: string | number;
@@ -3990,8 +3991,9 @@ export class ProductsService {
   async fAndbBulkUpload(
     file: Express.Multer.File,
     storeId: number,
-    orgCode?: string
-  ) {
+    orgCode?: string,
+    errorFileRequired: boolean = false
+  ): Promise<ResponseDto<any> | StreamableFile> {
     if (!file) throw new BadRequestException('No file uploaded');
 
     // Use a library like 'XLSX' (already in use)
@@ -4121,11 +4123,13 @@ export class ProductsService {
 
       newChildren.forEach((c) => categoryMap.set(c.name.toLowerCase(), c));
 
-      return await this.processProductSaveFlow(
+      const result = await this.processProductSaveFlow(
         catalogData,
         categoryMap,
-        store
+        store,
+        errorFileRequired
       );
+      return result;
     }
 
     if (isUpdateFlow) {
@@ -4156,19 +4160,25 @@ export class ProductsService {
           categoryMap.set(c.name.toLowerCase(), c)
         );
 
-      return await this.processProductSaveFlow(
+      const result = await this.processProductSaveFlow(
         catalogData,
         categoryMap,
-        store
+        store,
+        errorFileRequired
       );
+      return result;
     }
+    
+    // This should never be reached, but TypeScript needs it
+    throw new BadRequestException('Invalid upload flow');
   }
 
   private async processProductSaveFlow(
     catalogData: any[],
     categoryMap: Map<string, ProductCategory>,
-    store: Store
-  ) {
+    store: Store,
+    errorFileRequired: boolean = false
+  ): Promise<ResponseDto<any> | StreamableFile> {
     const CHUNK_SIZE = 300;
 
     const refCodes = catalogData
@@ -4310,21 +4320,45 @@ export class ProductsService {
       upsertPayload.push(baseProduct);
     }
 
-    // --- VALIDATION CHECK: Throw error if any validation errors found ---
+    // --- VALIDATION CHECK: Handle errors based on errorFileRequired flag ---
     if (errors.length > 0) {
-      const errorMessage = `Validation failed for ${errors.length} row(s). Please fix the errors and try again.`;
-      throw new BadRequestException(
-        new ResponseDto(false, errorMessage, 400, {
-          totalRows: catalogData.length,
-          errorCount: errors.length,
-          validRows: 0,
-          errors: errors.map((e) => ({
-            row: e.row,
-            errors: e.errors,
-            rowData: e.rowData,
-          })),
-        })
-      );
+      // If error_file_require is true, return Excel file
+      if (errorFileRequired) {
+        // Generate error summary Excel
+        const errorBuffer = ExcelErrorHandler.generateErrorSummaryExcel(
+          catalogData,
+          errors,
+          store.id,
+          store.name,
+        );
+
+        // Create StreamableFile for automatic download
+        const stream = Readable.from(errorBuffer);
+        // Sanitize store name for filename (remove special characters)
+        const sanitizedStoreName = (store.name || `Store-${store.id}`)
+          .replace(/[^a-zA-Z0-9-_]/g, '-')
+          .replace(/-+/g, '-')
+          .substring(0, 50); // Limit length
+        return new StreamableFile(stream, {
+          type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          disposition: `attachment; filename="bulk-upload-errors-${sanitizedStoreName}-${Date.now()}.xlsx"`,
+        });
+      } else {
+        // Backward compatibility: Return JSON response with error details
+        const errorMessage = `Validation failed for ${errors.length} row(s). Please fix the errors and try again.`;
+        throw new BadRequestException(
+          new ResponseDto(false, errorMessage, 400, {
+            totalRows: catalogData.length,
+            errorCount: errors.length,
+            validRows: 0,
+            errors: errors.map((e) => ({
+              row: e.row,
+              errors: e.errors,
+              rowData: e.rowData,
+            })),
+          })
+        );
+      }
     }
 
     // --- 1. SAVE PRODUCTS IN CHUNKS (only valid products) ---
@@ -4524,7 +4558,7 @@ export class ProductsService {
           errorCount: 0,
           processedProducts: savedProducts.length,
         }
-      );
+      ) as any; // Type assertion needed for union return type
     } catch (err) {
       await qr.rollbackTransaction();
       throw new BadRequestException(`Error during import: ${err.message}`);
