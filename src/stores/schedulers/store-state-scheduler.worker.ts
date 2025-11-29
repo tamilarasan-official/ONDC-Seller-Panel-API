@@ -11,9 +11,10 @@ export class StoreStateSchedulerWorker implements OnModuleInit {
   private readonly logger = new Logger(StoreStateSchedulerWorker.name);
   private readonly pollIntervalMs: number;
   private readonly BATCH_SIZE = 500;
+  private readonly CONCURRENT_BATCH_SIZE = 20; // Process stores in smaller concurrent batches
 
   constructor(
-    @InjectRepository(StoreOperationalState)
+    @InjectRepository(StoreOperationalState, 'worker') // Use worker connection pool
     private readonly operationalStateRepository: Repository<StoreOperationalState>,
     private readonly storeStateService: StoreStateService,
     private readonly configService: ConfigService,
@@ -61,20 +62,29 @@ export class StoreStateSchedulerWorker implements OnModuleInit {
         `Found ${storesToUpdate.length} stores needing state recomputation`,
       );
 
-      // Recompute state for each store
-      const recomputePromises = storesToUpdate.map((state) =>
-        this.storeStateService
-          .recomputeAndProject(state.storeId, now)
-          .catch((error) => {
-            this.logger.error(
-              `Failed to recompute state for store ${state.storeId}: ${error.message}`,
-              error.stack,
-            );
-            return null;
-          }),
-      );
+      // Process stores in smaller concurrent batches to prevent connection exhaustion
+      for (let i = 0; i < storesToUpdate.length; i += this.CONCURRENT_BATCH_SIZE) {
+        const batch = storesToUpdate.slice(i, i + this.CONCURRENT_BATCH_SIZE);
+        
+        const recomputePromises = batch.map((state) =>
+          this.storeStateService
+            .recomputeAndProject(state.storeId, now)
+            .catch((error) => {
+              this.logger.error(
+                `Failed to recompute state for store ${state.storeId}: ${error.message}`,
+                error.stack,
+              );
+              return null;
+            }),
+        );
 
-      await Promise.all(recomputePromises);
+        await Promise.all(recomputePromises);
+        
+        // Small delay between batches to allow connections to be released
+        if (i + this.CONCURRENT_BATCH_SIZE < storesToUpdate.length) {
+          await new Promise(resolve => setTimeout(resolve, 100));
+        }
+      }
 
       this.logger.log(
         `Completed state recomputation for ${storesToUpdate.length} stores`,
