@@ -20,6 +20,8 @@ export class StoreListResponseDto {
   parent_store_id: number;
   food_type: string;
   buyer_app_visibility: boolean;
+  review_count?: number;
+  average_rating?: number | null;
 }
 
 export class StoreBasicResponseDto {

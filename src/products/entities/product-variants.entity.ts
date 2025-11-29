@@ -21,7 +21,6 @@ export class ProductVariant {
   @ManyToOne(() => Product, (product) => product.variants, {
     onDelete: 'CASCADE',
   })
-  @JoinColumn({ name: 'product_id' })
   product: Product;
 
   @OneToMany(

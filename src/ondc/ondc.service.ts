@@ -30,6 +30,7 @@ import { Order } from 'src/orders/entities/order.entity';
 import { Invoice } from 'src/invoices/entities/invoice.entity';
 import { AuditLog } from 'src/audit-logs/entities/audit-log.entity';
 import { DtoFactory } from 'src/shared/mappers/factory.util';
+import axios from 'axios';
 
 @Injectable()
 export class OndcService {
@@ -217,6 +218,10 @@ export class OndcService {
       .leftJoinAndSelect(
         'product.additional_information',
         'product_additional_information',
+      )
+      .leftJoinAndSelect(
+        'product.productConfigTimings',
+        'productConfigTimings',
       )
       .where('product.storeId = :store_id', { store_id })
       .andWhere('product.status = :status', { status: true });
@@ -507,4 +512,38 @@ export class OndcService {
       audit_trail: auditTrailPayload,
     });
   }
+
+  async syncStoreToTazty(storeId: number) {
+
+    if (!storeId) {
+      throw new BadRequestException('Store ID is required');
+    }
+    
+    const store = await this.storeRepository.findOne({ where: { id: storeId, organization_code: 'tazty', status: 'active' }, relations: ['config'] });
+    if (!store) {
+      throw new NotFoundException('Store not found');
+    }
+
+    if (!store.config.is_ondc_enabled) {
+      throw new BadRequestException('Store is not enabled for Tazty');
+    }
+
+    const url = `${process.env.TAZTY_BUYER_API_BASE_URL}/ondc-search/catalog-refresh`;
+    const response = await axios.post(url, {
+      storeId: storeId.toString()
+    }, {
+      headers: {
+        'Content-Type': 'application/json'
+      }
+    });
+
+    if (response.status !== 201 || response.data.success !== true) {
+      throw new BadRequestException('Failed to push store to Tazty');
+    }
+
+    return new ResponseDto(true, 'Store synced to Tazty successfully', 200, {
+      data: response.data,
+    });
+  }
+  
 }

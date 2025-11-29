@@ -50,10 +50,12 @@ import { ProductAdditionalInformation } from './entities/product-additional-info
 import { DataSource, In, QueryFailedError } from 'typeorm';
 import { instanceToPlain, plainToInstance } from 'class-transformer';
 import { StoreConfigProductTimings } from 'src/stores/entities/store-config-product-timing.entity';
-import { Readable } from 'typeorm/platform/PlatformTools';
+import { Readable } from 'stream';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as XLSX from 'xlsx-js-style';
+import { Review } from 'src/reviews/entities/review.entity';
+import { ExcelErrorHandler } from './utils/excel-error-handler.util';
 
 interface ProductRow {
   [key: string]: string | number;
@@ -126,6 +128,9 @@ export class ProductsService {
     @InjectRepository(Attribute)
     private readonly attributeRepository: Repository<Attribute>,
 
+    @InjectRepository(Review)
+    private readonly reviewRepository: Repository<Review>,
+
     private dataSource: DataSource,
   ) { }
 
@@ -187,6 +192,8 @@ export class ProductsService {
     }
 
     product.fid = `${product.id}`;
+
+    product.reference_code = `STR-${store.id}-PRD-${product.id}`;
 
     await this.productRepository.save(product);
 
@@ -412,15 +419,49 @@ export class ProductsService {
       return new ResponseDto(true, 'No products found', 200, []);
     }
 
-    const productList = DtoFactory.productListDtoArray(products);
+    const productIds = products.map(p => p.id);
 
-    return new ResponseDto(true, 'products retrieved successfully', 200, {
+    const rawReviews = await this.reviewRepository.query(
+      `
+      SELECT
+        (fq.value ->> 'product_id')::int AS product_id,
+        COUNT((fq.value ->> 'rating')::int) AS count,
+        AVG((fq.value ->> 'rating')::int) AS avg
+      FROM reviews review,
+      LATERAL jsonb_array_elements(review.food_quality) AS fq
+      WHERE (fq.value ->> 'product_id')::int = ANY($1)
+      GROUP BY (fq.value ->> 'product_id')::int;
+    `,
+      [productIds]
+    );
+
+    // Convert to Map
+    const reviewMap: any = new Map(
+      rawReviews.map(r => [
+        Number(r.product_id),
+        { count: Number(r.count), avg: Number(r.avg) }
+      ])
+    );
+
+    const productList = DtoFactory.productListDtoArray(products, reviewMap);
+
+    return new ResponseDto(true, "products retrieved successfully", 200, {
       products: productList,
       total,
       page,
       limit,
       totalPages: Math.ceil(total / limit),
     });
+
+    // const productList = DtoFactory.productListDtoArray(products);
+
+    // return new ResponseDto(true, 'products retrieved successfully', 200, {
+    //   products: productList,
+    //   total,
+    //   page,
+    //   limit,
+    //   totalPages: Math.ceil(total / limit),
+    // });
   }
 
   async findOne(id: number) {
@@ -468,10 +509,35 @@ export class ProductsService {
       throw new NotFoundException(`Product with ID ${id} not found`);
     }
 
-    // Convert to plain object to avoid circular references
+    const rawReviews = await this.reviewRepository.query(
+      `
+      SELECT
+        (fq.value ->> 'product_id')::int AS product_id,
+        COUNT((fq.value ->> 'rating')::int) AS count,
+        AVG((fq.value ->> 'rating')::float) AS avg
+      FROM reviews review,
+      LATERAL jsonb_array_elements(review.food_quality) AS fq
+      WHERE (fq.value ->> 'product_id')::int = $1
+      GROUP BY (fq.value ->> 'product_id')::int;
+    `,
+      [id]
+    );
+
+    const review = rawReviews.length > 0 ? rawReviews[0] : null;
+
+    let review_count = 0;
+    let average_rating = null;
+
+    if (review) {
+      review_count = Number(review.count);
+      average_rating = review.avg;
+    }
+
     const plainProduct = instanceToPlain(product, {
       enableCircularCheck: true,
     });
+    plainProduct.review_count = review_count;
+    plainProduct.average_rating = average_rating;
 
     return new ResponseDto(
       true,
@@ -1372,15 +1438,19 @@ export class ProductsService {
 
         validProducts.push(newProduct);
 
-        const existingProduct = await this.productRepository.findOne({
-          where: {
-            store: { id: store.id },
-            reference_code: product.reference_code,
-          },
-        });
+        // Only lookup existing product if reference_code is provided
+        // If reference_code is null, skip lookup to avoid incorrect matches
+        if (product.reference_code) {
+          const existingProduct = await this.productRepository.findOne({
+            where: {
+              store: { id: store.id },
+              reference_code: product.reference_code,
+            },
+          });
 
-        if (existingProduct) {
-          newProduct.id = existingProduct.id;
+          if (existingProduct) {
+            newProduct.id = existingProduct.id;
+          }
         }
       }
     }
@@ -1392,6 +1462,11 @@ export class ProductsService {
       const rawRow = products[i].rawRow;
 
       product.fid = `${product.id}`;
+
+      // Auto-generate reference_code if it's null (consistent with regular creation)
+      if (!product.reference_code) {
+        product.reference_code = `STR-${store.id}-PRD-${product.id}`;
+      }
 
       if (rawRow['Images'] !== '') {
         const imageString = rawRow['Images'];
@@ -1886,6 +1961,8 @@ export class ProductsService {
 
       await queryRunner.manager.save(menu);
       menu.fid = `${menu.id}`;
+      menu.reference_code = `MNU-${store_id}-${menu.id}`;
+
       await queryRunner.manager.save(menu);
 
       const productDir = `stores/${store_id}/products/${menu.id}`;
@@ -2146,7 +2223,7 @@ export class ProductsService {
         where: { id },
         relations: ['store',
           // 'category', 
-          'variants', 'additional_information', 'images'],
+          'variants', 'additional_information', 'images', 'productConfigTimings'],
       });
 
       if (!menu) {
@@ -2436,30 +2513,38 @@ export class ProductsService {
         }
       }
 
-      if (product_timing_ids?.length) {
-        const timings = await queryRunner.manager.find(
-          StoreConfigProductTimings,
-          {
-            where: { id: In(product_timing_ids) },
-          },
-        );
-
-        if (timings.length !== product_timing_ids.length) {
-          throw new BadRequestException(
-            new ResponseDto(
-              false,
-              'One or more product timings are invalid',
-              400,
-            ),
+      // Handle product_timing_ids: if explicitly provided (including empty array), update timings
+      // If undefined, don't change existing timings
+      if (product_timing_ids !== undefined) {
+        if (product_timing_ids.length === 0) {
+          // Clear all product timings by setting to empty array
+          menu.productConfigTimings = [];
+          await queryRunner.manager.save(menu);
+        } else {
+          // Update with provided timing IDs
+          const timings = await queryRunner.manager.find(
+            StoreConfigProductTimings,
+            {
+              where: { id: In(product_timing_ids) },
+            },
           );
+
+          if (timings.length !== product_timing_ids.length) {
+            throw new BadRequestException(
+              new ResponseDto(
+                false,
+                'One or more product timings are invalid',
+                400,
+              ),
+            );
+          }
+          timings.map(timing => {
+            timing.status = true;
+          });
+
+          menu.productConfigTimings = timings;
+          await queryRunner.manager.save(menu);
         }
-        timings.map(timing => {
-          timing.status = true;
-        });
-
-        menu.productConfigTimings = timings;
-
-        await queryRunner.manager.save(menu);
       }
 
       await queryRunner.commitTransaction();
@@ -2880,13 +2965,1038 @@ export class ProductsService {
   //   }
   // }
 
+
+
+  // async fAndbBulkUpload(
+  //   file: Express.Multer.File,
+  //   storeId: number,
+  //   orgCode?: string
+  // ) {
+  //   if (!file) throw new BadRequestException('No file uploaded');
+
+  //   const workbook = XLSX.read(file.buffer, { type: 'buffer' });
+  //   const menuSheet = workbook.Sheets['Menu'] ?? null;
+  //   const catalogSheet = workbook.Sheets['Catalog'];
+
+  //   if (!catalogSheet)
+  //     throw new BadRequestException('Catalog sheet is required');
+
+  //   const normalizeHeaders = (data: any[]) =>
+  //     data.map((row) =>
+  //       Object.keys(row).reduce((acc, key) => {
+  //         const normalizedKey = key
+  //           .toString()
+  //           .trim()
+  //           .toLowerCase()
+  //           .replace(/\s+/g, '');
+  //         acc[normalizedKey] = row[key];
+  //         return acc;
+  //       }, {} as Record<string, any>)
+  //     );
+
+  //   const catalogData = normalizeHeaders(
+  //     XLSX.utils.sheet_to_json(catalogSheet, { range: 2 })
+  //   );
+  //   if (!catalogData.length)
+  //     throw new BadRequestException('Catalog sheet is empty');
+
+  //   const store = await this.storeRepository.findOne({
+  //     where: { id: storeId },
+  //     relations: ['category'],
+  //   });
+
+  //   if (!store) throw new BadRequestException(`Store with id ${storeId} not found`);
+  //   if (store.organization_code !== orgCode)
+  //     throw new BadRequestException(
+  //       `Store does not belong to organization "${orgCode}"`
+  //     );
+  //   if (store.category?.name !== 'F&B')
+  //     throw new BadRequestException('Store must belong to category "F&B"');
+
+  //   const isCreateFlow = !!menuSheet;
+  //   const isUpdateFlow = !menuSheet;
+
+  //   if (isCreateFlow) {
+  //     const menuData = normalizeHeaders(
+  //       XLSX.utils.sheet_to_json(menuSheet, { range: 2 })
+  //     );
+  //     if (!menuData.length)
+  //       throw new BadRequestException('Menu sheet is empty');
+
+  //     const categoryPairs = menuData
+  //       .map((r) => ({
+  //         parent: String(r['productcategory'] ?? '').trim(),
+  //         child: String(r['productsubcategory'] ?? '').trim(),
+  //       }))
+  //       .filter((r) => !!r.parent);
+
+  //     const allCategoryNames = Array.from(
+  //       new Set(
+  //         categoryPairs.flatMap((r) => [r.parent, r.child]).filter(Boolean)
+  //       )
+  //     );
+
+  //     const existingCategories = await this.productCategoryRepository.find({
+  //       where: { store: { id: store.id }, name: In(allCategoryNames) },
+  //       relations: ['parentCategory'],
+  //     });
+
+  //     const categoryMap = new Map<string, ProductCategory>();
+  //     for (const c of existingCategories)
+  //       categoryMap.set(c.name.toLowerCase(), c);
+
+  //     const newParents: any[] = [];
+
+  //     for (const parentName of new Set(categoryPairs.map((r) => r.parent))) {
+  //       if (!categoryMap.has(parentName.toLowerCase())) {
+  //         newParents.push(
+  //           this.productCategoryRepository.create({
+  //             name: parentName,
+  //             store,
+  //             status: true,
+  //             category: store.category,
+  //           })
+  //         );
+  //       }
+  //     }
+
+  //     if (newParents.length)
+  //       await this.productCategoryRepository.save(newParents);
+
+  //     newParents.forEach((c) => categoryMap.set(c.name!.toLowerCase(), c));
+
+  //     const newChildren: any[] = [];
+  //     for (const r of categoryPairs) {
+  //       const childName = r.child.trim();
+  //       if (!childName || categoryMap.has(childName.toLowerCase())) continue;
+
+  //       const parent = categoryMap.get(r.parent.toLowerCase());
+  //       if (!parent) continue;
+
+  //       newChildren.push(
+  //         this.productCategoryRepository.create({
+  //           name: childName,
+  //           store,
+  //           status: true,
+  //           category: store.category,
+  //           parentCategory: parent,
+  //         })
+  //       );
+  //     }
+  //     if (newChildren.length)
+  //       await this.productCategoryRepository.save(newChildren);
+
+  //     newChildren.forEach((c) => categoryMap.set(c.name.toLowerCase(), c));
+
+  //     return await this.processProductSaveFlow(
+  //       catalogData,
+  //       categoryMap,
+  //       store
+  //     );
+  //   }
+
+  //   if (isUpdateFlow) {
+  //     const categoryNames = Array.from(
+  //       new Set(
+  //         catalogData
+  //           .map((r) =>
+  //             String(
+  //               r['productsubcategory'] ??
+  //               r['productcategory'] ??
+  //               ''
+  //             ).trim()
+  //           )
+  //           .filter(Boolean)
+  //       )
+  //     );
+
+  //     const existingCategories = await this.productCategoryRepository.find({
+  //       where: { store: { id: store.id }, name: In(categoryNames) },
+  //       select: ['id', 'name'],
+  //       relations: ['parentCategory'],
+  //     });
+
+  //     const categoryMap = new Map<string, ProductCategory>();
+  //     existingCategories
+  //       .filter((c) => c.parentCategory !== null)
+  //       .forEach((c) =>
+  //         categoryMap.set(c.name.toLowerCase(), c)
+  //       );
+
+  //     return await this.processProductSaveFlow(
+  //       catalogData,
+  //       categoryMap,
+  //       store
+  //     );
+  //   }
+  // }
+
+  //stage two
+
+  // private delay(ms: number) {
+  //   return new Promise((resolve) => setTimeout(resolve, ms));
+  // }
+
+  // private arrayChunk<T>(array: T[], size: number): T[][] {
+  //   const chunks: T[][] = [];
+  //   for (let i = 0; i < array.length; i += size) {
+  //     chunks.push(array.slice(i, i + size));
+  //   }
+  //   return chunks;
+  // }
+
+  // async fAndbBulkUpload(
+  //   file: Express.Multer.File,
+  //   storeId: number,
+  //   orgCode?: string
+  // ) {
+  //   if (!file) throw new BadRequestException('No file uploaded');
+
+  //   const workbook = XLSX.read(file.buffer, { type: 'buffer' });
+  //   const menuSheet = workbook.Sheets['Menu'] ?? null;
+  //   const catalogSheet = workbook.Sheets['Catalog'];
+
+  //   if (!catalogSheet)
+  //     throw new BadRequestException('Catalog sheet is required');
+
+  //   const normalizeHeaders = (data: any[]) =>
+  //     data.map((row) =>
+  //       Object.keys(row).reduce((acc, key) => {
+  //         const normalizedKey = key
+  //           .toString()
+  //           .trim()
+  //           .toLowerCase()
+  //           .replace(/\s+/g, '');
+  //         acc[normalizedKey] = row[key];
+  //         return acc;
+  //       }, {} as Record<string, any>)
+  //     );
+
+  //   const catalogData = normalizeHeaders(
+  //     XLSX.utils.sheet_to_json(catalogSheet, { range: 2 })
+  //   );
+  //   if (!catalogData.length)
+  //     throw new BadRequestException('Catalog sheet is empty');
+
+  //   const store = await this.storeRepository.findOne({
+  //     where: { id: storeId },
+  //     relations: ['category'],
+  //   });
+
+  //   if (!store) throw new BadRequestException(`Store with id ${storeId} not found`);
+  //   if (store.organization_code !== orgCode)
+  //     throw new BadRequestException(
+  //       `Store does not belong to organization "${orgCode}"`
+  //     );
+  //   if (store.category?.name !== 'F&B')
+  //     throw new BadRequestException('Store must belong to category "F&B"');
+
+  //   const isCreateFlow = !!menuSheet;
+  //   const isUpdateFlow = !menuSheet;
+
+  //   if (isCreateFlow) {
+  //     const menuData = normalizeHeaders(
+  //       XLSX.utils.sheet_to_json(menuSheet, { range: 2 })
+  //     );
+  //     if (!menuData.length)
+  //       throw new BadRequestException('Menu sheet is empty');
+
+  //     const categoryPairs = menuData
+  //       .map((r) => ({
+  //         parent: String(r['productcategory'] ?? '').trim(),
+  //         child: String(r['productsubcategory'] ?? '').trim(),
+  //       }))
+  //       .filter((r) => !!r.parent);
+
+  //     const allCategoryNames = Array.from(
+  //       new Set(
+  //         categoryPairs.flatMap((r) => [r.parent, r.child]).filter(Boolean)
+  //       )
+  //     );
+
+  //     const existingCategories = await this.productCategoryRepository.find({
+  //       where: { store: { id: store.id }, name: In(allCategoryNames) },
+  //       relations: ['parentCategory'],
+  //     });
+
+  //     const categoryMap = new Map<string, ProductCategory>();
+  //     for (const c of existingCategories)
+  //       categoryMap.set(c.name.toLowerCase(), c);
+
+  //     const newParents: any[] = [];
+
+  //     for (const parentName of new Set(categoryPairs.map((r) => r.parent))) {
+  //       if (!categoryMap.has(parentName.toLowerCase())) {
+  //         newParents.push(
+  //           this.productCategoryRepository.create({
+  //             name: parentName,
+  //             store,
+  //             status: true,
+  //             category: store.category,
+  //           })
+  //         );
+  //       }
+  //     }
+
+  //     if (newParents.length)
+  //       await this.productCategoryRepository.save(newParents);
+
+  //     newParents.forEach((c) => categoryMap.set(c.name!.toLowerCase(), c));
+
+  //     const newChildren: any[] = [];
+  //     for (const r of categoryPairs) {
+  //       const childName = r.child.trim();
+  //       if (!childName || categoryMap.has(childName.toLowerCase())) continue;
+
+  //       const parent = categoryMap.get(r.parent.toLowerCase());
+  //       if (!parent) continue;
+
+  //       newChildren.push(
+  //         this.productCategoryRepository.create({
+  //           name: childName,
+  //           store,
+  //           status: true,
+  //           category: store.category,
+  //           parentCategory: parent,
+  //         })
+  //       );
+  //     }
+  //     if (newChildren.length)
+  //       await this.productCategoryRepository.save(newChildren);
+
+  //     newChildren.forEach((c) => categoryMap.set(c.name.toLowerCase(), c));
+
+  //     return await this.processProductSaveFlow(
+  //       catalogData,
+  //       categoryMap,
+  //       store
+  //     );
+  //   }
+
+  //   if (isUpdateFlow) {
+  //     const categoryNames = Array.from(
+  //       new Set(
+  //         catalogData
+  //           .map((r) =>
+  //             String(
+  //               r['productsubcategory'] ??
+  //               r['productcategory'] ??
+  //               ''
+  //             ).trim()
+  //           )
+  //           .filter(Boolean)
+  //       )
+  //     );
+
+  //     const existingCategories = await this.productCategoryRepository.find({
+  //       where: { store: { id: store.id }, name: In(categoryNames) },
+  //       select: ['id', 'name'],
+  //       relations: ['parentCategory'],
+  //     });
+
+  //     const categoryMap = new Map<string, ProductCategory>();
+  //     existingCategories
+  //       .filter((c) => c.parentCategory !== null)
+  //       .forEach((c) =>
+  //         categoryMap.set(c.name.toLowerCase(), c)
+  //       );
+
+  //     return await this.processProductSaveFlow(
+  //       catalogData,
+  //       categoryMap,
+  //       store
+  //     );
+  //   }
+  // }
+
+  // private async processProductSaveFlow(
+  //   catalogData: any[],
+  //   categoryMap: Map<string, ProductCategory>,
+  //   store: Store
+  // ) {
+  //   const CHUNK_SIZE = 300;
+
+  //   const refCodes = catalogData
+  //     .map((r) => String(r['productcode'] ?? '').trim())
+  //     .filter(Boolean);
+
+  //   const existingProducts = await this.productRepository.find({
+  //     where: { store: { id: store.id }, reference_code: In(refCodes) },
+  //     select: ['id', 'reference_code'],
+  //   });
+
+  //   const refToExisting = new Map(existingProducts.map((p) => [p.reference_code, p]));
+  //   const nowBase = Date.now();
+  //   const upsertPayload: Partial<Product>[] = [];
+
+  //   for (let i = 0; i < catalogData.length; i++) {
+  //     const row = catalogData[i];
+
+  //     const refCode =
+  //       String(row['productcode'] ?? '').trim() || `auto-${nowBase}-${i}`;
+
+  //     const catName = String(
+  //       row['productsubcategory'] ?? row['productcategory'] ?? ''
+  //     )
+  //       .trim()
+  //       .toLowerCase();
+
+  //     const category = categoryMap.get(catName);
+  //     if (!category) continue;
+
+  //     const price = Number(row['mrp'] ?? 0) || 0;
+  //     const gst = Number(row['gst_percentage'] ?? 0) || 0;
+
+  //     const baseProduct: Partial<Product> = {
+  //       store: { id: store.id } as Store,
+  //       category: { id: category.id } as ProductCategory,
+  //       reference_code: refCode,
+  //       name: String(row['productname'] ?? '').trim(),
+  //       long_description: row['description'] ?? '',
+  //       original_price: price,
+  //       price,
+  //       gst_percentage: gst,
+  //       status:
+  //         String(row['status'] ?? 'active').trim().toLowerCase() === 'active',
+  //       sequence: i + 1,
+  //       is_cancellable: true,
+  //     };
+
+  //     const existing = refToExisting.get(refCode);
+  //     if (existing) baseProduct.id = existing.id;
+
+  //     upsertPayload.push(baseProduct);
+  //   }
+
+  //   // ---- SAVE PRODUCTS IN CHUNKS WITH DELAY ----
+  //   let savedProducts: Product[] = [];
+  //   const productChunks = this.arrayChunk(upsertPayload, CHUNK_SIZE);
+
+  //   for (const chunk of productChunks) {
+  //     const result = await this.productRepository.save(chunk);
+  //     savedProducts.push(...result);
+  //     await this.delay(150); // prevent long DB blocking
+  //   }
+
+  //   for (const product of savedProducts) {
+  //     product.fid = `${product.id}`;
+  //     await this.productRepository.save(product);
+  //   }
+
+  //   const refToProduct = new Map(savedProducts.map((p) => [p.reference_code, p]));
+  //   const allInfos: Partial<ProductAdditionalInformation>[] = [];
+  //   const tagRows: Partial<ProductTag>[] = [];
+
+  //   const uniqueFoodTimings = new Set(
+  //     catalogData
+  //       .map((r) => String(r['foodtimings'] ?? '').split(','))
+  //       .flat()
+  //       .map((s) => s.trim())
+  //       .filter(Boolean)
+  //   );
+
+  //   const allExistingTimings = uniqueFoodTimings.size
+  //     ? await this.storeConfigProductTimingsRepository.find({
+  //       where: { config: { store: { id: store.id } }, name: In([...uniqueFoodTimings]) },
+  //       select: ['id', 'name'],
+  //     })
+  //     : [];
+
+  //   const timingMap = new Map(allExistingTimings.map((t) => [t.name.toLowerCase(), t]));
+  //   const productIdToTimings = new Map<number, StoreConfigProductTimings[]>();
+
+  //   for (const row of catalogData) {
+  //     const refCode = String(row['productcode'] ?? '').trim();
+  //     const product = refToProduct.get(refCode);
+  //     if (!product) continue;
+
+  //     const predefinedTags = String(row['predefinedtags'] ?? '')
+  //       .split(',')
+  //       .map((s) => s.trim())
+  //       .filter(Boolean);
+
+  //     const tags = Array.from(
+  //       new Set(
+  //         String(row['tags'] ?? '')
+  //           .split(',')
+  //           .map((s) => s.trim())
+  //           .filter(Boolean)
+  //       )
+  //     );
+
+  //     const foodTimings = String(row['foodtimings'] ?? '')
+  //       .split(',')
+  //       .map((s) => s.trim().toLowerCase())
+  //       .filter(Boolean);
+
+  //     const spiceLevels = String(row['spicelevel'] ?? '')
+  //       .split(',')
+  //       .map((s) => s.trim())
+  //       .filter(Boolean);
+
+  //     const frosting = String(row['frosting'] ?? '')
+  //       .split(',')
+  //       .map((f) => f.trim())
+  //       .filter(Boolean);
+
+  //     const nInfo = {
+  //       fat_count: { uom: String(row['fatunit'] ?? 'grams'), value: String(row['fatcount'] ?? '') },
+  //       fiber_count: { uom: String(row['fiberunit'] ?? 'grams'), value: String(row['fibercount'] ?? '') },
+  //       calorie_count: { uom: String(row['calorieunit'] ?? 'grams'), value: String(row['caloriecount'] ?? '') },
+  //       protein_count: { uom: String(row['proteinunit'] ?? 'grams'), value: String(row['proteincount'] ?? '') },
+  //       weight_per_serving: { uom: String(row['weightunit'] ?? 'grams'), value: String(row['weightperserving'] ?? '') },
+  //       carbohydrates_count: { uom: String(row['carbohydratesunit'] ?? 'grams'), value: String(row['carbohydratescount'] ?? '') },
+  //     };
+
+  //     const current = await this.productRepository
+  //       .createQueryBuilder('p')
+  //       .select('p.product_additional_information_id', 'aid')
+  //       .where('p.id = :pid', { pid: product.id })
+  //       .getRawOne<{ aid: number | null }>();
+
+  //     if (current?.aid) {
+  //       await this.productRepository
+  //         .createQueryBuilder()
+  //         .update(Product)
+  //         .set({ additional_information: null } as any)
+  //         .where('id = :pid', { pid: product.id })
+  //         .execute();
+
+  //       await this.productAdditionalInformationRepository
+  //         .createQueryBuilder()
+  //         .delete()
+  //         .from(ProductAdditionalInformation)
+  //         .where('id = :aid', { aid: current.aid })
+  //         .execute();
+  //     }
+
+  //     await this.productTagRepository
+  //       .createQueryBuilder()
+  //       .delete()
+  //       .from(ProductTag)
+  //       .where('"productId" = :pid', { pid: product.id })
+  //       .execute();
+
+  //     allInfos.push({
+  //       product: { id: product.id } as Product,
+  //       food_type: String(row['foodtype'] ?? 'veg').trim().toLowerCase(),
+  //       serving_info: String(row['numberofpeople'] ?? 1),
+  //       tags: predefinedTags,
+  //       spice_levels: spiceLevels,
+  //       frosting,
+  //       nutritional_info: nInfo,
+  //     });
+
+  //     for (const t of tags) {
+  //       tagRows.push({ product: { id: product.id } as Product, name: t });
+  //     }
+
+  //     const validTimings = foodTimings
+  //       .map((ft) => timingMap.get(ft))
+  //       .filter((t): t is StoreConfigProductTimings => !!t);
+
+  //     productIdToTimings.set(product.id, validTimings);
+  //   }
+
+  //   const qr = this.dataSource.createQueryRunner();
+  //   await qr.connect();
+  //   await qr.startTransaction();
+
+  //   try {
+  //     // ---- INFO CHUNK SAVE ----
+  //     const infoChunks = this.arrayChunk(allInfos, CHUNK_SIZE);
+  //     for (const chunk of infoChunks) {
+  //       await qr.manager.save(ProductAdditionalInformation, chunk);
+  //       await this.delay(120);
+  //     }
+
+  //     // ---- TAG CHUNK SAVE ----
+  //     const tagChunks = this.arrayChunk(tagRows, CHUNK_SIZE);
+  //     for (const chunk of tagChunks) {
+  //       await qr.manager.save(ProductTag, chunk);
+  //       await this.delay(120);
+  //     }
+
+  //     // ---- TIMING SAVE ----
+  //     for (const [pid, timings] of productIdToTimings.entries()) {
+  //       const product = await qr.manager.findOne(Product, { where: { id: pid }, relations: ['productConfigTimings'] });
+  //       if (product) {
+  //         product.productConfigTimings = timings;
+  //         await qr.manager.save(Product, product);
+  //         await this.delay(80);
+  //       }
+  //     }
+
+  //     await qr.commitTransaction();
+  //     return { message: `F&B Bulk Upload completed successfully. ${savedProducts.length} products processed.` };
+  //   } catch (err) {
+  //     await qr.rollbackTransaction();
+  //     throw new BadRequestException(`Error during import: ${err.message}`);
+  //   } finally {
+  //     await qr.release();
+  //   }
+  // }
+
+  // private async processProductSaveFlow(
+  //   catalogData: any[],
+  //   categoryMap: Map<string, ProductCategory>,
+  //   store: Store
+  // ) {
+  //   const CHUNK_SIZE = 500; // Adjust chunk size as needed
+
+  //   const refCodes = catalogData
+  //     .map((r) => String(r['productcode'] ?? '').trim())
+  //     .filter(Boolean);
+
+  //   const existingProducts = await this.productRepository.find({
+  //     where: { store: { id: store.id }, reference_code: In(refCodes) },
+  //     select: ['id', 'reference_code'],
+  //   });
+
+  //   const refToExisting = new Map(existingProducts.map((p) => [p.reference_code, p]));
+  //   const nowBase = Date.now();
+  //   const upsertPayload: Partial<Product>[] = [];
+
+  //   for (let i = 0; i < catalogData.length; i++) {
+  //     const row = catalogData[i];
+
+  //     const refCode =
+  //       String(row['productcode'] ?? '').trim() || `auto-${nowBase}-${i}`;
+
+  //     const catName = String(
+  //       row['productsubcategory'] ?? row['productcategory'] ?? ''
+  //     )
+  //       .trim()
+  //       .toLowerCase();
+
+  //     const category = categoryMap.get(catName);
+  //     if (!category) continue;
+
+  //     const price = Number(row['mrp'] ?? 0) || 0;
+  //     const gst = Number(row['gst_percentage'] ?? 0) || 0;
+
+  //     const baseProduct: Partial<Product> = {
+  //       store: { id: store.id } as Store,
+  //       category: { id: category.id } as ProductCategory,
+  //       reference_code: refCode,
+  //       name: String(row['productname'] ?? '').trim(),
+  //       long_description: row['description'] ?? '',
+  //       original_price: price,
+  //       price,
+  //       gst_percentage: gst,
+  //       status:
+  //         String(row['status'] ?? 'active').trim().toLowerCase() === 'active',
+  //       sequence: i + 1,
+  //       is_cancellable: true,
+  //     };
+
+  //     const existing = refToExisting.get(refCode);
+  //     if (existing) baseProduct.id = existing.id;
+
+  //     upsertPayload.push(baseProduct);
+  //   }
+
+  //   let savedProducts: Product[] = [];
+  //   const productChunks = this.arrayChunk(upsertPayload, CHUNK_SIZE);
+
+  //   for (const chunk of productChunks) {
+  //     const chunkResult = await this.productRepository.save(chunk);
+  //     savedProducts.push(...chunkResult);
+  //   }
+
+  //   for (const product of savedProducts) {
+  //     product.fid = `${product.id}`;
+  //     await this.productRepository.save(product);
+  //   }
+
+  //   const refToProduct = new Map(savedProducts.map((p) => [p.reference_code, p]));
+  //   const allInfos: Partial<ProductAdditionalInformation>[] = [];
+  //   const tagRows: Partial<ProductTag>[] = [];
+
+  //   const uniqueFoodTimings = new Set(
+  //     catalogData
+  //       .map((r) => String(r['foodtimings'] ?? '').split(','))
+  //       .flat()
+  //       .map((s) => s.trim())
+  //       .filter(Boolean)
+  //   );
+
+  //   const allExistingTimings = uniqueFoodTimings.size
+  //     ? await this.storeConfigProductTimingsRepository.find({
+  //       where: { config: { store: { id: store.id } }, name: In([...uniqueFoodTimings]) },
+  //       select: ['id', 'name'],
+  //     })
+  //     : [];
+
+  //   const timingMap = new Map(allExistingTimings.map((t) => [t.name.toLowerCase(), t]));
+  //   const productIdToTimings = new Map<number, StoreConfigProductTimings[]>();
+
+  //   for (const row of catalogData) {
+  //     const refCode = String(row['productcode'] ?? '').trim();
+  //     const product = refToProduct.get(refCode);
+  //     if (!product) continue;
+
+  //     const predefinedTags = String(row['predefinedtags'] ?? '')
+  //       .split(',')
+  //       .map((s) => s.trim())
+  //       .filter(Boolean);
+
+  //     const tags = Array.from(
+  //       new Set(
+  //         String(row['tags'] ?? '')
+  //           .split(',')
+  //           .map((s) => s.trim())
+  //           .filter(Boolean)
+  //       )
+  //     );
+
+  //     const foodTimings = String(row['foodtimings'] ?? '')
+  //       .split(',')
+  //       .map((s) => s.trim().toLowerCase())
+  //       .filter(Boolean);
+
+  //     const spiceLevels = String(row['spicelevel'] ?? '')
+  //       .split(',')
+  //       .map((s) => s.trim())
+  //       .filter(Boolean);
+
+  //     const frosting = String(row['frosting'] ?? '')
+  //       .split(',')
+  //       .map((f) => f.trim())
+  //       .filter(Boolean);
+
+  //     const nInfo = {
+  //       fat_count: { uom: String(row['fatunit'] ?? 'grams'), value: String(row['fatcount'] ?? '') },
+  //       fiber_count: { uom: String(row['fiberunit'] ?? 'grams'), value: String(row['fibercount'] ?? '') },
+  //       calorie_count: { uom: String(row['calorieunit'] ?? 'grams'), value: String(row['caloriecount'] ?? '') },
+  //       protein_count: { uom: String(row['proteinunit'] ?? 'grams'), value: String(row['proteincount'] ?? '') },
+  //       weight_per_serving: { uom: String(row['weightunit'] ?? 'grams'), value: String(row['weightperserving'] ?? '') },
+  //       carbohydrates_count: { uom: String(row['carbohydratesunit'] ?? 'grams'), value: String(row['carbohydratescount'] ?? '') },
+  //     };
+  //     console.log('nInfo: ', nInfo);
+
+  //     const current = await this.productRepository
+  //       .createQueryBuilder('p')
+  //       .select('p.product_additional_information_id', 'aid')
+  //       .where('p.id = :pid', { pid: product.id })
+  //       .getRawOne<{ aid: number | null }>();
+
+  //     if (current?.aid) {
+  //       await this.productRepository
+  //         .createQueryBuilder()
+  //         .update(Product)
+  //         .set({ additional_information: null } as any)
+  //         .where('id = :pid', { pid: product.id })
+  //         .execute();
+
+  //       await this.productAdditionalInformationRepository
+  //         .createQueryBuilder()
+  //         .delete()
+  //         .from(ProductAdditionalInformation)
+  //         .where('id = :aid', { aid: current.aid })
+  //         .execute();
+  //       console.log('current: ', current);
+  //     }
+
+  //     await this.productTagRepository
+  //       .createQueryBuilder()
+  //       .delete()
+  //       .from(ProductTag)
+  //       .where('"productId" = :pid', { pid: product.id })
+  //       .execute();
+
+  //     allInfos.push({
+  //       product: { id: product.id } as Product,
+  //       food_type: String(row['foodtype'] ?? 'veg').trim().toLowerCase(),
+  //       serving_info: String(row['numberofpeople'] ?? 1),
+  //       tags: predefinedTags,
+  //       spice_levels: spiceLevels,
+  //       frosting,
+  //       nutritional_info: nInfo,
+  //     });
+  //     console.log('allInfos: ', allInfos);
+
+  //     for (const t of tags) {
+  //       console.log('t: ', t);
+  //       tagRows.push({ product: { id: product.id } as Product, name: t });
+  //     }
+
+  //     const validTimings = foodTimings
+  //       .map((ft) => timingMap.get(ft))
+  //       .filter((t): t is StoreConfigProductTimings => !!t);
+
+  //     productIdToTimings.set(product.id, validTimings);
+  //     console.log('validTimings: ', validTimings);
+  //   }
+
+  //   const qr = this.dataSource.createQueryRunner();
+  //   console.log('qr: -----connect', qr);
+  //   await qr.connect();
+  //   console.log('qr: ----------startTransc', qr);
+  //   await qr.startTransaction();
+
+  //   try {
+  //     const infoChunks = this.arrayChunk(allInfos, CHUNK_SIZE);
+  //     for (const chunk of infoChunks) {
+  //       await qr.manager.save(ProductAdditionalInformation, chunk);
+  //     }
+
+  //     const tagChunks = this.arrayChunk(tagRows, CHUNK_SIZE);
+  //     for (const chunk of tagChunks) {
+  //       await qr.manager.save(ProductTag, chunk);
+  //     }
+
+  //     for (const [pid, timings] of productIdToTimings.entries()) {
+  //       const product = await qr.manager.findOne(Product, { where: { id: pid }, relations: ['productConfigTimings'] });
+  //       if (product) {
+  //         product.productConfigTimings = timings;
+  //         await qr.manager.save(Product, product);
+  //       }
+  //     }
+
+  //     console.log('qr: ---------------endTransc', qr);
+  //     await qr.commitTransaction();
+  //     return { message: `F&B Bulk Upload completed successfully. ${savedProducts.length} products processed.` };
+  //   } catch (err) {
+  //     await qr.rollbackTransaction();
+  //     console.log('err.message: ', err.message);
+  //     throw new BadRequestException(`Error during import: ${err.message}`);
+  //   } finally {
+  //     await qr.release();
+  //   }
+  // }
+
+
+
+  // private async processProductSaveFlow(
+  //   catalogData: any[],
+  //   categoryMap: Map<string, ProductCategory>,
+  //   store: Store
+  // ) {
+  //   const refCodes = catalogData
+  //     .map((r) => String(r['productcode'] ?? '').trim())
+  //     .filter(Boolean);
+
+  //   const existingProducts = await this.productRepository.find({
+  //     where: { store: { id: store.id }, reference_code: In(refCodes) },
+  //     select: ['id', 'reference_code'],
+  //   });
+
+  //   const refToExisting = new Map(existingProducts.map((p) => [p.reference_code, p]));
+  //   const nowBase = Date.now();
+  //   const upsertPayload: Partial<Product>[] = [];
+
+  //   for (let i = 0; i < catalogData.length; i++) {
+  //     const row = catalogData[i];
+
+  //     const refCode =
+  //       String(row['productcode'] ?? '').trim() || `auto-${nowBase}-${i}`;
+
+  //     const catName = String(
+  //       row['productsubcategory'] ?? row['productcategory'] ?? ''
+  //     )
+  //       .trim()
+  //       .toLowerCase();
+
+  //     const category = categoryMap.get(catName);
+  //     if (!category) continue;
+
+  //     const price = Number(row['mrp'] ?? 0) || 0;
+  //     const gst = Number(row['gst_percentage'] ?? 0) || 0;
+
+  //     const baseProduct: Partial<Product> = {
+  //       store: { id: store.id } as Store,
+  //       category: { id: category.id } as ProductCategory,
+  //       reference_code: refCode,
+  //       name: String(row['productname'] ?? '').trim(),
+  //       long_description: row['description'] ?? '',
+  //       original_price: price,
+  //       price,
+  //       gst_percentage: gst,
+  //       status:
+  //         String(row['status'] ?? 'active').trim().toLowerCase() === 'active',
+  //       sequence: i + 1,
+  //       is_cancellable: true,
+  //     };
+
+  //     const existing = refToExisting.get(refCode);
+  //     if (existing) baseProduct.id = existing.id;
+
+  //     upsertPayload.push(baseProduct);
+  //   }
+
+  //   const savedProducts = await this.productRepository.save(upsertPayload);
+
+  //   for (const product of savedProducts) {
+  //     product.fid = `${product.id}`;
+  //     await this.productRepository.save(product);
+  //   }
+
+  //   const refToProduct = new Map(savedProducts.map((p) => [p.reference_code, p]));
+  //   const allInfos: Partial<ProductAdditionalInformation>[] = [];
+  //   const tagRows: Partial<ProductTag>[] = [];
+
+  //   const uniqueFoodTimings = new Set(
+  //     catalogData
+  //       .map((r) => String(r['foodtimings'] ?? '').split(','))
+  //       .flat()
+  //       .map((s) => s.trim())
+  //       .filter(Boolean)
+  //   );
+
+  //   const allExistingTimings = uniqueFoodTimings.size
+  //     ? await this.storeConfigProductTimingsRepository.find({
+  //       where: { config: { store: { id: store.id } }, name: In([...uniqueFoodTimings]) },
+  //       select: ['id', 'name'],
+  //     })
+  //     : [];
+
+  //   const timingMap = new Map(allExistingTimings.map((t) => [t.name.toLowerCase(), t]));
+  //   const productIdToTimings = new Map<number, StoreConfigProductTimings[]>();
+
+  //   for (const row of catalogData) {
+  //     const refCode = String(row['productcode'] ?? '').trim();
+  //     const product = refToProduct.get(refCode);
+  //     if (!product) continue;
+
+  //     const predefinedTags = String(row['predefinedtags'] ?? '')
+  //       .split(',')
+  //       .map((s) => s.trim())
+  //       .filter(Boolean);
+
+  //     const tags = Array.from(
+  //       new Set(
+  //         String(row['tags'] ?? '')
+  //           .split(',')
+  //           .map((s) => s.trim())
+  //           .filter(Boolean)
+  //       )
+  //     );
+
+  //     const foodTimings = String(row['foodtimings'] ?? '')
+  //       .split(',')
+  //       .map((s) => s.trim().toLowerCase())
+  //       .filter(Boolean);
+
+  //     const spiceLevels = String(row['spicelevel'] ?? '')
+  //       .split(',')
+  //       .map((s) => s.trim())
+  //       .filter(Boolean);
+
+  //     const frosting = String(row['frosting'] ?? '')
+  //       .split(',')
+  //       .map((f) => f.trim())
+  //       .filter(Boolean);
+
+  //     const nInfo = {
+  //       fat_count: { uom: String(row['fatunit'] ?? 'grams'), value: String(row['fatcount'] ?? '') },
+  //       fiber_count: { uom: String(row['fiberunit'] ?? 'grams'), value: String(row['fibercount'] ?? '') },
+  //       calorie_count: { uom: String(row['calorieunit'] ?? 'grams'), value: String(row['caloriecount'] ?? '') },
+  //       protein_count: { uom: String(row['proteinunit'] ?? 'grams'), value: String(row['proteincount'] ?? '') },
+  //       weight_per_serving: { uom: String(row['weightunit'] ?? 'grams'), value: String(row['weightperserving'] ?? '') },
+  //       carbohydrates_count: { uom: String(row['carbohydratesunit'] ?? 'grams'), value: String(row['carbohydratescount'] ?? '') },
+  //     };
+
+  //     const current = await this.productRepository
+  //       .createQueryBuilder('p')
+  //       .select('p.product_additional_information_id', 'aid')
+  //       .where('p.id = :pid', { pid: product.id })
+  //       .getRawOne<{ aid: number | null }>();
+
+  //     if (current?.aid) {
+  //       await this.productRepository
+  //         .createQueryBuilder()
+  //         .update(Product)
+  //         .set({ additional_information: null } as any)
+  //         .where('id = :pid', { pid: product.id })
+  //         .execute();
+
+  //       await this.productAdditionalInformationRepository
+  //         .createQueryBuilder()
+  //         .delete()
+  //         .from(ProductAdditionalInformation)
+  //         .where('id = :aid', { aid: current.aid })
+  //         .execute();
+  //     }
+
+  //     await this.productTagRepository
+  //       .createQueryBuilder()
+  //       .delete()
+  //       .from(ProductTag)
+  //       .where('"productId" = :pid', { pid: product.id })
+  //       .execute();
+
+  //     allInfos.push({
+  //       product: { id: product.id } as Product,
+  //       food_type: String(row['foodtype'] ?? 'veg').trim().toLowerCase(),
+  //       serving_info: String(row['numberofpeople'] ?? 1),
+  //       tags: predefinedTags,
+  //       spice_levels: spiceLevels,
+  //       frosting,
+  //       nutritional_info: nInfo,
+  //     });
+
+  //     for (const t of tags) {
+  //       tagRows.push({ product: { id: product.id } as Product, name: t });
+  //     }
+
+  //     const validTimings = foodTimings
+  //       .map((ft) => timingMap.get(ft))
+  //       .filter((t): t is StoreConfigProductTimings => !!t);
+
+  //     productIdToTimings.set(product.id, validTimings);
+  //   }
+
+  //   const qr = this.dataSource.createQueryRunner();
+  //   await qr.connect();
+  //   await qr.startTransaction();
+
+  //   try {
+  //     if (allInfos.length) await qr.manager.save(ProductAdditionalInformation, allInfos);
+  //     if (tagRows.length) await qr.manager.save(ProductTag, tagRows);
+
+  //     for (const [pid, timings] of productIdToTimings.entries()) {
+  //       const product = await qr.manager.findOne(Product, { where: { id: pid }, relations: ['productConfigTimings'] });
+  //       if (product) {
+  //         product.productConfigTimings = timings;
+  //         await qr.manager.save(Product, product);
+  //       }
+  //     }
+
+  //     await qr.commitTransaction();
+  //     return { message: `F&B Bulk Upload completed successfully. ${savedProducts.length} products processed.` };
+  //   } catch (err) {
+  //     await qr.rollbackTransaction();
+  //     throw new BadRequestException(`Error during import: ${err.message}`);
+  //   } finally {
+  //     await qr.release();
+  //   }
+  // }
+
+  // Assume necessary imports (Express, XLSX, TypeORM decorators, repositories, and entities) are present.
+
+  // NOTE: I've removed the private delay method as it's no longer needed.
+  // private delay(ms: number) {
+  //   return new Promise((resolve) => setTimeout(resolve, ms));
+  // }
+
+  private arrayChunk<T>(array: T[], size: number): T[][] {
+    const chunks: T[][] = [];
+    for (let i = 0; i < array.length; i += size) {
+      chunks.push(array.slice(i, i + size));
+    }
+    return chunks;
+  }
+
   async fAndbBulkUpload(
     file: Express.Multer.File,
     storeId: number,
-    orgCode?: string
-  ) {
+    orgCode?: string,
+    errorFileRequired: boolean = false
+  ): Promise<ResponseDto<any> | StreamableFile> {
     if (!file) throw new BadRequestException('No file uploaded');
 
+    // Use a library like 'XLSX' (already in use)
     const workbook = XLSX.read(file.buffer, { type: 'buffer' });
     const menuSheet = workbook.Sheets['Menu'] ?? null;
     const catalogSheet = workbook.Sheets['Catalog'];
@@ -2913,10 +4023,22 @@ export class ProductsService {
     if (!catalogData.length)
       throw new BadRequestException('Catalog sheet is empty');
 
-    const store = await this.storeRepository.findOne({
-      where: { id: storeId },
-      relations: ['category'],
-    });
+    // Use QueryBuilder to avoid eager loading cascades that cause performance issues
+    // Only select what we need: store fields and category name
+    // This prevents loading productCategories, fieldAttributes, and other eager relations
+    const store = await this.storeRepository
+      .createQueryBuilder('store')
+      .leftJoinAndSelect('store.category', 'category')
+      .where('store.id = :storeId', { storeId })
+      .select([
+        'store.id',
+        'store.name',
+        'store.organization_code',
+        'store.status',
+        'category.id',
+        'category.name',
+      ])
+      .getOne();
 
     if (!store) throw new BadRequestException(`Store with id ${storeId} not found`);
     if (store.organization_code !== orgCode)
@@ -3001,11 +4123,13 @@ export class ProductsService {
 
       newChildren.forEach((c) => categoryMap.set(c.name.toLowerCase(), c));
 
-      return await this.processProductSaveFlow(
+      const result = await this.processProductSaveFlow(
         catalogData,
         categoryMap,
-        store
+        store,
+        errorFileRequired
       );
+      return result;
     }
 
     if (isUpdateFlow) {
@@ -3036,37 +4160,70 @@ export class ProductsService {
           categoryMap.set(c.name.toLowerCase(), c)
         );
 
-      return await this.processProductSaveFlow(
+      const result = await this.processProductSaveFlow(
         catalogData,
         categoryMap,
-        store
+        store,
+        errorFileRequired
       );
+      return result;
     }
+    
+    // This should never be reached, but TypeScript needs it
+    throw new BadRequestException('Invalid upload flow');
   }
 
   private async processProductSaveFlow(
     catalogData: any[],
     categoryMap: Map<string, ProductCategory>,
-    store: Store
-  ) {
+    store: Store,
+    errorFileRequired: boolean = false
+  ): Promise<ResponseDto<any> | StreamableFile> {
+    const CHUNK_SIZE = 300;
+
     const refCodes = catalogData
       .map((r) => String(r['productcode'] ?? '').trim())
       .filter(Boolean);
 
-    const existingProducts = await this.productRepository.find({
-      where: { store: { id: store.id }, reference_code: In(refCodes) },
-      select: ['id', 'reference_code'],
-    });
+    // --- FIX APPLIED HERE: Use QueryBuilder to select the raw foreign key ID ---
+    // We cast the result to ensure TypeScript recognizes the raw column name.
+    let existingProducts: (Product & { product_additional_information_id: number | null })[] = [];
+    
+    // Only query existing products if refCodes array is not empty
+    // Empty array in IN clause causes SQL syntax error: IN ()
+    if (refCodes.length > 0) {
+      existingProducts = await this.productRepository
+        .createQueryBuilder('product')
+        .select(['product.id', 'product.reference_code', 'product.product_additional_information_id'])
+        .where('product.storeId = :storeId', { storeId: store.id }) // Use raw FK for store for consistency
+        .andWhere('product.reference_code IN (:...refCodes)', { refCodes })
+        .getRawMany() as (Product & { product_additional_information_id: number | null })[];
+    }
 
     const refToExisting = new Map(existingProducts.map((p) => [p.reference_code, p]));
     const nowBase = Date.now();
     const upsertPayload: Partial<Product>[] = [];
+    // Track which row indices correspond to which products (for mapping back later)
+    const rowIndexToRefCode = new Map<number, string>();
+    const errors: Array<{ row: number; errors: { [key: string]: string }; rowData: any }> = [];
 
     for (let i = 0; i < catalogData.length; i++) {
       const row = catalogData[i];
+      const rowErrors: { [key: string]: string } = {};
 
       const refCode =
         String(row['productcode'] ?? '').trim() || `auto-${nowBase}-${i}`;
+
+      // Validate required fields
+      const productName = String(row['productname'] ?? '').trim();
+      if (!productName) {
+        rowErrors['productname'] = 'Product name is required';
+      }
+
+      const description = String(row['description'] ?? '').trim();
+      if (!description) {
+        rowErrors['description'] = 'Description is required';
+      }
 
       const catName = String(
         row['productsubcategory'] ?? row['productcategory'] ?? ''
@@ -3074,18 +4231,80 @@ export class ProductsService {
         .trim()
         .toLowerCase();
 
-      const category = categoryMap.get(catName);
-      if (!category) continue;
+      if (!catName) {
+        rowErrors['category'] = 'Product category or subcategory is required';
+      }
 
-      const price = Number(row['mrp'] ?? 0) || 0;
-      const gst = Number(row['gst_percentage'] ?? 0) || 0;
+      const category = categoryMap.get(catName);
+      if (!category && catName) {
+        rowErrors['category'] = `Product category '${catName}' not found`;
+      }
+
+      // Validate numeric fields
+      const mrpValue = row['mrp'];
+      let price = 0;
+      if (mrpValue === undefined || mrpValue === null || mrpValue === '') {
+        rowErrors['mrp'] = 'MRP is required';
+      } else {
+        const numPrice = Number(mrpValue);
+        if (isNaN(numPrice) || numPrice < 0) {
+          rowErrors['mrp'] = 'MRP must be a valid positive number';
+        } else {
+          price = numPrice;
+        }
+      }
+
+      const gstValue = row['gst_percentage'];
+      let gst = 0;
+      if (gstValue === undefined || gstValue === null || gstValue === '') {
+        rowErrors['gst_percentage'] = 'GST percentage is required';
+      } else {
+        const numGst = Number(gstValue);
+        if (isNaN(numGst) || numGst < 0 || numGst > 100) {
+          rowErrors['gst_percentage'] = 'GST percentage must be a valid number between 0 and 100';
+        } else {
+          gst = numGst;
+        }
+      }
+
+      // Validate food type (now required)
+      const foodType = String(row['foodtype'] ?? '').trim().toLowerCase();
+      
+      if (!foodType) {
+        rowErrors['foodtype'] = 'Food type is required';
+      } else if (!['veg', 'non-veg', 'vegan', 'egg'].includes(foodType)) {
+        rowErrors['foodtype'] = 'Food type must be one of: veg, non-veg, vegan, egg';
+      }
+
+      // If there are errors, collect them and continue to check all rows
+      if (Object.keys(rowErrors).length > 0) {
+        errors.push({
+          row: i + 2, // +2 because Excel rows start at 1 and header is row 1
+          errors: rowErrors,
+          rowData: row,
+        });
+        continue;
+      }
+
+      // If category is still not found after validation, add error
+      if (!category) {
+        errors.push({
+          row: i + 2,
+          errors: { category: `Product category '${catName}' not found` },
+          rowData: row,
+        });
+        continue;
+      }
+
+      // Store the mapping of row index to refCode (even if auto-generated)
+      rowIndexToRefCode.set(i, refCode);
 
       const baseProduct: Partial<Product> = {
         store: { id: store.id } as Store,
         category: { id: category.id } as ProductCategory,
         reference_code: refCode,
-        name: String(row['productname'] ?? '').trim(),
-        long_description: row['description'] ?? '',
+        name: productName,
+        long_description: description,
         original_price: price,
         price,
         gst_percentage: gst,
@@ -3101,14 +4320,75 @@ export class ProductsService {
       upsertPayload.push(baseProduct);
     }
 
-    const savedProducts = await this.productRepository.save(upsertPayload);
+    // --- VALIDATION CHECK: Handle errors based on errorFileRequired flag ---
+    if (errors.length > 0) {
+      // If error_file_require is true, return Excel file
+      if (errorFileRequired) {
+        // Generate error summary Excel
+        const errorBuffer = ExcelErrorHandler.generateErrorSummaryExcel(
+          catalogData,
+          errors,
+          store.id,
+          store.name,
+        );
 
-    for (const product of savedProducts) {
-      product.fid = `${product.id}`;
-      await this.productRepository.save(product);
+        // Create StreamableFile for automatic download
+        const stream = Readable.from(errorBuffer);
+        // Sanitize store name for filename (remove special characters)
+        const sanitizedStoreName = (store.name || `Store-${store.id}`)
+          .replace(/[^a-zA-Z0-9-_]/g, '-')
+          .replace(/-+/g, '-')
+          .substring(0, 50); // Limit length
+        return new StreamableFile(stream, {
+          type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          disposition: `attachment; filename="bulk-upload-errors-${sanitizedStoreName}-${Date.now()}.xlsx"`,
+        });
+      } else {
+        // Backward compatibility: Return JSON response with error details
+        const errorMessage = `Validation failed for ${errors.length} row(s). Please fix the errors and try again.`;
+        throw new BadRequestException(
+          new ResponseDto(false, errorMessage, 400, {
+            totalRows: catalogData.length,
+            errorCount: errors.length,
+            validRows: 0,
+            errors: errors.map((e) => ({
+              row: e.row,
+              errors: e.errors,
+              rowData: e.rowData,
+            })),
+          })
+        );
+      }
     }
 
+    // --- 1. SAVE PRODUCTS IN CHUNKS (only valid products) ---
+    let savedProducts: Product[] = [];
+    const productChunks = this.arrayChunk(upsertPayload, CHUNK_SIZE);
+
+    for (const chunk of productChunks) {
+      const result = await this.productRepository.save(chunk);
+      savedProducts.push(...result);
+    }
+
+    // --- 2. BULK UPDATE PRODUCT 'fid' (Performance Improvement) ---
+    const savedProductIds = savedProducts.map(p => p.id);
+    if (savedProductIds.length > 0) {
+      const caseStatement = savedProducts
+        .map((p) => `WHEN id = ${p.id} THEN '${p.id}'`)
+        .join(' ');
+
+      await this.productRepository
+        .createQueryBuilder()
+        .update(Product)
+        .set({ fid: () => `CASE ${caseStatement} END` } as any)
+        .where('id IN (:...ids)', { ids: savedProductIds })
+        .execute();
+    }
+
+    // Create mapping from reference_code to product
+    // Note: refCode is always set (auto-generated if empty), so we can safely use it
     const refToProduct = new Map(savedProducts.map((p) => [p.reference_code, p]));
+    
     const allInfos: Partial<ProductAdditionalInformation>[] = [];
     const tagRows: Partial<ProductTag>[] = [];
 
@@ -3130,8 +4410,51 @@ export class ProductsService {
     const timingMap = new Map(allExistingTimings.map((t) => [t.name.toLowerCase(), t]));
     const productIdToTimings = new Map<number, StoreConfigProductTimings[]>();
 
-    for (const row of catalogData) {
-      const refCode = String(row['productcode'] ?? '').trim();
+    // --- 3. BULK DELETE EXISTING INFO AND TAGS (Pre-transaction Cleanup) ---
+    // --- FIX APPLIED HERE: The type casting on existingProducts makes this work ---
+    const existingAdditionalInfoIds = existingProducts
+      .map(p => p.product_additional_information_id) // No error now
+      .filter((id): id is number => id !== null);
+
+    const productIdsToCleanup = existingProducts.map(p => p.id);
+
+    if (existingAdditionalInfoIds.length) {
+      // 3a. Nullify reference on Product table
+      await this.productRepository
+        .createQueryBuilder()
+        .update(Product)
+        .set({ additional_information: null } as any)
+        .where('id IN (:...pids)', { pids: productIdsToCleanup })
+        .execute();
+
+      // 3b. Delete the actual ProductAdditionalInformation records
+      await this.productAdditionalInformationRepository
+        .createQueryBuilder()
+        .delete()
+        .from(ProductAdditionalInformation)
+        .where('id IN (:...aids)', { aids: existingAdditionalInfoIds })
+        .execute();
+    }
+
+    if (productIdsToCleanup.length) {
+      // 3c. Delete all existing ProductTags for these products
+      await this.productTagRepository
+        .createQueryBuilder()
+        .delete()
+        .from(ProductTag)
+        .where('"productId" IN (:...pids)', { pids: productIdsToCleanup })
+        .execute();
+    }
+    // --- END OF BULK DELETE ---
+
+    // Prepare Payload for Insert
+    for (let rowIndex = 0; rowIndex < catalogData.length; rowIndex++) {
+      const row = catalogData[rowIndex];
+      
+      // Get the refCode that was used for this row (either original or auto-generated)
+      const refCode = rowIndexToRefCode.get(rowIndex);
+      if (!refCode) continue; // Skip if this row was skipped (category not found)
+      
       const product = refToProduct.get(refCode);
       if (!product) continue;
 
@@ -3140,6 +4463,7 @@ export class ProductsService {
         .map((s) => s.trim())
         .filter(Boolean);
 
+      // ... rest of the preparation logic (tags, foodTimings, etc.) ...
       const tags = Array.from(
         new Set(
           String(row['tags'] ?? '')
@@ -3173,35 +4497,6 @@ export class ProductsService {
         carbohydrates_count: { uom: String(row['carbohydratesunit'] ?? 'grams'), value: String(row['carbohydratescount'] ?? '') },
       };
 
-      const current = await this.productRepository
-        .createQueryBuilder('p')
-        .select('p.product_additional_information_id', 'aid')
-        .where('p.id = :pid', { pid: product.id })
-        .getRawOne<{ aid: number | null }>();
-
-      if (current?.aid) {
-        await this.productRepository
-          .createQueryBuilder()
-          .update(Product)
-          .set({ additional_information: null } as any)
-          .where('id = :pid', { pid: product.id })
-          .execute();
-
-        await this.productAdditionalInformationRepository
-          .createQueryBuilder()
-          .delete()
-          .from(ProductAdditionalInformation)
-          .where('id = :aid', { aid: current.aid })
-          .execute();
-      }
-
-      await this.productTagRepository
-        .createQueryBuilder()
-        .delete()
-        .from(ProductTag)
-        .where('"productId" = :pid', { pid: product.id })
-        .execute();
-
       allInfos.push({
         product: { id: product.id } as Product,
         food_type: String(row['foodtype'] ?? 'veg').trim().toLowerCase(),
@@ -3223,14 +4518,25 @@ export class ProductsService {
       productIdToTimings.set(product.id, validTimings);
     }
 
+    // --- 4. START TRANSACTION FOR FINAL SAVES ---
     const qr = this.dataSource.createQueryRunner();
     await qr.connect();
     await qr.startTransaction();
 
     try {
-      if (allInfos.length) await qr.manager.save(ProductAdditionalInformation, allInfos);
-      if (tagRows.length) await qr.manager.save(ProductTag, tagRows);
+      // INFO CHUNK SAVE
+      const infoChunks = this.arrayChunk(allInfos, CHUNK_SIZE);
+      for (const chunk of infoChunks) {
+        await qr.manager.save(ProductAdditionalInformation, chunk);
+      }
 
+      // TAG CHUNK SAVE
+      const tagChunks = this.arrayChunk(tagRows, CHUNK_SIZE);
+      for (const chunk of tagChunks) {
+        await qr.manager.save(ProductTag, chunk);
+      }
+
+      // TIMING SAVE 
       for (const [pid, timings] of productIdToTimings.entries()) {
         const product = await qr.manager.findOne(Product, { where: { id: pid }, relations: ['productConfigTimings'] });
         if (product) {
@@ -3240,7 +4546,19 @@ export class ProductsService {
       }
 
       await qr.commitTransaction();
-      return { message: `F&B Bulk Upload completed successfully. ${savedProducts.length} products processed.` };
+      
+      // Return success response
+      return new ResponseDto(
+        true,
+        `F&B Bulk Upload completed successfully. ${savedProducts.length} products processed.`,
+        200,
+        {
+          totalRows: catalogData.length,
+          validRows: savedProducts.length,
+          errorCount: 0,
+          processedProducts: savedProducts.length,
+        }
+      ) as any; // Type assertion needed for union return type
     } catch (err) {
       await qr.rollbackTransaction();
       throw new BadRequestException(`Error during import: ${err.message}`);

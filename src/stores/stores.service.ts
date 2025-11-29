@@ -52,6 +52,7 @@ import { UserStore } from 'src/users/entities/user-store.entity';
 import { ProductCategory } from 'src/product-categories/entities/product-category.entity';
 import { isURL } from 'class-validator';
 import { StoreStateService } from './store-state.service';
+import { Review } from 'src/reviews/entities/review.entity';
 
 @Injectable()
 export class StoresService {
@@ -101,6 +102,8 @@ export class StoresService {
     @InjectRepository(ProductCategory)
     private readonly productCategoryRepository: Repository<ProductCategory>,
     private readonly storeStateService: StoreStateService,
+    @InjectRepository(Review)
+    private readonly reviewRepository: Repository<Review>
   ) { }
 
   async create(
@@ -325,7 +328,7 @@ export class StoresService {
           if (isFoodStore) {
             timings.opening_time = '07:00';
             timings.closing_time = '22:00';
-          }else{
+          } else {
             timings.opening_time = '06:00';
             timings.closing_time = '23:00';
           }
@@ -1346,9 +1349,29 @@ export class StoresService {
       return new ResponseDto(true, 'No stores found', 200, []);
     }
 
+    const storeIds = results.map(s => s.id);
+
+    const reviewMap = new Map<number, { count: number; avg: number }>();
+
+    const rawReviews: any = await this.reviewRepository
+      .createQueryBuilder('r')
+      .select('r.store_id', 'store_id')
+      .addSelect('COUNT(r.id)', 'count')
+      .addSelect('AVG(r.rating)', 'avg')
+      .where('r.store_id IN (:...ids)', { ids: storeIds })
+      .groupBy('r.store_id')
+      .getRawMany();
+
+    for (const r of rawReviews) {
+      reviewMap.set(Number(r.store_id), {
+        count: Number(r.count),
+        avg: Number(r.avg),
+      });
+    }
+
     const storeList = group
       ? DtoFactory.storeBasicDtoArray(results)
-      : DtoFactory.storeListDtoArray(results);
+      : DtoFactory.storeListDtoArray(results, reviewMap);
 
     // Fetch store states for all stores
     const storesWithState = await Promise.all(
@@ -1483,6 +1506,18 @@ export class StoresService {
       console.warn(`Failed to fetch store state for store ${id}: ${error.message}`);
     }
 
+    const review = await this.reviewRepository
+      .createQueryBuilder("review")
+      .select("review.store_id", "store_id")
+      .addSelect("COUNT(review.id)", "count")
+      .addSelect("AVG(review.rating)", "avg")
+      .where("review.store_id = :storeId", { storeId: id })
+      .groupBy("review.store_id")
+      .getRawOne();
+
+    const review_count = review ? Number(review.count) : 0;
+    const average_rating = review ? Number(review.avg) : null;
+
     return new ResponseDto(
       true,
       'Store retrieved successfully',
@@ -1490,6 +1525,8 @@ export class StoresService {
       {
         ...storeDetails,
         operational_state: operationalState,
+        review_count,
+        average_rating
       },
     );
   }
@@ -1581,8 +1618,8 @@ export class StoresService {
         await this.storeAddressRepository.save(store.address);
       }
 
-      if(updateStoreDto.fssai_no){
-        store.fssai_no=updateStoreDto.fssai_no
+      if (updateStoreDto.fssai_no) {
+        store.fssai_no = updateStoreDto.fssai_no
       }
 
       // Update Config
