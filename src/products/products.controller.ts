@@ -187,8 +187,9 @@ export class ProductsController {
     try {
       const result = await this.productsService.fAndbBulkUpload(file, store_id, orgCode, requireErrorFile);
       
-      // If result is StreamableFile (error Excel), return it directly (NestJS will handle it)
+      // If result is StreamableFile (error Excel), set status code to 400 and return it
       if (result instanceof StreamableFile) {
+        res.status(400);
         return result;
       }
       
