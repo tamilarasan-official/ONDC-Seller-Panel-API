@@ -50,11 +50,12 @@ import { ProductAdditionalInformation } from './entities/product-additional-info
 import { DataSource, In, QueryFailedError } from 'typeorm';
 import { instanceToPlain, plainToInstance } from 'class-transformer';
 import { StoreConfigProductTimings } from 'src/stores/entities/store-config-product-timing.entity';
-import { Readable } from 'typeorm/platform/PlatformTools';
+import { Readable } from 'stream';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as XLSX from 'xlsx-js-style';
 import { Review } from 'src/reviews/entities/review.entity';
+import { ExcelErrorHandler } from './utils/excel-error-handler.util';
 
 interface ProductRow {
   [key: string]: string | number;
@@ -191,6 +192,8 @@ export class ProductsService {
     }
 
     product.fid = `${product.id}`;
+
+    product.reference_code = `STR-${store.id}-PRD-${product.id}`;
 
     await this.productRepository.save(product);
 
@@ -1435,15 +1438,19 @@ export class ProductsService {
 
         validProducts.push(newProduct);
 
-        const existingProduct = await this.productRepository.findOne({
-          where: {
-            store: { id: store.id },
-            reference_code: product.reference_code,
-          },
-        });
+        // Only lookup existing product if reference_code is provided
+        // If reference_code is null, skip lookup to avoid incorrect matches
+        if (product.reference_code) {
+          const existingProduct = await this.productRepository.findOne({
+            where: {
+              store: { id: store.id },
+              reference_code: product.reference_code,
+            },
+          });
 
-        if (existingProduct) {
-          newProduct.id = existingProduct.id;
+          if (existingProduct) {
+            newProduct.id = existingProduct.id;
+          }
         }
       }
     }
@@ -1455,6 +1462,11 @@ export class ProductsService {
       const rawRow = products[i].rawRow;
 
       product.fid = `${product.id}`;
+
+      // Auto-generate reference_code if it's null (consistent with regular creation)
+      if (!product.reference_code) {
+        product.reference_code = `STR-${store.id}-PRD-${product.id}`;
+      }
 
       if (rawRow['Images'] !== '') {
         const imageString = rawRow['Images'];
@@ -1949,6 +1961,8 @@ export class ProductsService {
 
       await queryRunner.manager.save(menu);
       menu.fid = `${menu.id}`;
+      menu.reference_code = `MNU-${store_id}-${menu.id}`;
+
       await queryRunner.manager.save(menu);
 
       const productDir = `stores/${store_id}/products/${menu.id}`;
@@ -2209,7 +2223,7 @@ export class ProductsService {
         where: { id },
         relations: ['store',
           // 'category', 
-          'variants', 'additional_information', 'images'],
+          'variants', 'additional_information', 'images', 'productConfigTimings'],
       });
 
       if (!menu) {
@@ -2499,30 +2513,38 @@ export class ProductsService {
         }
       }
 
-      if (product_timing_ids?.length) {
-        const timings = await queryRunner.manager.find(
-          StoreConfigProductTimings,
-          {
-            where: { id: In(product_timing_ids) },
-          },
-        );
-
-        if (timings.length !== product_timing_ids.length) {
-          throw new BadRequestException(
-            new ResponseDto(
-              false,
-              'One or more product timings are invalid',
-              400,
-            ),
+      // Handle product_timing_ids: if explicitly provided (including empty array), update timings
+      // If undefined, don't change existing timings
+      if (product_timing_ids !== undefined) {
+        if (product_timing_ids.length === 0) {
+          // Clear all product timings by setting to empty array
+          menu.productConfigTimings = [];
+          await queryRunner.manager.save(menu);
+        } else {
+          // Update with provided timing IDs
+          const timings = await queryRunner.manager.find(
+            StoreConfigProductTimings,
+            {
+              where: { id: In(product_timing_ids) },
+            },
           );
+
+          if (timings.length !== product_timing_ids.length) {
+            throw new BadRequestException(
+              new ResponseDto(
+                false,
+                'One or more product timings are invalid',
+                400,
+              ),
+            );
+          }
+          timings.map(timing => {
+            timing.status = true;
+          });
+
+          menu.productConfigTimings = timings;
+          await queryRunner.manager.save(menu);
         }
-        timings.map(timing => {
-          timing.status = true;
-        });
-
-        menu.productConfigTimings = timings;
-
-        await queryRunner.manager.save(menu);
       }
 
       await queryRunner.commitTransaction();
@@ -3969,8 +3991,9 @@ export class ProductsService {
   async fAndbBulkUpload(
     file: Express.Multer.File,
     storeId: number,
-    orgCode?: string
-  ) {
+    orgCode?: string,
+    errorFileRequired: boolean = false
+  ): Promise<ResponseDto<any> | StreamableFile> {
     if (!file) throw new BadRequestException('No file uploaded');
 
     // Use a library like 'XLSX' (already in use)
@@ -4000,10 +4023,22 @@ export class ProductsService {
     if (!catalogData.length)
       throw new BadRequestException('Catalog sheet is empty');
 
-    const store = await this.storeRepository.findOne({
-      where: { id: storeId },
-      relations: ['category'],
-    });
+    // Use QueryBuilder to avoid eager loading cascades that cause performance issues
+    // Only select what we need: store fields and category name
+    // This prevents loading productCategories, fieldAttributes, and other eager relations
+    const store = await this.storeRepository
+      .createQueryBuilder('store')
+      .leftJoinAndSelect('store.category', 'category')
+      .where('store.id = :storeId', { storeId })
+      .select([
+        'store.id',
+        'store.name',
+        'store.organization_code',
+        'store.status',
+        'category.id',
+        'category.name',
+      ])
+      .getOne();
 
     if (!store) throw new BadRequestException(`Store with id ${storeId} not found`);
     if (store.organization_code !== orgCode)
@@ -4088,11 +4123,13 @@ export class ProductsService {
 
       newChildren.forEach((c) => categoryMap.set(c.name.toLowerCase(), c));
 
-      return await this.processProductSaveFlow(
+      const result = await this.processProductSaveFlow(
         catalogData,
         categoryMap,
-        store
+        store,
+        errorFileRequired
       );
+      return result;
     }
 
     if (isUpdateFlow) {
@@ -4123,19 +4160,25 @@ export class ProductsService {
           categoryMap.set(c.name.toLowerCase(), c)
         );
 
-      return await this.processProductSaveFlow(
+      const result = await this.processProductSaveFlow(
         catalogData,
         categoryMap,
-        store
+        store,
+        errorFileRequired
       );
+      return result;
     }
+    
+    // This should never be reached, but TypeScript needs it
+    throw new BadRequestException('Invalid upload flow');
   }
 
   private async processProductSaveFlow(
     catalogData: any[],
     categoryMap: Map<string, ProductCategory>,
-    store: Store
-  ) {
+    store: Store,
+    errorFileRequired: boolean = false
+  ): Promise<ResponseDto<any> | StreamableFile> {
     const CHUNK_SIZE = 300;
 
     const refCodes = catalogData
@@ -4144,22 +4187,43 @@ export class ProductsService {
 
     // --- FIX APPLIED HERE: Use QueryBuilder to select the raw foreign key ID ---
     // We cast the result to ensure TypeScript recognizes the raw column name.
-    const existingProducts = await this.productRepository
-      .createQueryBuilder('product')
-      .select(['product.id', 'product.reference_code', 'product.product_additional_information_id'])
-      .where('product.storeId = :storeId', { storeId: store.id }) // Use raw FK for store for consistency
-      .andWhere('product.reference_code IN (:...refCodes)', { refCodes })
-      .getRawMany() as (Product & { product_additional_information_id: number | null })[];
+    let existingProducts: (Product & { product_additional_information_id: number | null })[] = [];
+    
+    // Only query existing products if refCodes array is not empty
+    // Empty array in IN clause causes SQL syntax error: IN ()
+    if (refCodes.length > 0) {
+      existingProducts = await this.productRepository
+        .createQueryBuilder('product')
+        .select(['product.id', 'product.reference_code', 'product.product_additional_information_id'])
+        .where('product.storeId = :storeId', { storeId: store.id }) // Use raw FK for store for consistency
+        .andWhere('product.reference_code IN (:...refCodes)', { refCodes })
+        .getRawMany() as (Product & { product_additional_information_id: number | null })[];
+    }
 
     const refToExisting = new Map(existingProducts.map((p) => [p.reference_code, p]));
     const nowBase = Date.now();
     const upsertPayload: Partial<Product>[] = [];
+    // Track which row indices correspond to which products (for mapping back later)
+    const rowIndexToRefCode = new Map<number, string>();
+    const errors: Array<{ row: number; errors: { [key: string]: string }; rowData: any }> = [];
 
     for (let i = 0; i < catalogData.length; i++) {
       const row = catalogData[i];
+      const rowErrors: { [key: string]: string } = {};
 
       const refCode =
         String(row['productcode'] ?? '').trim() || `auto-${nowBase}-${i}`;
+
+      // Validate required fields
+      const productName = String(row['productname'] ?? '').trim();
+      if (!productName) {
+        rowErrors['productname'] = 'Product name is required';
+      }
+
+      const description = String(row['description'] ?? '').trim();
+      if (!description) {
+        rowErrors['description'] = 'Description is required';
+      }
 
       const catName = String(
         row['productsubcategory'] ?? row['productcategory'] ?? ''
@@ -4167,18 +4231,80 @@ export class ProductsService {
         .trim()
         .toLowerCase();
 
-      const category = categoryMap.get(catName);
-      if (!category) continue;
+      if (!catName) {
+        rowErrors['category'] = 'Product category or subcategory is required';
+      }
 
-      const price = Number(row['mrp'] ?? 0) || 0;
-      const gst = Number(row['gst_percentage'] ?? 0) || 0;
+      const category = categoryMap.get(catName);
+      if (!category && catName) {
+        rowErrors['category'] = `Product category '${catName}' not found`;
+      }
+
+      // Validate numeric fields
+      const mrpValue = row['mrp'];
+      let price = 0;
+      if (mrpValue === undefined || mrpValue === null || mrpValue === '') {
+        rowErrors['mrp'] = 'MRP is required';
+      } else {
+        const numPrice = Number(mrpValue);
+        if (isNaN(numPrice) || numPrice < 0) {
+          rowErrors['mrp'] = 'MRP must be a valid positive number';
+        } else {
+          price = numPrice;
+        }
+      }
+
+      const gstValue = row['gst_percentage'];
+      let gst = 0;
+      if (gstValue === undefined || gstValue === null || gstValue === '') {
+        rowErrors['gst_percentage'] = 'GST percentage is required';
+      } else {
+        const numGst = Number(gstValue);
+        if (isNaN(numGst) || numGst < 0 || numGst > 100) {
+          rowErrors['gst_percentage'] = 'GST percentage must be a valid number between 0 and 100';
+        } else {
+          gst = numGst;
+        }
+      }
+
+      // Validate food type (now required)
+      const foodType = String(row['foodtype'] ?? '').trim().toLowerCase();
+      
+      if (!foodType) {
+        rowErrors['foodtype'] = 'Food type is required';
+      } else if (!['veg', 'non-veg', 'vegan', 'egg'].includes(foodType)) {
+        rowErrors['foodtype'] = 'Food type must be one of: veg, non-veg, vegan, egg';
+      }
+
+      // If there are errors, collect them and continue to check all rows
+      if (Object.keys(rowErrors).length > 0) {
+        errors.push({
+          row: i + 2, // +2 because Excel rows start at 1 and header is row 1
+          errors: rowErrors,
+          rowData: row,
+        });
+        continue;
+      }
+
+      // If category is still not found after validation, add error
+      if (!category) {
+        errors.push({
+          row: i + 2,
+          errors: { category: `Product category '${catName}' not found` },
+          rowData: row,
+        });
+        continue;
+      }
+
+      // Store the mapping of row index to refCode (even if auto-generated)
+      rowIndexToRefCode.set(i, refCode);
 
       const baseProduct: Partial<Product> = {
         store: { id: store.id } as Store,
         category: { id: category.id } as ProductCategory,
         reference_code: refCode,
-        name: String(row['productname'] ?? '').trim(),
-        long_description: row['description'] ?? '',
+        name: productName,
+        long_description: description,
         original_price: price,
         price,
         gst_percentage: gst,
@@ -4194,7 +4320,48 @@ export class ProductsService {
       upsertPayload.push(baseProduct);
     }
 
-    // --- 1. SAVE PRODUCTS IN CHUNKS ---
+    // --- VALIDATION CHECK: Handle errors based on errorFileRequired flag ---
+    if (errors.length > 0) {
+      // If error_file_require is true, return Excel file
+      if (errorFileRequired) {
+        // Generate error summary Excel
+        const errorBuffer = ExcelErrorHandler.generateErrorSummaryExcel(
+          catalogData,
+          errors,
+          store.id,
+          store.name,
+        );
+
+        // Create StreamableFile for automatic download
+        const stream = Readable.from(errorBuffer);
+        // Sanitize store name for filename (remove special characters)
+        const sanitizedStoreName = (store.name || `Store-${store.id}`)
+          .replace(/[^a-zA-Z0-9-_]/g, '-')
+          .replace(/-+/g, '-')
+          .substring(0, 50); // Limit length
+        return new StreamableFile(stream, {
+          type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          disposition: `attachment; filename="bulk-upload-errors-${sanitizedStoreName}-${Date.now()}.xlsx"`,
+        });
+      } else {
+        // Backward compatibility: Return JSON response with error details
+        const errorMessage = `Validation failed for ${errors.length} row(s). Please fix the errors and try again.`;
+        throw new BadRequestException(
+          new ResponseDto(false, errorMessage, 400, {
+            totalRows: catalogData.length,
+            errorCount: errors.length,
+            validRows: 0,
+            errors: errors.map((e) => ({
+              row: e.row,
+              errors: e.errors,
+              rowData: e.rowData,
+            })),
+          })
+        );
+      }
+    }
+
+    // --- 1. SAVE PRODUCTS IN CHUNKS (only valid products) ---
     let savedProducts: Product[] = [];
     const productChunks = this.arrayChunk(upsertPayload, CHUNK_SIZE);
 
@@ -4218,7 +4385,10 @@ export class ProductsService {
         .execute();
     }
 
+    // Create mapping from reference_code to product
+    // Note: refCode is always set (auto-generated if empty), so we can safely use it
     const refToProduct = new Map(savedProducts.map((p) => [p.reference_code, p]));
+    
     const allInfos: Partial<ProductAdditionalInformation>[] = [];
     const tagRows: Partial<ProductTag>[] = [];
 
@@ -4278,8 +4448,13 @@ export class ProductsService {
     // --- END OF BULK DELETE ---
 
     // Prepare Payload for Insert
-    for (const row of catalogData) {
-      const refCode = String(row['productcode'] ?? '').trim();
+    for (let rowIndex = 0; rowIndex < catalogData.length; rowIndex++) {
+      const row = catalogData[rowIndex];
+      
+      // Get the refCode that was used for this row (either original or auto-generated)
+      const refCode = rowIndexToRefCode.get(rowIndex);
+      if (!refCode) continue; // Skip if this row was skipped (category not found)
+      
       const product = refToProduct.get(refCode);
       if (!product) continue;
 
@@ -4371,7 +4546,19 @@ export class ProductsService {
       }
 
       await qr.commitTransaction();
-      return { message: `F&B Bulk Upload completed successfully. ${savedProducts.length} products processed.` };
+      
+      // Return success response
+      return new ResponseDto(
+        true,
+        `F&B Bulk Upload completed successfully. ${savedProducts.length} products processed.`,
+        200,
+        {
+          totalRows: catalogData.length,
+          validRows: savedProducts.length,
+          errorCount: 0,
+          processedProducts: savedProducts.length,
+        }
+      ) as any; // Type assertion needed for union return type
     } catch (err) {
       await qr.rollbackTransaction();
       throw new BadRequestException(`Error during import: ${err.message}`);

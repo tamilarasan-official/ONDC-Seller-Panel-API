@@ -95,8 +95,10 @@ import { HealthModule } from './health/health.module';
         logging: ['error', 'warn'], // 'query'
         maxQueryExecutionTime: configService.get<number>('DB_SLOW_QUERY_MS', 5000),
         extra: {
-          max: configService.get<number>('DB_POOL_MAX') ?? 10,
-          min: configService.get<number>('DB_POOL_MIN') ?? 2,
+          // API connection pool - separate from worker pool
+          // Increased default since workers now use separate pool
+          max: configService.get<number>('DB_POOL_MAX') ?? 30,
+          min: configService.get<number>('DB_POOL_MIN') ?? 5,
           idleTimeoutMillis:
             configService.get<number>('DB_IDLE_TIMEOUT_MS') ?? 30000,
           connectionTimeoutMillis:

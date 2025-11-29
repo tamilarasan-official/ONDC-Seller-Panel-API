@@ -29,6 +29,7 @@ import { PredefineProductDto } from './dto/predefine-product.dto';
 import { CreateMenuDto, MenuListDto, UpdateMenuDto } from './dto/menu.dto';
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 import { ApiConsumes } from '@nestjs/swagger';
+import { Response } from 'express';
 
 @Controller('products')
 export class ProductsController {
@@ -175,10 +176,34 @@ export class ProductsController {
   async fandbBulkUpload(
     @UploadedFile() file: Express.Multer.File,
     @Body('store_id') store_id: number,
-    @Req() req
+    @Body('error_file_require') error_file_require: string | undefined,
+    @Req() req,
+    @Res({ passthrough: true }) res: Response,
   ) {
     const orgCode = req.headers['org-code'] || '';
-    return this.productsService.fAndbBulkUpload(file, store_id, orgCode);
+    // Convert string to boolean (handles 'true', 'false', '1', or undefined)
+    const requireErrorFile = error_file_require === 'true' || error_file_require === '1';
+    
+    try {
+      const result = await this.productsService.fAndbBulkUpload(file, store_id, orgCode, requireErrorFile);
+      
+      // If result is StreamableFile (error Excel), set status code to 400 and return it
+      if (result instanceof StreamableFile) {
+        res.status(400);
+        return result;
+      }
+      
+      // Otherwise, return JSON response (success case)
+      return result;
+    } catch (error: any) {
+      // Handle exceptions (for backward compatibility when error_file_require is false)
+      if (error.response) {
+        const statusCode = typeof error.status === 'number' ? error.status : 400;
+        res.status(statusCode);
+        return error.response;
+      }
+      throw error;
+    }
   }
 
   @Get(':storeId/export')

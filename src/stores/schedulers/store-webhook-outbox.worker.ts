@@ -17,7 +17,7 @@ export class StoreWebhookOutboxWorker {
   private readonly requestTimeoutMs: number;
 
   constructor(
-    @InjectRepository(StoreWebhookOutbox)
+    @InjectRepository(StoreWebhookOutbox, 'worker') // Use worker connection pool
     private readonly webhookOutboxRepository: Repository<StoreWebhookOutbox>,
     private readonly configService: ConfigService,
   ) {
