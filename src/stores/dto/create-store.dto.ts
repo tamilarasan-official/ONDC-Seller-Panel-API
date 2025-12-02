@@ -503,7 +503,8 @@ export class CreateStoreDto {
   categoryId: number;
 
   @IsOptional()
-  @IsUrl()
+  @ValidateIf((o, value) => value !== null && value !== undefined && String(value).trim().length > 0)
+  @IsUrl({}, { message: 'Website must be a valid URL if provided' })
   website?: string;
 
   @IsOptional()
@@ -614,7 +615,8 @@ export class RegisterStoreDto {
   categoryId: number;
 
   @IsOptional()
-  @IsUrl()
+  @ValidateIf((o, value) => value !== null && value !== undefined && String(value).trim().length > 0)
+  @IsUrl({}, { message: 'Website must be a valid URL if provided' })
   website?: string;
 
   @IsOptional()
