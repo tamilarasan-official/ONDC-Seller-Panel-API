@@ -2392,7 +2392,13 @@ export class ProductsService {
                 variant.gst_percentage = restVariant.gst_percentage ?? 0;
                 variant.discount_type = 'flat';
                 variant.discount_value = 0;
-                variant.product = { id: menu.id } as Product;
+                
+                // More reliable way to update product relation - use raw SQL to update foreign key directly
+                // This ensures the productId is always set correctly (column name is camelCase)
+                await queryRunner.manager.query(
+                  `UPDATE "product_variant" SET "productId" = $1 WHERE "id" = $2`,
+                  [menu.id, variant.id],
+                );
 
                 const imageFile = files.find(
                   (f) =>
@@ -2411,8 +2417,19 @@ export class ProductsService {
                 await variantCombinationRepository.delete({
                   productVariant: { id: variant.id },
                 });
+                
+                // Load product entity and assign it to variant before saving
+                const productEntity = await queryRunner.manager.findOne(Product, {
+                  where: { id: menu.id },
+                });
+                if (productEntity) {
+                  variant.product = productEntity;
+                }
+                
+                // Save variant with all updates
                 variant = await variantRepository.save(variant);
               }
+
               if (!variantData.id) {
 
                 variant = variantRepository.create({
@@ -2422,8 +2439,17 @@ export class ProductsService {
                   discount_value: 0,
                   price: restVariant.price,
                   gst_percentage: restVariant.gst_percentage ?? 0,
-                  product: { id: menu.id } as Product,
+                  // product: { id: menu.id } as Product,
                 });
+
+                 // Load product entity and assign it to variant before saving
+                const productEntity = await queryRunner.manager.findOne(Product, {
+                  where: { id: menu.id },
+                });
+                
+                if (productEntity) {
+                  variant.product = productEntity;
+                }
 
                 const imageFile = files.find(
                   (f) =>
@@ -2439,6 +2465,13 @@ export class ProductsService {
                   );
                 }
                 variant = await variantRepository.save(variant);
+
+                // More reliable way to update product relation - use raw SQL to update foreign key directly
+                // This ensures the productId is always set correctly (column name is camelCase)
+                await queryRunner.manager.query(
+                  `UPDATE "product_variant" SET "productId" = $1 WHERE "id" = $2`,
+                  [menu.id, variant.id],
+                );
               }
 
               if (variant && (!variant.fid || variant.fid !== `v-${menu.id}-${variant.id}`)) {
