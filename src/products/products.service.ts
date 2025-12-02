@@ -2200,6 +2200,26 @@ export class ProductsService {
   }
 
   /**
+   * Helper function to safely save menu without cascading variants
+   * This prevents TypeORM from trying to cascade save variants and potentially nullifying productId
+   */
+  private async saveMenuWithoutVariants(
+    queryRunner: QueryRunner,
+    menu: Product,
+  ): Promise<void> {
+    // Temporarily remove variants to prevent cascade save
+    const tempVariants = menu.variants;
+    menu.variants = undefined as any;
+    
+    try {
+      await queryRunner.manager.save(menu);
+    } finally {
+      // Always restore variants after save
+      menu.variants = tempVariants;
+    }
+  }
+
+  /**
    * Helper function to verify variant has productId set
    * Throws error and rolls back transaction if productId is null
    * NOTE: Database NOT NULL constraint will prevent NULL values, but this provides early detection
@@ -2363,7 +2383,9 @@ export class ProductsService {
         console.log(images);
 
         menu.images.push(...productImages);
-        await queryRunner.manager.save(menu);
+        
+        // CRITICAL: Prevent cascade save of variants when saving menu
+        await this.saveMenuWithoutVariants(queryRunner, menu);
       }
 
       const thumbnailImageFile = files.find(
@@ -2372,7 +2394,8 @@ export class ProductsService {
       if (thumbnailImageFile) {
         menu.thumbnail_image = await this.uploadFile(thumbnailImageFile, productDir, 'thumbnail_image');
       }
-      await queryRunner.manager.save(menu);
+      // CRITICAL: Prevent cascade save of variants when saving menu
+      await this.saveMenuWithoutVariants(queryRunner, menu);
 
       // Handle tags: undefined = don't change, [] = remove all, [tags] = replace
       if (tags !== undefined) {
@@ -2492,8 +2515,28 @@ export class ProductsService {
                   );
                 }
                 
-                // Save variant with product relation - DB constraint ensures productId is set
+                // CRITICAL: Validate menu.id before saving
+                if (!menu.id) {
+                  this.logger.error(`[VARIANT_UPDATE] menu.id is null/undefined for variant ${variant.id}`);
+                  throw new BadRequestException(
+                    new ResponseDto(
+                      false,
+                      `Product ID is required but was null/undefined`,
+                      400,
+                    ),
+                  );
+                }
+                
+                // Save variant with product relation
                 variant = await variantRepository.save(variant);
+                
+                // CRITICAL: Immediately use raw SQL to lock in productId
+                // TypeORM's save() might not properly persist the relation, causing NULL issues
+                this.logger.error(`[VARIANT_UPDATE] CRITICAL: Setting productId=${menu.id} for variant ${variant.id} via raw SQL`);
+                await queryRunner.manager.query(
+                  `UPDATE "product_variant" SET "productId" = $1 WHERE "id" = $2`,
+                  [menu.id, variant.id],
+                );
                 
                 // Verify productId is set correctly (will throw if NULL due to DB constraint)
                 await this.verifyVariantProductId(queryRunner, variant.id, menu.id, variant.name);
@@ -2542,8 +2585,26 @@ export class ProductsService {
                   );
                 }
                 
+                // CRITICAL: Validate menu.id before saving
+                if (!menu.id) {
+                  throw new BadRequestException(
+                    new ResponseDto(
+                      false,
+                      `Product ID is required but was null/undefined`,
+                      400,
+                    ),
+                  );
+                }
+                
                 // Save variant with product relation - DB constraint prevents NULL productId
                 variant = await variantRepository.save(variant);
+                
+                // CRITICAL: Immediately use raw SQL to ensure productId is set correctly
+                // This prevents TypeORM from nullifying productId during the save operation
+                await queryRunner.manager.query(
+                  `UPDATE "product_variant" SET "productId" = $1 WHERE "id" = $2`,
+                  [menu.id, variant.id],
+                );
                 
                 // Verify productId is set correctly (will throw if NULL due to DB constraint)
                 await this.verifyVariantProductId(queryRunner, variant.id, menu.id, variant.name);
@@ -2617,45 +2678,9 @@ export class ProductsService {
                   }),
                 );
 
-                // Reload variant to ensure we have latest state with product relation
-                const reloadedVariant = await variantRepository.findOne({
-                  where: { id: variant.id },
-                  relations: ['product', 'combinations'],
-                });
-                
-                if (!reloadedVariant) {
-                  throw new BadRequestException(
-                    new ResponseDto(
-                      false,
-                      `Variant with ID ${variant.id} not found during combinations save`,
-                      404,
-                    ),
-                  );
-                }
-                
-                variant = reloadedVariant;
-                variant.combinations = combinations;
-                
-                // Ensure product relation is loaded - DB constraint will prevent NULL productId
-                if (!variant.product || variant.product.id !== menu.id) {
-                  const productEntity = await queryRunner.manager.findOne(Product, {
-                    where: { id: menu.id },
-                  });
-                  if (productEntity) {
-                    variant.product = productEntity;
-                  } else {
-                    throw new BadRequestException(
-                      new ResponseDto(
-                        false,
-                        `Product entity not found for ID: ${menu.id}`,
-                        404,
-                      ),
-                    );
-                  }
-                }
-                
-                // Save variant with combinations - DB constraint ensures productId is set
-                await variantRepository.save(variant);
+                // Combinations are already saved above, no need to save variant again
+                // This prevents TypeORM from trying to update the variant and potentially nullifying productId
+                // The variant.combinations relation will be automatically loaded when needed
               }
               
               // Return variant ID for final batch update
@@ -2668,9 +2693,22 @@ export class ProductsService {
           const finalVariantIds = savedVariantIds.filter((id): id is number => id !== undefined && id !== null);
           
           if (finalVariantIds.length > 0) {
+            // CRITICAL: Validate menu.id before batch update
+            if (!menu.id || menu.id === null || menu.id === undefined) {
+              this.logger.error(`[VARIANT_BATCH_UPDATE] CRITICAL: menu.id is null/undefined. Cannot update variants.`);
+              throw new BadRequestException(
+                new ResponseDto(
+                  false,
+                  `Product ID is required but was null/undefined`,
+                  400,
+                ),
+              );
+            }
+            
             // Batch update all variants to ensure productId is set
             // DB constraint will throw error if any variant somehow has NULL
             const placeholders = finalVariantIds.map((_, index) => `$${index + 2}`).join(', ');
+            this.logger.error(`[VARIANT_BATCH_UPDATE] Updating ${finalVariantIds.length} variants with productId=${menu.id}`);
             await queryRunner.manager.query(
               `UPDATE "product_variant" SET "productId" = $1 WHERE "id" IN (${placeholders})`,
               [menu.id, ...finalVariantIds],
@@ -2744,7 +2782,8 @@ export class ProductsService {
         if (product_timing_ids.length === 0) {
           // Clear all product timings by setting to empty array
           menu.productConfigTimings = [];
-          await queryRunner.manager.save(menu);
+          // CRITICAL: Prevent cascade save of variants when saving menu
+          await this.saveMenuWithoutVariants(queryRunner, menu);
         } else {
           // Update with provided timing IDs
           const timings = await queryRunner.manager.find(
@@ -2768,7 +2807,8 @@ export class ProductsService {
           });
 
           menu.productConfigTimings = timings;
-          await queryRunner.manager.save(menu);
+          // CRITICAL: Prevent cascade save of variants when saving menu
+          await this.saveMenuWithoutVariants(queryRunner, menu);
         }
       }
 
