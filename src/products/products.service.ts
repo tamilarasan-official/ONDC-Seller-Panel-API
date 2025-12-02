@@ -3110,12 +3110,12 @@ export class ProductsService {
         .filter(Boolean);
 
       const nInfo = {
-        fat_count: { uom: String(row['fatunit'] ?? 'grams'), value: String(row['fatcount'] ?? '') },
-        fiber_count: { uom: String(row['fiberunit'] ?? 'grams'), value: String(row['fibercount'] ?? '') },
-        calorie_count: { uom: String(row['calorieunit'] ?? 'grams'), value: String(row['caloriecount'] ?? '') },
-        protein_count: { uom: String(row['proteinunit'] ?? 'grams'), value: String(row['proteincount'] ?? '') },
-        weight_per_serving: { uom: String(row['weightunit'] ?? 'grams'), value: String(row['weightperserving'] ?? '') },
-        carbohydrates_count: { uom: String(row['carbohydratesunit'] ?? 'grams'), value: String(row['carbohydratescount'] ?? '') },
+        fat_count: { uom: String(row['fatunit']), value: String(row['fatcount'] ?? '') },
+        fiber_count: { uom: String(row['fiberunit']), value: String(row['fibercount'] ?? '') },
+        calorie_count: { uom: String(row['calorieunit']), value: String(row['caloriecount'] ?? '') },
+        protein_count: { uom: String(row['proteinunit']), value: String(row['proteincount'] ?? '') },
+        weight_per_serving: { uom: String(row['weightunit']), value: String(row['weightperserving'] ?? '') },
+        carbohydrates_count: { uom: String(row['carbohydratesunit']), value: String(row['carbohydratescount'] ?? '') },
       };
 
       allInfos.push({
@@ -3219,8 +3219,8 @@ export class ProductsService {
         MRP: p.price ?? 0,
         GST_Percentage: p.gst_percentage ?? 0,
         'Food type': p.additional_information?.food_type ?? '',
-        'Number of People': nInfo.number_of_people ?? '',
-        'Food timings': nInfo.food_timings ?? '',
+        'Number of People': p.additional_information?.serving_info ?? '',
+        'Food timings': p.productConfigTimings?.map(t => t.name).join(', ') ?? '',
         'Weight Per Serving': nInfo.weight_per_serving?.value ?? '',
         'Weight unit': nInfo.weight_per_serving?.uom ?? '',
         'Protein Count': nInfo.protein_count?.value ?? '',
@@ -3235,7 +3235,7 @@ export class ProductsService {
         'Calorie unit': nInfo.calorie_count?.uom ?? '',
         'Spice level': (p.additional_information?.spice_levels ?? []).join(', '),
         Frosting: (p.additional_information?.frosting ?? []).join(', '),
-        'Predefined Tags': nInfo.predefined_tags ?? '',
+        'Predefined Tags': p.additional_information?.tags?.join(', ') ?? '',
         Tags: p.tags?.map((t) => t.name).join(', ') ?? '',
       };
     });
