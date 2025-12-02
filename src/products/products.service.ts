@@ -2601,7 +2601,6 @@ export class ProductsService {
     file: Express.Multer.File,
     storeId: number,
     orgCode?: string,
-    errorFileRequired: boolean = false
   ): Promise<ResponseDto<any> | StreamableFile> {
     if (!file) throw new BadRequestException('No file uploaded');
 
@@ -2735,8 +2734,7 @@ export class ProductsService {
       const result = await this.processProductSaveFlow(
         catalogData,
         categoryMap,
-        store,
-        errorFileRequired
+        store
       );
       return result;
     }
@@ -2772,9 +2770,7 @@ export class ProductsService {
       const result = await this.processProductSaveFlow(
         catalogData,
         categoryMap,
-        store,
-        errorFileRequired
-      );
+        store);
       return result;
     }
 
@@ -2786,9 +2782,10 @@ export class ProductsService {
     catalogData: any[],
     categoryMap: Map<string, ProductCategory>,
     store: Store,
-    errorFileRequired: boolean = false
   ): Promise<ResponseDto<any> | StreamableFile> {
     const CHUNK_SIZE = 300;
+
+    try {
 
     const refCodes = catalogData
       .map((r) => String(r['productcode'] ?? '').trim())
@@ -2930,56 +2927,34 @@ export class ProductsService {
     }
 
     if (errors.length > 0) {
+      // Prepare response data
+      const responseData: any = {
+        totalProducts: catalogData.length,
+        validProducts: upsertPayload.length,
+        errorCount: errors.length,
+        errorSummary: errors.map((e) => ({
+          row: e.row,
+          errors: e.errors,
+          product_category: e.rowData.category || 
+                           e.rowData.productsubcategory || 
+                           'Not specified',
+        })),
+      };
 
-      const errorRows = errors.map((error) => {
-        const errorDetails = {
-          Row: error.row,
-          "Error Details": Object.entries(error.errors)
-            .map(([field, msg]) => `${field}: ${msg}`)
-            .join("\n"),
-          ...error.rowData,
-          "Product Category":
-            error.rowData.category ||
-            error.rowData.productsubcategory ||
-            "Not specified",
-        };
+        const errorBuffer = ExcelErrorHandler.generateErrorSummaryExcel(
+          catalogData,
+          errors,
+          store.id,
+          store.name,
+        );
+        responseData.errorReport = errorBuffer;
 
-        return { ...errorDetails };
-      });
-
-      // Convert to Excel worksheet
-      const errorWs = XLSX.utils.json_to_sheet(errorRows);
-
-      // Auto column width
-      errorWs["!cols"] = Object.keys(errorRows[0] || {}).map((key) => ({
-        wch: Math.max(20, key.length * 1.5),
-      }));
-
-      // Create workbook
-      const errorWb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(errorWb, errorWs, "Validation Errors");
-
-      // Generate buffer
-      const errorBuffer = XLSX.write(errorWb, {
-        type: "buffer",
-        bookType: "xlsx",
-      });
-
-      return new ResponseDto(false,
+      return new ResponseDto(
+        false,
         `Validation failed for ${errors.length} row(s).`,
         400,
-        {
-          totalProducts: catalogData.length,
-          validProducts: upsertPayload.length,
-          errorCount: errors.length,
-          errorSummary: errors.map((e) => ({
-            row: e.row,
-            errors: e.errors,
-            product_category: e.rowData.category || 'Not specified',
-          })),
-          errorReport: errorBuffer,
-        }
-      )
+        responseData,
+      );
     }
 
     // --- 1. SAVE PRODUCTS IN CHUNKS (only valid products) ---
@@ -3040,15 +3015,16 @@ export class ProductsService {
     const productIdsToCleanup = existingProducts.map(p => p.id);
 
     if (existingAdditionalInfoIds.length) {
-      // 3a. Nullify reference on Product table
-      await this.productRepository
-        .createQueryBuilder()
-        .update(Product)
-        .set({ additional_information: null } as any)
-        .where('id IN (:...pids)', { pids: productIdsToCleanup })
-        .execute();
+      // 3a. Nullify ALL references to these additional info records on Product table using raw SQL
+      // We need to nullify from ALL products that reference these IDs, not just the ones being updated
+      const placeholders = existingAdditionalInfoIds.map((_, index) => `$${index + 1}`).join(', ');
+      await this.dataSource.query(
+        `UPDATE "product" SET "product_additional_information_id" = NULL 
+         WHERE "product_additional_information_id" IN (${placeholders})`,
+        existingAdditionalInfoIds,
+      );
 
-      // 3b. Delete the actual ProductAdditionalInformation records
+      // 3b. Delete the actual ProductAdditionalInformation records (now safe to delete)
       await this.productAdditionalInformationRepository
         .createQueryBuilder()
         .delete()
@@ -3182,9 +3158,67 @@ export class ProductsService {
       ) as any; // Type assertion needed for union return type
     } catch (err) {
       await qr.rollbackTransaction();
-      throw new BadRequestException(`Error during import: ${err.message}`);
+      
+      // Return error response in the same format as validation errors
+      const responseData: any = {
+        totalProducts: catalogData.length,
+        validProducts: savedProducts.length || 0,
+        errorCount: 1,
+        errorSummary: [{
+          row: 0,
+          errors: { 
+            general: err.message || 'An unexpected error occurred during product import' 
+          },
+          product_category: 'N/A',
+        }],
+      };
+
+      const errorBuffer = ExcelErrorHandler.generateErrorSummaryExcel(
+        catalogData,
+        [{ row: 0, errors: { general: err.message || 'Unexpected error' }, rowData: {} }],
+        store.id,
+        store.name,
+      );
+      responseData.errorReport = errorBuffer;
+
+      return new ResponseDto(
+        false,
+        `Error during import: ${err.message || 'An unexpected error occurred'}`,
+        500,
+        responseData,
+      );
     } finally {
       await qr.release();
+    }
+    } catch (err: any) {
+      // Handle any errors that occur outside the transaction
+      const responseData: any = {
+        totalProducts: catalogData.length,
+        validProducts: 0,
+        errorCount: 1,
+        errorSummary: [{
+          row: 0,
+          errors: { 
+            general: err.message || 'An unexpected error occurred during product import' 
+          },
+          product_category: 'N/A',
+        }],
+      };
+
+      const errorBuffer = ExcelErrorHandler.generateErrorSummaryExcel(
+        catalogData,
+        [{ row: 0, errors: { general: err.message || 'Unexpected error' }, rowData: {} }],
+        store.id,
+        store.name,
+      );
+      responseData.errorReport = errorBuffer;
+
+      return new ResponseDto(
+        false,
+        `Error during import: ${err.message || 'An unexpected error occurred'}`,
+        500,
+        responseData,
+      );
     }
   }
 
