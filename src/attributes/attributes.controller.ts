@@ -30,6 +30,11 @@ export class AttributesController {
     return this.attributesService.findAll(req.user);
   }
 
+  @Get('category/:categoryId')
+  getCategoryAttributesWithVariants(@Param('categoryId') categoryId: string) {
+    return this.attributesService.getCategoryAttributesWithVariants(+categoryId);
+  }
+
   @Get(':id')
   findOne(@Param('id') id: string) {
     return this.attributesService.findOne(+id);
