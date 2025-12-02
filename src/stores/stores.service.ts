@@ -2193,6 +2193,23 @@ export class StoresService {
         await this.storeRepository.save(store);
       }
 
+      const isKyc =
+        updateStoreDto.is_kyc_verified === true;
+
+      if (isKyc && store.store_role === 'main') {
+        store.is_kyc_verified = true;
+        await this.storeRepository.save(store);
+
+        const branches = await this.storeRepository.find({
+          where: { parent_store_id: store.id },
+        });
+
+        for (const branch of branches) {
+          branch.is_kyc_verified = true;
+          await this.storeRepository.save(branch);
+        }
+      }
+
       // return this.findOne(store.id);
       const updatedStore = await this.storeRepository.findOne({
         where: { id: store.id },
