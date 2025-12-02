@@ -2364,7 +2364,7 @@ export class ProductsService {
             await variantRepository.delete(variantsToDelete);
           }
 
-          await Promise.all(
+          const savedVariantIds = await Promise.all(
             variants.map(async (variantData) => {
               let variant: ProductVariant | undefined;
 
@@ -2392,13 +2392,6 @@ export class ProductsService {
                 variant.gst_percentage = restVariant.gst_percentage ?? 0;
                 variant.discount_type = 'flat';
                 variant.discount_value = 0;
-                
-                // More reliable way to update product relation - use raw SQL to update foreign key directly
-                // This ensures the productId is always set correctly (column name is camelCase)
-                await queryRunner.manager.query(
-                  `UPDATE "product_variant" SET "productId" = $1 WHERE "id" = $2`,
-                  [menu.id, variant.id],
-                );
 
                 const imageFile = files.find(
                   (f) =>
@@ -2419,15 +2412,24 @@ export class ProductsService {
                 });
                 
                 // Load product entity and assign it to variant before saving
+                // This ensures TypeORM properly tracks the relation change
                 const productEntity = await queryRunner.manager.findOne(Product, {
                   where: { id: menu.id },
                 });
                 if (productEntity) {
+                  // Clear existing relation and set new one to ensure TypeORM detects the change
                   variant.product = productEntity;
                 }
                 
-                // Save variant with all updates
+                // Save variant with all updates including product relation
                 variant = await variantRepository.save(variant);
+                
+                // Final safety check: Ensure productId is set via raw SQL after save
+                // This handles cases where TypeORM might not have persisted the relation
+                await queryRunner.manager.query(
+                  `UPDATE "product_variant" SET "productId" = $1 WHERE "id" = $2`,
+                  [menu.id, variant.id],
+                );
               }
 
               if (!variantData.id) {
@@ -2476,7 +2478,21 @@ export class ProductsService {
 
               if (variant && (!variant.fid || variant.fid !== `v-${menu.id}-${variant.id}`)) {
                 variant.fid = `v-${menu.id}-${variant.id}`;
+                // Ensure product relation is maintained during fid update
+                if (!variant.product) {
+                  const productEntity = await queryRunner.manager.findOne(Product, {
+                    where: { id: menu.id },
+                  });
+                  if (productEntity) {
+                    variant.product = productEntity;
+                  }
+                }
                 variant = await variantRepository.save(variant);
+                // Re-apply productId after fid update as safety measure
+                await queryRunner.manager.query(
+                  `UPDATE "product_variant" SET "productId" = $1 WHERE "id" = $2`,
+                  [menu.id, variant.id],
+                );
               }
 
               if (
@@ -2499,10 +2515,40 @@ export class ProductsService {
                 );
 
                 variant.combinations = combinations;
+                // Ensure product relation is maintained during combinations save
+                if (!variant.product) {
+                  const productEntity = await queryRunner.manager.findOne(Product, {
+                    where: { id: menu.id },
+                  });
+                  if (productEntity) {
+                    variant.product = productEntity;
+                  }
+                }
                 await variantRepository.save(variant);
+                // Re-apply productId after combinations save as safety measure
+                await queryRunner.manager.query(
+                  `UPDATE "product_variant" SET "productId" = $1 WHERE "id" = $2`,
+                  [menu.id, variant.id],
+                );
               }
+              
+              // Return variant ID for final batch update
+              return variant?.id;
             }),
           );
+          
+          // Final batch update: Ensure ALL variants have productId set before transaction commit
+          // This is a critical safety measure, especially important on server environments
+          // where transaction timing, isolation levels, or race conditions might cause issues
+          const finalVariantIds = savedVariantIds.filter((id): id is number => id !== undefined && id !== null);
+          
+          if (finalVariantIds.length > 0) {
+            const placeholders = finalVariantIds.map((_, index) => `$${index + 2}`).join(', ');
+            await queryRunner.manager.query(
+              `UPDATE "product_variant" SET "productId" = $1 WHERE "id" IN (${placeholders})`,
+              [menu.id, ...finalVariantIds],
+            );
+          }
         }
       }
 
