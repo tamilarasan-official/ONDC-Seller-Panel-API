@@ -2560,25 +2560,74 @@ export class ProductsService {
 
               if (variant && (!variant.fid || variant.fid !== `v-${menu.id}-${variant.id}`)) {
                 this.logger.log(`[VARIANT_FID_UPDATE] Updating fid for variant ID: ${variant.id}`);
-                variant.fid = `v-${menu.id}-${variant.id}`;
-                // Ensure product relation is maintained during fid update
-                if (!variant.product) {
-                  this.logger.warn(`[VARIANT_FID_UPDATE] Variant ID: ${variant.id} missing product relation, reloading...`);
+                
+                // CRITICAL: Reload variant from DB with product relation before saving
+                // This ensures TypeORM properly tracks the product relation
+                const variantIdBeforeReload = variant.id;
+                const reloadedVariant = await variantRepository.findOne({
+                  where: { id: variantIdBeforeReload },
+                  relations: ['product'],
+                });
+                
+                if (!reloadedVariant) {
+                  throw new BadRequestException(
+                    new ResponseDto(
+                      false,
+                      `Variant with ID ${variantIdBeforeReload} not found during fid update`,
+                      404,
+                    ),
+                  );
+                }
+                
+                variant = reloadedVariant;
+                
+                // Ensure product relation is loaded
+                if (!variant.product || variant.product.id !== menu.id) {
+                  this.logger.warn(`[VARIANT_FID_UPDATE] Reloading product entity for variant ID: ${variant.id}`);
                   const productEntity = await queryRunner.manager.findOne(Product, {
                     where: { id: menu.id },
                   });
                   if (productEntity) {
                     variant.product = productEntity;
+                  } else {
+                    throw new BadRequestException(
+                      new ResponseDto(
+                        false,
+                        `Product entity not found for ID: ${menu.id}`,
+                        404,
+                      ),
+                    );
                   }
                 }
-                variant = await variantRepository.save(variant);
-                this.logger.log(`[VARIANT_FID_UPDATE] Variant fid updated and saved. Variant ID: ${variant.id}`);
                 
-                // Re-apply productId after fid update as safety measure
-                this.logger.log(`[VARIANT_FID_UPDATE] Applying raw SQL update for variant ID: ${variant.id}`);
+                const newFid = `v-${menu.id}-${variant.id}`;
+                const variantIdForUpdate = variant.id;
+                
+                // CRITICAL: Use raw SQL to update fid AND productId in a single statement
+                // This prevents any possibility of productId being overwritten
+                this.logger.log(`[VARIANT_FID_UPDATE] Updating fid and productId via raw SQL for variant ID: ${variantIdForUpdate}`);
+                await queryRunner.manager.query(
+                  `UPDATE "product_variant" SET "fid" = $1, "productId" = $2 WHERE "id" = $3`,
+                  [newFid, menu.id, variantIdForUpdate],
+                );
+                
+                // Reload variant to get updated state
+                const reloadedVariantAfterFid = await variantRepository.findOne({
+                  where: { id: variantIdForUpdate },
+                  relations: ['product'],
+                });
+                
+                if (reloadedVariantAfterFid) {
+                  variant = reloadedVariantAfterFid;
+                  variant.fid = newFid;
+                }
+                
+                this.logger.log(`[VARIANT_FID_UPDATE] Variant fid and productId updated via raw SQL. Variant ID: ${variantIdForUpdate}`);
+                
+                // Verify productId is still set correctly
                 await queryRunner.manager.query(
                   `UPDATE "product_variant" SET "productId" = $1 WHERE "id" = $2`,
-                  [menu.id, variant.id],
+                  [menu.id, variantIdForUpdate],
                 );
                 
                 // Verify productId is set correctly after fid update
@@ -2607,19 +2656,59 @@ export class ProductsService {
                   }),
                 );
 
+                // CRITICAL: Reload variant from DB with product relation before saving
+                // This ensures TypeORM properly tracks the product relation
+                const variantIdBeforeReload = variant.id;
+                const reloadedVariant = await variantRepository.findOne({
+                  where: { id: variantIdBeforeReload },
+                  relations: ['product', 'combinations'],
+                });
+                
+                if (!reloadedVariant) {
+                  throw new BadRequestException(
+                    new ResponseDto(
+                      false,
+                      `Variant with ID ${variantIdBeforeReload} not found during combinations save`,
+                      404,
+                    ),
+                  );
+                }
+                
+                variant = reloadedVariant;
+                
                 variant.combinations = combinations;
-                // Ensure product relation is maintained during combinations save
-                if (!variant.product) {
-                  this.logger.warn(`[VARIANT_COMBINATIONS] Variant ID: ${variant.id} missing product relation, reloading...`);
+                
+                // Ensure product relation is loaded
+                if (!variant.product || variant.product.id !== menu.id) {
+                  this.logger.warn(`[VARIANT_COMBINATIONS] Reloading product entity for variant ID: ${variant.id}`);
                   const productEntity = await queryRunner.manager.findOne(Product, {
                     where: { id: menu.id },
                   });
                   if (productEntity) {
                     variant.product = productEntity;
+                  } else {
+                    throw new BadRequestException(
+                      new ResponseDto(
+                        false,
+                        `Product entity not found for ID: ${menu.id}`,
+                        404,
+                      ),
+                    );
                   }
                 }
+                
+                // Reassign combinations to the reloaded variant
+                variant.combinations = combinations;
+                
                 this.logger.log(`[VARIANT_COMBINATIONS] Saving variant ID: ${variant.id} with combinations`);
                 await variantRepository.save(variant);
+                
+                // CRITICAL: Use update query builder to ensure productId is maintained
+                // This explicitly includes productId in the update
+                await variantRepository.update(
+                  { id: variant.id },
+                  { product: { id: menu.id } as Product },
+                );
                 
                 // Re-apply productId after combinations save as safety measure
                 this.logger.log(`[VARIANT_COMBINATIONS] Applying raw SQL update for variant ID: ${variant.id}`);
@@ -2752,6 +2841,46 @@ export class ProductsService {
       }
 
       this.logger.log(`[UPDATE_MENU] All operations completed successfully. Committing transaction for product ID: ${id}`);
+      
+      // CRITICAL: Final verification - Check ALL variants have productId set before commit
+      if (updateMenuDto.have_variant === true && variants && variants.length > 0) {
+        const variantRepository = queryRunner.manager.getRepository(ProductVariant);
+        const allVariants = await variantRepository.find({
+          where: { product: { id: id } },
+          select: ['id', 'name'],
+        });
+        
+        this.logger.log(`[UPDATE_MENU] Final pre-commit check: Verifying ${allVariants.length} variants have productId set`);
+        
+        for (const v of allVariants) {
+          const result = await queryRunner.manager.query(
+            `SELECT "productId" FROM "product_variant" WHERE "id" = $1`,
+            [v.id],
+          );
+          const productId = result?.[0]?.productId;
+          
+          if (!productId || productId !== id) {
+            this.logger.error(`[UPDATE_MENU] CRITICAL: Variant ${v.id} (${v.name}) has NULL or incorrect productId before commit! Setting it now...`);
+            await queryRunner.manager.query(
+              `UPDATE "product_variant" SET "productId" = $1 WHERE "id" = $2`,
+              [id, v.id],
+            );
+            this.logger.log(`[UPDATE_MENU] Fixed variant ${v.id} productId to ${id}`);
+          }
+        }
+        
+        // Final batch update to ensure all variants have productId
+        const allVariantIds = allVariants.map(v => v.id);
+        if (allVariantIds.length > 0) {
+          const placeholders = allVariantIds.map((_, index) => `$${index + 2}`).join(', ');
+          await queryRunner.manager.query(
+            `UPDATE "product_variant" SET "productId" = $1 WHERE "id" IN (${placeholders})`,
+            [id, ...allVariantIds],
+          );
+          this.logger.log(`[UPDATE_MENU] Final batch update: Set productId=${id} for all ${allVariantIds.length} variants`);
+        }
+      }
+      
       await queryRunner.commitTransaction();
       this.logger.log(`[UPDATE_MENU] Transaction committed successfully for product ID: ${id}`);
 
