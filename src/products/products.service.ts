@@ -2318,14 +2318,21 @@ export class ProductsService {
       }
       await queryRunner.manager.save(menu);
 
-      if (tags) {
+      // Handle tags: undefined = don't change, [] = remove all, [tags] = replace
+      if (tags !== undefined) {
+        // Delete all existing tags
         await queryRunner.manager.delete(ProductTag, {
           product: { id: menu.id },
         });
-        const menuTags = tags.map((tag) =>
-          queryRunner.manager.create(ProductTag, { name: tag, product: menu }),
-        );
-        await queryRunner.manager.save(menuTags);
+        
+        // If tags array has items, create new tags
+        if (tags.length > 0) {
+          const menuTags = tags.map((tag) =>
+            queryRunner.manager.create(ProductTag, { name: tag, product: menu }),
+          );
+          await queryRunner.manager.save(menuTags);
+        }
+        // If tags is empty array, we've already deleted all tags above, so nothing more to do
       }
 
       const variantRepository =
