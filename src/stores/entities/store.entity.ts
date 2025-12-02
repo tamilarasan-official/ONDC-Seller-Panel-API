@@ -202,7 +202,9 @@ export class Store {
     (productCategory) => productCategory.store,
     {
       cascade: true,
-      eager: true,
+      // Removed eager: true to prevent automatic loading in all queries
+      // This was causing 5-6 second queries due to nested eager relations
+      // Use explicit relations: ['productCategories'] where needed
     },
   )
   productCategories?: ProductCategory[];
