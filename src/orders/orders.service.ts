@@ -788,7 +788,10 @@ export class OrdersService {
       .leftJoinAndSelect('order.customer', 'customer')
       .leftJoinAndSelect('customer.billing_address', 'billing_address')
       .leftJoinAndSelect('order.order_items', 'order_items')
-      .leftJoinAndSelect('order_items.product', 'order_product');
+      .leftJoinAndSelect('order_items.product', 'order_product')
+      .leftJoinAndSelect('order.store', 'store')
+      .leftJoinAndSelect('store.config', 'store_config')
+
 
     if (storeId) {
       query.andWhere('order.storeId = :storeId', { storeId: storeId });
@@ -838,6 +841,14 @@ export class OrdersService {
     }
 
     const orderList = DtoFactory.orderListDtoArray(orders);
+
+    orderList.forEach((order) => {
+      const deliveryChargeType = order.store?.config?.delivery_charge_type;
+
+      if (deliveryChargeType !== 1) {
+        order.shipping_charge = 0;
+      }
+    });
 
     return new ResponseDto(true, 'Orders retrieved successfully', 200, {
       orders: orderList,
@@ -1572,13 +1583,13 @@ export class OrdersService {
         return new ResponseDto(false, 'Rider cancelled the order. No need to update the status to buyer side', 400);
       }
 
-      if(delivery_partner_status === 'reached_restaurant'){
+      if (delivery_partner_status === 'reached_restaurant') {
         status = delivery_partner_status;
       }
-      else if(delivery_partner_status === 'picked_up'){
+      else if (delivery_partner_status === 'picked_up') {
         status = delivery_partner_status;
       }
-      else if(delivery_partner_status === 'out_for_delivery'){
+      else if (delivery_partner_status === 'out_for_delivery') {
         status = delivery_partner_status;
       }
 
@@ -1654,7 +1665,7 @@ export class OrdersService {
       console.log('updatedInvoiceResponse', updatedInvoiceResponse);
       if (!updatedInvoiceResponse.success) {
         return new ResponseDto(false, updatedInvoiceResponse.message, updatedInvoiceResponse.statusCode, updatedInvoiceResponse.data);
-      }else{
+      } else {
         return new ResponseDto(true, 'Delivery partner status updated successfully', 200, {
           order_id: order.id,
           invoice_id: invoice.id,

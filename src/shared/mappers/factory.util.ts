@@ -313,6 +313,15 @@ export class DtoFactory {
       shipping_address: order.shipping_address_snapshot,
       billing_address: order.billing_address_snapshot,
       order_items: this.orderItemDtoArray(order.order_items),
+      store: order.store
+        ? {
+          id: order.store.id,
+          name: order.store.name,
+          config: {
+            delivery_charge_type: order.store.config?.delivery_charge_type,
+          },
+        }
+        : undefined,
     };
   }
 
@@ -593,6 +602,16 @@ export class DtoFactory {
       delivery_reference_id: invoice.delivery_reference_id,
       tracking_id: invoice.tracking_id,
       agent_details: invoice.agent_details,
+      store: invoice.order.store
+      ? {
+          id: invoice.order.store.id,
+          name: invoice.order.store.name,
+          config: {
+            delivery_charge_type:
+              invoice.order.store.config?.delivery_charge_type ?? null,
+          },
+        }
+      : null,
     };
   }
 
@@ -740,7 +759,7 @@ export class DtoFactory {
 
     const order = invoice.order;
     const orderInvoices = order.invoices || [];
-    
+
     // RETURN invoices: Never include tip/shipping (returns happen after billing)
     if (invoice.type === 'return') {
       return { shippingCharge: 0, tipAmount: 0 };
@@ -750,19 +769,19 @@ export class DtoFactory {
     if (invoice.type === 'cancel') {
       const shippingCharge = Number(order.shipping_charge) || 0;
       const tipAmount = Number(order.tip_amount) || 0;
-      return { 
-        shippingCharge: Math.round(shippingCharge * 100) / 100, 
-        tipAmount: Math.round(tipAmount * 100) / 100 
+      return {
+        shippingCharge: Math.round(shippingCharge * 100) / 100,
+        tipAmount: Math.round(tipAmount * 100) / 100
       };
     }
 
     // BILL invoices: Include tip/shipping only if this is the first invoice
     // Check if any other invoices (bill or cancel) exist for this order
     // Filter by ID to exclude current invoice (handle case where invoice.id might be undefined)
-    const otherInvoices = orderInvoices.filter(inv => 
+    const otherInvoices = orderInvoices.filter(inv =>
       invoice.id && inv.id && inv.id !== invoice.id && (inv.type === 'bill' || inv.type === 'cancel')
     );
-    
+
     // If other invoices (bill or cancel) exist, this BILL invoice shouldn't get tip/shipping
     // This ensures only the first invoice gets the order-level charges
     if (otherInvoices.length > 0) {
@@ -772,9 +791,9 @@ export class DtoFactory {
     // This is the first invoice (no other bill or cancel invoices exist), include full tip/shipping
     const shippingCharge = Number(order.shipping_charge) || 0;
     const tipAmount = Number(order.tip_amount) || 0;
-    return { 
-      shippingCharge: Math.round(shippingCharge * 100) / 100, 
-      tipAmount: Math.round(tipAmount * 100) / 100 
+    return {
+      shippingCharge: Math.round(shippingCharge * 100) / 100,
+      tipAmount: Math.round(tipAmount * 100) / 100
     };
   }
 
