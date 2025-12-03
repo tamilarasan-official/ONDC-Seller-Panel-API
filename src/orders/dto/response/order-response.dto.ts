@@ -30,6 +30,13 @@ export class OrderListResponseDto {
   order_items: OrderItemResponseDto[];
   shipping_address: AddressResponseDto;
   billing_address: AddressResponseDto;
+  store?: {
+    id: number;
+    name: string;
+    config: {
+      delivery_charge_type: number;
+    };
+  };
 }
 
 export class ShippingAddressResponseDto {

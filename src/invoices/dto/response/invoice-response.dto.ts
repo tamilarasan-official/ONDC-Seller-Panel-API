@@ -49,6 +49,13 @@ export class InvoiceResponseDto {
   delivery_reference_id?: string;
   tracking_id?: string;
   agent_details?: any;
+  store_config?: {
+    id: number;
+    name: string;
+    config: {
+      delivery_charge_type: number | null;
+    };
+  } | null;
 }
 
 export class InvoiceItemResponseDto {
@@ -97,4 +104,11 @@ export class InvoiceListResponseDto {
   delivery_reference_id?: string;
   tracking_id?: string;
   agent_details?: any;
+  store?: {
+    id: number;
+    name: string;
+    config: {
+      delivery_charge_type: number | null;
+    };
+  } | null;
 }
