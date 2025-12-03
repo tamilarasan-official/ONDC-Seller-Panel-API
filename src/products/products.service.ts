@@ -512,35 +512,14 @@ export class ProductsService {
       throw new NotFoundException(`Product with ID ${id} not found`);
     }
 
-    const rawReviews = await this.reviewRepository.query(
-      `
-      SELECT
-        (fq.value ->> 'product_id')::int AS product_id,
-        COUNT((fq.value ->> 'rating')::int) AS count,
-        AVG((fq.value ->> 'rating')::float) AS avg
-      FROM reviews review,
-      LATERAL jsonb_array_elements(review.food_quality) AS fq
-      WHERE (fq.value ->> 'product_id')::int = $1
-      GROUP BY (fq.value ->> 'product_id')::int;
-    `,
-      [id]
-    );
-
-    const review = rawReviews.length > 0 ? rawReviews[0] : null;
-
-    let review_count = 0;
-    let average_rating = null;
-
-    if (review) {
-      review_count = Number(review.count);
-      average_rating = review.avg;
-    }
-
     const plainProduct = instanceToPlain(product, {
       enableCircularCheck: true,
     });
-    plainProduct.review_count = review_count;
-    plainProduct.average_rating = average_rating;
+
+    // Calculate review count and average rating
+    const reviewStats = await this.getProductReviewStats(id);
+    plainProduct.review_count = reviewStats.review_count;
+    plainProduct.average_rating = reviewStats.average_rating;
 
     return new ResponseDto(
       true,
@@ -839,11 +818,12 @@ export class ProductsService {
     const savedProduct = await this.productRepository
       .createQueryBuilder('product')
       .leftJoinAndSelect('product.store', 'store')
-      .leftJoinAndSelect('store.config', 'config')
-      .leftJoinAndSelect('store.category', 'category')
-      .leftJoinAndSelect('category.productCategories', 'productCategories')
-      .leftJoinAndSelect('category.attributes', 'categoryAttributes')
-      .leftJoinAndSelect('categoryAttributes.attribute', 'attributeDetails')
+      // .leftJoinAndSelect('store.config', 'config')
+      // Removed store.category as it contains product references that shouldn't be included
+      // .leftJoinAndSelect('store.category', 'category')
+      // .leftJoinAndSelect('category.productCategories', 'productCategories')
+      // .leftJoinAndSelect('category.attributes', 'categoryAttributes')
+      // .leftJoinAndSelect('categoryAttributes.attribute', 'attributeDetails')
       .leftJoinAndSelect('product.category', 'product_category')
       .leftJoinAndSelect('product.images', 'images')
       .leftJoinAndSelect('product.tags', 'tags')
@@ -857,11 +837,21 @@ export class ProductsService {
       .where('product.id = :id', { id })
       .getOne();
 
+    const plainUpdatedProduct = instanceToPlain(savedProduct, { enableCircularCheck: true });
+
+    // Clean product response to remove all circular references
+    const cleanedProduct = this.cleanProductResponse(plainUpdatedProduct);
+
+    // Calculate review count and average rating
+    const reviewStats = await this.getProductReviewStats(id);
+    cleanedProduct.review_count = reviewStats.review_count;
+    cleanedProduct.average_rating = reviewStats.average_rating;
+
     return new ResponseDto(
       true,
-      'Product updated successfully',
+      'Menu updated successfully',
       200,
-      savedProduct,
+      cleanedProduct,
     );
   }
 
@@ -2200,6 +2190,229 @@ export class ProductsService {
   }
 
   /**
+   * Helper function to calculate product review count and average rating
+   * Returns review_count and average_rating based on reviews.food_quality JSONB data
+   */
+  private async getProductReviewStats(productId: number): Promise<{
+    review_count: number;
+    average_rating: number | null;
+  }> {
+    const rawReviews = await this.reviewRepository.query(
+      `
+      SELECT
+        (fq.value ->> 'product_id')::int AS product_id,
+        COUNT((fq.value ->> 'rating')::int) AS count,
+        AVG((fq.value ->> 'rating')::float) AS avg
+      FROM reviews review,
+      LATERAL jsonb_array_elements(review.food_quality) AS fq
+      WHERE (fq.value ->> 'product_id')::int = $1
+      GROUP BY (fq.value ->> 'product_id')::int;
+    `,
+      [productId],
+    );
+
+    const review = rawReviews.length > 0 ? rawReviews[0] : null;
+
+    let review_count = 0;
+    let average_rating: number | null = null;
+
+    if (review) {
+      review_count = Number(review.count);
+      average_rating = review.avg ? Number(review.avg) : null;
+    }
+
+    return { review_count, average_rating };
+  }
+
+  /**
+   * Helper function to clean product response and remove circular references
+   * This prevents circular data from being returned in the response
+   */
+  private cleanProductResponse(product: any): any {
+    const cleaned: any = { ...product };
+
+    // Remove store.category from response as it contains product references
+    if (cleaned.store?.category) {
+      delete cleaned.store.category;
+    }
+
+    // Clean store to remove product references
+    if (cleaned.store) {
+      const { products, ...storeWithoutProducts } = cleaned.store;
+      cleaned.store = storeWithoutProducts;
+    }
+
+    // Clean category - remove unnecessary nested data that may reference products
+    if (cleaned.category) {
+      cleaned.category = {
+        id: cleaned.category.id,
+        name: cleaned.category.name,
+        description: cleaned.category.description,
+        icon: cleaned.category.icon,
+        status: cleaned.category.status,
+        sequence: cleaned.category.sequence,
+        storeId: cleaned.category.storeId,
+      };
+    }
+
+    // Clean variants to remove circular references
+    if (cleaned.variants && Array.isArray(cleaned.variants)) {
+      cleaned.variants = cleaned.variants.map((variant: any) => {
+        const cleanedVariant = { ...variant };
+
+        // Remove product reference from variant
+        if (cleanedVariant.product) {
+          delete cleanedVariant.product;
+        }
+
+        // Clean combinations to remove circular references
+        if (cleanedVariant.combinations && Array.isArray(cleanedVariant.combinations)) {
+          cleanedVariant.combinations = cleanedVariant.combinations.map((combination: any) => {
+            const cleanedCombination = { ...combination };
+
+            // Remove productVariant reference
+            if (cleanedCombination.productVariant) {
+              delete cleanedCombination.productVariant;
+            }
+
+            // Clean attribute - remove variants array (circular) and categoryAttributes
+            if (cleanedCombination.attribute) {
+              cleanedCombination.attribute = {
+                id: cleanedCombination.attribute.id,
+                name: cleanedCombination.attribute.name,
+                display_name: cleanedCombination.attribute.display_name,
+                type: cleanedCombination.attribute.type,
+                status: cleanedCombination.attribute.status,
+              };
+            }
+
+            // Clean variant in combination - only keep essential fields
+            if (cleanedCombination.variant) {
+              cleanedCombination.variant = {
+                id: cleanedCombination.variant.id,
+                name: cleanedCombination.variant.name,
+                value: cleanedCombination.variant.value,
+              };
+            }
+
+            return cleanedCombination;
+          });
+        }
+
+        return cleanedVariant;
+      });
+    }
+
+    // Clean images to remove product reference
+    if (cleaned.images && Array.isArray(cleaned.images)) {
+      cleaned.images = cleaned.images.map((image: any) => {
+        const { product: imageProduct, ...imageWithoutProduct } = image;
+        return imageWithoutProduct;
+      });
+    }
+
+    // Clean tags to remove product reference
+    if (cleaned.tags && Array.isArray(cleaned.tags)) {
+      cleaned.tags = cleaned.tags.map((tag: any) => {
+        const { product: tagProduct, ...tagWithoutProduct } = tag;
+        return tagWithoutProduct;
+      });
+    }
+
+    // Clean additional_information to remove product reference
+    if (cleaned.additional_information) {
+      const { product: additionalInfoProduct, ...additionalInfoWithoutProduct } = cleaned.additional_information;
+      cleaned.additional_information = additionalInfoWithoutProduct;
+    }
+
+    // Clean customization_categories to remove circular references
+    if (cleaned.customization_categories && Array.isArray(cleaned.customization_categories)) {
+      cleaned.customization_categories = cleaned.customization_categories.map((cat: any) => {
+        const { product: catProduct, ...catWithoutProduct } = cat;
+        
+        // Clean addons in customization category
+        if (cat.addons && Array.isArray(cat.addons)) {
+          catWithoutProduct.addons = cat.addons.map((addon: any) => {
+            const { product: addonProduct, customization_category, ...addonWithoutRefs } = addon;
+            // Clean nested addon product if exists
+            if (addon.addon) {
+              addonWithoutRefs.addon = {
+                id: addon.addon.id,
+                name: addon.addon.name,
+                price: addon.addon.price,
+                // Add other essential fields only, no nested products
+              };
+            }
+            return addonWithoutRefs;
+          });
+        }
+
+        return catWithoutProduct;
+      });
+    }
+
+    // Clean addons to remove circular references
+    if (cleaned.addons && Array.isArray(cleaned.addons)) {
+      cleaned.addons = cleaned.addons.map((addon: any) => {
+        const { product: addonProduct, customization_category, ...addonWithoutRefs } = addon;
+        if (addon.addon) {
+          addonWithoutRefs.addon = {
+            id: addon.addon.id,
+            name: addon.addon.name,
+            price: addon.addon.price,
+          };
+        }
+        return addonWithoutRefs;
+      });
+    }
+
+    // Clean productAttributes to remove circular references
+    if (cleaned.productAttributes && Array.isArray(cleaned.productAttributes)) {
+      cleaned.productAttributes = cleaned.productAttributes.map((attr: any) => {
+        const { product: attrProduct, ...attrWithoutProduct } = attr;
+        
+        // Clean attribute
+        if (attr.attribute) {
+          attrWithoutProduct.attribute = {
+            id: attr.attribute.id,
+            name: attr.attribute.name,
+            display_name: attr.attribute.display_name,
+            type: attr.attribute.type,
+            status: attr.attribute.status,
+          };
+        }
+
+        // Clean variant
+        if (attr.variant) {
+          attrWithoutProduct.variant = {
+            id: attr.variant.id,
+            name: attr.variant.name,
+            value: attr.variant.value,
+          };
+        }
+
+        return attrWithoutProduct;
+      });
+    }
+
+    // Clean inventories to remove product reference
+    if (cleaned.inventories && Array.isArray(cleaned.inventories)) {
+      cleaned.inventories = cleaned.inventories.map((inventory: any) => {
+        const { product: inventoryProduct, product_variant, ...inventoryWithoutRefs } = inventory;
+        return inventoryWithoutRefs;
+      });
+    }
+
+    // Clean manufacturer to remove product reference
+    if (cleaned.manufacturer) {
+      const { product: manufacturerProduct, ...manufacturerWithoutProduct } = cleaned.manufacturer;
+      cleaned.manufacturer = manufacturerWithoutProduct;
+    }
+
+    return cleaned;
+  }
+
+  /**
    * Helper function to safely save menu without cascading variants
    * This prevents TypeORM from trying to cascade save variants and potentially nullifying productId
    */
@@ -2821,35 +3034,43 @@ export class ProductsService {
       }
 
       // Reload the menu with all relations to ensure we return complete updated data
-      // const updatedMenu = await queryRunner.manager.findOne(Product, {
-      //   where: { id: menu.id },
-      //   relations: [
-      //     'store',
-      //     'category',
-      //     'variants',
-      //     'variants.combinations',
-      //     'variants.combinations.variant',
-      //     'variants.combinations.attribute',
-      //     'images',
-      //     'tags',
-      //     'additional_information',
-      //     'customization_categories',
-      //     'customization_categories.addons',
-      //     'customization_categories.addons.addon',
-      //     'customization_categories.config',
-      //     'addons',
-      //     'addons.addon',
-      //     'productAttributes',
-      //     'productAttributes.attribute',
-      //     'inventories',
-      //     'manufacturer',
-      //     'productConfigTimings',
-      //   ],
-      // });
+      const updatedMenu = await queryRunner.manager.findOne(Product, {
+        where: { id: menu.id },
+        relations: [
+          'store',
+          'category',
+          'variants',
+          'variants.combinations',
+          'variants.combinations.variant',
+          'variants.combinations.attribute',
+          'images',
+          'tags',
+          'additional_information',
+          'customization_categories',
+          'customization_categories.addons',
+          'customization_categories.addons.addon',
+          'customization_categories.config',
+          'addons',
+          'addons.addon',
+          'productAttributes',
+          'productAttributes.attribute',
+          'inventories',
+          'manufacturer',
+          'productConfigTimings',
+        ],
+      });
 
-      // const plainMenu = instanceToPlain(updatedMenu, { enableCircularCheck: true });
+      const plainMenu = instanceToPlain(updatedMenu, { enableCircularCheck: true });
 
-      return new ResponseDto(true, 'Menu updated successfully', 200);
+      // Clean product response to remove all circular references
+      const cleanedMenu = this.cleanProductResponse(plainMenu);
+
+      // Calculate review count and average rating
+      const reviewStats = await this.getProductReviewStats(id);
+      cleanedMenu.review_count = reviewStats.review_count;
+      cleanedMenu.average_rating = reviewStats.average_rating;
+
+      return new ResponseDto(true, 'Menu updated successfully', 200, cleanedMenu);
     } catch (err) {
       this.logger.error(
         `[UPDATE_MENU] Error occurred during updateMenu for product ID: ${id}`,

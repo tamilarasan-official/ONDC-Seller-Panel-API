@@ -18,6 +18,7 @@ class MenuVariantCombinationDto {
   @Type(() => Number)
   variant_id: number;
 
+  @IsOptional()
   @IsNumber()
   @Type(() => Number)
   attribute_id: number;
