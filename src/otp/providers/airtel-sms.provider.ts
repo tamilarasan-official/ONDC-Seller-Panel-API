@@ -1,8 +1,8 @@
 import { Injectable, Logger, BadRequestException } from '@nestjs/common';
 import { HttpService } from '@nestjs/axios';
 import { ConfigService } from '@nestjs/config';
-import { firstValueFrom } from 'rxjs';
-import { catchError, timeout } from 'rxjs/operators';
+import { firstValueFrom, throwError, timer } from 'rxjs';
+import { catchError, timeout, retryWhen, mergeMap } from 'rxjs/operators';
 
 export interface AirtelSmsRequest {
   customerId: string;
@@ -96,6 +96,10 @@ export class AirtelSmsProvider {
         'base64',
       );
 
+      // Get timeout from config, default to 30 seconds (30000ms)
+      const smsTimeout = this.configService.get<number>('SMS_API_TIMEOUT_MS', 30000);
+      const maxRetries = this.configService.get<number>('SMS_API_MAX_RETRIES', 2);
+
       const response = await firstValueFrom(
         this.httpService
           .post(`${this.baseUrl}/send-prepaid-sms`, requestBody, {
@@ -104,20 +108,61 @@ export class AirtelSmsProvider {
               'Accept': 'application/json',
               Authorization: `Basic ${basicAuth}`,
             },
-            timeout: 10000,
+            timeout: smsTimeout,
           })
           .pipe(
-            timeout(10000),
+            timeout(smsTimeout),
+            retryWhen((errors) => {
+              let retryCount = 0;
+              return errors.pipe(
+                mergeMap((error) => {
+                  // Only retry on timeout or network errors, not on 4xx/5xx responses
+                  const isTimeoutError =
+                    error.code === 'ECONNABORTED' ||
+                    error.message?.includes('Timeout') ||
+                    error.name === 'TimeoutError' ||
+                    error.message?.includes('timeout');
+
+                  if (isTimeoutError && retryCount < maxRetries) {
+                    retryCount++;
+                    const delayMs = 1000 * retryCount; // Exponential backoff: 1s, 2s
+                    this.logger.warn(
+                      `SMS API timeout/network error, retrying (${retryCount}/${maxRetries}) after ${delayMs}ms`,
+                    );
+                    return timer(delayMs);
+                  }
+                  // Don't retry on other errors or if max retries reached
+                  return throwError(() => error);
+                }),
+              );
+            }),
             catchError((error) => {
               this.logger.error(
                 'Airtel SMS API error:',
                 error.response?.data || error.message,
               );
-              // throw new BadRequestException(
-              //   `SMS sending failed: ${error.response?.data?.message || error.message}`,
-              // );
+              
+              // Provide better error messages based on error type
+              const isTimeoutError =
+                error.code === 'ECONNABORTED' ||
+                error.message?.includes('Timeout') ||
+                error.name === 'TimeoutError' ||
+                error.message?.includes('timeout');
+
+              if (isTimeoutError) {
+                throw new BadRequestException(
+                  `SMS sending failed: Request timeout after ${smsTimeout}ms. The Airtel API is taking too long to respond.`,
+                );
+              }
+              
+              if (error.response?.data) {
+                throw new BadRequestException(
+                  `SMS sending failed: ${error.response.data.message || error.response.data.errorDescription || 'Unknown error'}`,
+                );
+              }
+              
               throw new BadRequestException(
-                `SMS sending failed: Due to maintainance`,
+                `SMS sending failed: ${error.message || 'Unknown error'}`,
               );
             }),
           ),
