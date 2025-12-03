@@ -18,6 +18,7 @@ class MenuVariantCombinationDto {
   @Type(() => Number)
   variant_id: number;
 
+  @IsOptional()
   @IsNumber()
   @Type(() => Number)
   attribute_id: number;
@@ -301,6 +302,37 @@ export class UpdateMenuDto {
   images?: string[];
 
   @IsOptional()
+  @Transform(({ value }) => {
+    // Handle string values (from form data)
+    if (typeof value === 'string') {
+      // Trim and handle empty strings
+      const trimmed = value.trim();
+      if (trimmed === '' || trimmed === '[]' || trimmed === '"[]"') {
+        return [];
+      }
+      try {
+        // Try to parse as JSON
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) {
+          // Return parsed array (empty or with values)
+          return parsed;
+        }
+        return [];
+      } catch (e) {
+        // If parsing fails, treat as single value or empty array
+        return trimmed === '' ? [] : [trimmed];
+      }
+    }
+    // If already an array, return as is
+    if (Array.isArray(value)) {
+      return value;
+    }
+    // If value is undefined or null, return undefined (optional field)
+    if (value === undefined || value === null) {
+      return undefined;
+    }
+    return value;
+  })
   @IsArray()
   @IsString({ each: true })
   tags?: string[];

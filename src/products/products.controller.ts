@@ -176,16 +176,13 @@ export class ProductsController {
   async fandbBulkUpload(
     @UploadedFile() file: Express.Multer.File,
     @Body('store_id') store_id: number,
-    @Body('error_file_require') error_file_require: string | undefined,
     @Req() req,
     @Res({ passthrough: true }) res: Response,
   ) {
     const orgCode = req.headers['org-code'] || '';
-    // Convert string to boolean (handles 'true', 'false', '1', or undefined)
-    const requireErrorFile = error_file_require === 'true' || error_file_require === '1';
-    
+   
     try {
-      const result = await this.productsService.fAndbBulkUpload(file, store_id, orgCode, requireErrorFile);
+      const result = await this.productsService.fAndbBulkUpload(file, store_id, orgCode);
       
       // If result is StreamableFile (error Excel), set status code to 400 and return it
       if (result instanceof StreamableFile) {

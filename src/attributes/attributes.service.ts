@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { CreateAttributeDto } from './dto/create-attribute.dto';
 import { UpdateAttributeDto } from './dto/update-attribute.dto';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -8,6 +8,8 @@ import { Variant } from './entities/variant.entity';
 import { plainToClass } from 'class-transformer';
 import { ResponseDto } from 'src/shared/response.dto';
 import { Store } from 'src/stores/entities/store.entity';
+import { Category } from 'src/category/entities/category.entity';
+import { CategoryAttribute } from 'src/category/entities/category-attribute.entity';
 
 @Injectable()
 export class AttributesService {
@@ -20,6 +22,12 @@ export class AttributesService {
 
     @InjectRepository(Store)
     private readonly storeRepository: Repository<Store>,
+
+    @InjectRepository(Category)
+    private readonly categoryRepository: Repository<Category>,
+
+    @InjectRepository(CategoryAttribute)
+    private readonly categoryAttributeRepository: Repository<CategoryAttribute>,
   ) {}
 
   async create(createAttributeDto: CreateAttributeDto) {
@@ -188,5 +196,52 @@ export class AttributesService {
     this.attributeRepository.remove(attribute);
 
     return new ResponseDto(true, 'Attribute deleted successfully', 200, []);
+  }
+
+  async getCategoryAttributesWithVariants(categoryId: number) {
+    // First verify category exists
+    const category = await this.categoryRepository.findOne({
+      where: { id: categoryId },
+    });
+
+    if (!category) {
+      throw new NotFoundException(
+        new ResponseDto(false, `Category with ID ${categoryId} not found`, 404),
+      );
+    }
+
+    // Get all category attributes with their attributes and variants
+    const categoryAttributes = await this.categoryAttributeRepository.find({
+      where: { category: { id: categoryId } },
+      relations: ['attribute', 'attribute.variants'],
+      order: {
+        id: 'ASC',
+      },
+    });
+
+    // Format the response
+    const attributesWithVariants = categoryAttributes.map((ca) => ({
+      id: ca.attribute.id,
+      name: ca.attribute.name,
+      display_name: ca.attribute.display_name,
+      type: ca.attribute.type,
+      status: ca.attribute.status,
+      variants: ca.attribute.variants?.map((variant) => ({
+        id: variant.id,
+        name: variant.name,
+        value: variant.value,
+      })) || [],
+    }));
+
+    return new ResponseDto(
+      true,
+      'Category attributes retrieved successfully',
+      200,
+      {
+        category_id: categoryId,
+        category_name: category.name,
+        attributes: attributesWithVariants,
+      },
+    );
   }
 }
