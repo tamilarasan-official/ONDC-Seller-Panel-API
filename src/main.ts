@@ -1,16 +1,20 @@
 require('dotenv').config();
 
 import { NestFactory, Reflector } from '@nestjs/core';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
 import { ClassSerializerInterceptor, ValidationPipe, Logger } from '@nestjs/common';
+import helmet from 'helmet';
 import { JwtAuthGuard } from './auth/jwt-auth.guard';
 
 async function bootstrap() {
   const logger = new Logger('Bootstrap');
   
-  const app = await NestFactory.create(AppModule, {
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     logger: ['log', 'error', 'warn', 'debug', 'verbose'],
   });
+  app.set('trust proxy', 1);
+  app.use(helmet());
   app.useGlobalInterceptors(new ClassSerializerInterceptor(app.get(Reflector)));
   app.useGlobalPipes(
     new ValidationPipe({
@@ -34,9 +38,12 @@ async function bootstrap() {
     'https://admin.valardigital.in',
     'https://seller.valardigital.in',
     'https://seller.tazty.in',
-    'http://localhost:3000',
-    'http://localhost:3001',
   ];
+
+  if(process.env.NODE_ENV === 'local' || process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'staging') {
+    allowedOrigins.push('http://localhost:3000');
+    allowedOrigins.push('http://localhost:3001');
+  }
 
   app.enableCors({
     origin: (origin, callback) => {

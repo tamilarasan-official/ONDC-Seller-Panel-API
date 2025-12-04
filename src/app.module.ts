@@ -36,6 +36,7 @@ import { NotificationsModule } from './notifications/notifications.module';
 import { ReviewsModule } from './reviews/reviews.module';
 import { ScheduleModule } from '@nestjs/schedule';
 import 'dotenv/config';
+import { HealthModule } from './health/health.module';
 
 @Module({
   imports: [
@@ -91,6 +92,18 @@ import 'dotenv/config';
         database: configService.get<string>('POSTGRES_DB'),
         entities: [join(__dirname, '**/*.entity{.ts,.js}')],
         synchronize: false,
+        logging: ['error', 'warn'], // 'query'
+        maxQueryExecutionTime: configService.get<number>('DB_SLOW_QUERY_MS', 5000),
+        extra: {
+          // API connection pool - separate from worker pool
+          // Increased default since workers now use separate pool
+          max: configService.get<number>('DB_POOL_MAX') ?? 30,
+          min: configService.get<number>('DB_POOL_MIN') ?? 5,
+          idleTimeoutMillis:
+            configService.get<number>('DB_IDLE_TIMEOUT_MS') ?? 30000,
+          connectionTimeoutMillis:
+            configService.get<number>('DB_CONNECTION_TIMEOUT_MS') ?? 5000,
+        },
       }),
     }),
     CategoryModule,
@@ -119,6 +132,7 @@ import 'dotenv/config';
     OtpModule,
     NotificationsModule,
     ReviewsModule,
+    HealthModule,
   ],
   controllers: [AppController],
   providers: [AppService],

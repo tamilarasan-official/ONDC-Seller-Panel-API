@@ -14,7 +14,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Order } from 'src/orders/entities/order.entity';
 import { Invoice } from './entities/invoice.entity';
-import { Repository, DataSource, In } from 'typeorm';
+import { Repository, DataSource, In, EntityManager } from 'typeorm';
 import { InvoiceItem } from './entities/invoice-item.entity';
 import { OrderItem } from 'src/orders/entities/order-item.entity';
 import { OrderCancelReason } from 'src/order-cancel-reasons/entities/order-cancel-reason.entity';
@@ -42,6 +42,7 @@ const logger = new AppLoggerService();
 
 @Injectable()
 export class InvoicesService {
+  private readonly logger = new Logger(InvoicesService.name);
   constructor(
     @InjectRepository(Order)
     private readonly orderRepository: Repository<Order>,
@@ -79,73 +80,182 @@ export class InvoicesService {
   ) { }
 
   async generate(generateInvoiceDto: GenerateInvoiceDto) {
-    const { order_id, items, cancel_reason_id, type, preparation_time } = generateInvoiceDto;
+    this.logger.log("generateInvoiceDto", JSON.stringify(generateInvoiceDto));
+    const { order_id, items, cancel_reason_id, type, preparation_time, cancel_entire_order } = generateInvoiceDto;
 
-    const order = await this.orderRepository.findOne({
-      where: { id: order_id },
-      relations: ['order_items'],
-    });
-
-    if (!order) {
-      throw new ResponseDto(false, 'Order not found', 404, []);
+    // Basic validation outside transaction
+    if (!items && !cancel_entire_order) {
+      throw new ResponseDto(false, 'Items are required when cancel_entire_order is false', 400, []);
     }
 
-    const existingInvoices = await this.invoiceRepository.find({
-      where: { order: { id: order.id }, type: In(['bill', 'cancel']) },
-      relations: ['invoice_items', 'invoice_items.order_item'],
-    });
-
-    if(preparation_time) {
-      order.preparation_time = preparation_time;
-    }
-
-    for (const item of items) {
-      const orderItem = order.order_items.find(
-        (detail) => detail.id === item.item_id,
-      );
-      if (!orderItem) {
-        return new ResponseDto(false, `Invalid Item: ${item.item_id}`, 404, []);
-      }
-
-      const { product, variant, addon } = await this.fetchProduct(
-        String(item.product_id),
-      );
-
-      if (type === 'cancel') {
-        if (!orderItem.is_cancellable) {
-          throw new ResponseDto(
-            false,
-            `Product with id ${item.product_id} is not cancellable`,
-            400,
-          );
-        }
-      }
-
-      const totalInvoicedQuantity = existingInvoices.reduce((sum, invoice) => {
-        const invoiceItem = invoice.invoice_items.find(
-          (invItem) => invItem.order_item.id === item.item_id,
-        );
-        return sum + (invoiceItem ? invoiceItem.quantity : 0);
-      }, 0);
-      if (item.quantity + totalInvoicedQuantity > orderItem.quantity) {
-        throw new ResponseDto(
-          false,
-          `Total quantity for item ${item.item_id} exceeds available quantity`,
-          400,
-          [],
-        );
-      }
-    }
+    // Variables to store data needed for external API calls after transaction
+    let orderThrough: string | null = null;
+    let needsExternalCalls = false;
+    let deliveryItems: { name: string, qty: number, price: number }[] = [];
+    let savedInvoice: Invoice | null = null;
+    let savedInvoiceId: number | null = null;
+    let savedInvoiceItems: InvoiceItem[] = [];
+    let orderExternalId: string | null = null;
+    let orderPreparationTime: string | null = null;
 
     try {
       await this.dataSource.transaction(async (manager) => {
         const invoiceRepo = manager.getRepository(Invoice);
         const invoiceItemRepo = manager.getRepository(InvoiceItem);
         const orderItemRepo = manager.getRepository(OrderItem);
+        const orderRepo = manager.getRepository(Order);
+
+        // Use PostgreSQL advisory lock instead of pessimistic lock
+        // Advisory locks are lightweight and don't have LEFT JOIN limitations
+        // Using order_id as the lock key (PostgreSQL requires bigint for pg_advisory_xact_lock)
+        // pg_advisory_xact_lock waits for the lock (with timeout) instead of failing immediately
+        // Set lock timeout to 5 seconds to prevent indefinite waiting
+        await manager.query('SET LOCAL lock_timeout = 5000');
+        
+        try {
+          await manager.query('SELECT pg_advisory_xact_lock($1)', [order_id]);
+        } catch (error) {
+          // Lock timeout occurred - another transaction is holding the lock
+          if (error.code === '57014' || error.message?.includes('timeout')) {
+            throw new ResponseDto(
+              false,
+              'Another invoice generation is in progress for this order. Please try again.',
+              409,
+              []
+            );
+          }
+          throw error;
+        }
+
+        // Load order with relations (no locking needed, advisory lock handles concurrency)
+        const order = await orderRepo.findOne({
+          where: { id: order_id },
+          relations: ['order_items', 'order_items.product'],
+        });
+
+        if (!order) {
+          throw new ResponseDto(false, 'Order not found', 404, []);
+        }
+
+        // Store order data for external API calls (optimization: avoid re-fetching)
+        orderThrough = order.order_through;
+        orderExternalId = order.external_order_id;
+        orderPreparationTime = order.preparation_time || preparation_time || null;
+
+        // Create Map of order items by ID for O(1) lookup (optimization)
+        const orderItemsMap = new Map<number, typeof order.order_items[0]>();
+        for (const oi of order.order_items) {
+          orderItemsMap.set(oi.id, oi);
+        }
+
+        // Re-fetch existing invoices inside transaction after locking
+        const existingInvoices = await invoiceRepo.find({
+          where: { order: { id: order.id }, type: In(['bill', 'cancel']) },
+          relations: ['invoice_items', 'invoice_items.order_item'],
+        });
+
+        // Pre-calculate invoiced quantities by order_item_id for O(1) lookup (optimization)
+        const invoicedQuantitiesMap = new Map<number, number>();
+        for (const invoice of existingInvoices) {
+          for (const invoiceItem of invoice.invoice_items) {
+            const orderItemId = invoiceItem.order_item.id;
+            const currentQty = invoicedQuantitiesMap.get(orderItemId) || 0;
+            invoicedQuantitiesMap.set(orderItemId, currentQty + invoiceItem.quantity);
+          }
+        }
+
+        // Calculate order-level charges (tip_amount and shipping_charge) based on Approach 1
+        // This will be stored in the invoice entity for audit trail and performance
+        let allocatedShippingCharge = 0;
+        let allocatedTipAmount = 0;
+
+        // RETURN invoices: Never include tip/shipping
+        if (type !== 'return') {
+          // CANCEL invoices: Always include tip/shipping
+          if (type === 'cancel') {
+            allocatedShippingCharge = Number(order.shipping_charge) || 0;
+            allocatedTipAmount = Number(order.tip_amount) || 0;
+          } else if (type === 'bill') {
+            // BILL invoices: Include tip/shipping only if no other invoices (bill or cancel) exist
+            const otherInvoices = existingInvoices.filter(inv => 
+              inv.type === 'bill' || inv.type === 'cancel'
+            );
+            
+            // If no other invoices exist, this is the first invoice - allocate full tip/shipping
+            if (otherInvoices.length === 0) {
+              allocatedShippingCharge = Number(order.shipping_charge) || 0;
+              allocatedTipAmount = Number(order.tip_amount) || 0;
+            }
+          }
+        }
+
+        if(preparation_time) {
+          order.preparation_time = preparation_time;
+        }
+
+        // Validate items inside transaction (after locking)
+        if (items && items.length > 0) {
+          // Batch fetch all products to reduce database queries while holding lock
+          const productIds = items.map(item => String(item.product_id));
+          const productMap = await this.batchFetchProducts(productIds, manager);
+
+          for (const item of items) {
+            // Use Map lookup instead of Array.find() for O(1) instead of O(n)
+            const orderItem = orderItemsMap.get(item.item_id);
+            if (!orderItem) {
+              throw new ResponseDto(false, `Invalid Item: ${item.item_id}`, 404, []);
+            }
+
+            const productData = productMap.get(String(item.product_id));
+            if (!productData) {
+              throw new ResponseDto(
+                false,
+                `Product with id ${item.product_id} not found`,
+                404,
+              );
+            }
+
+            if (type === 'cancel') {
+              if (!orderItem.is_cancellable) {
+                throw new ResponseDto(
+                  false,
+                  `Product with id ${item.product_id} is not cancellable`,
+                  400,
+                );
+              }
+            }
+
+            // Use Map lookup instead of nested loops for O(1) instead of O(n*m)
+            const totalInvoicedQuantity = invoicedQuantitiesMap.get(item.item_id) || 0;
+
+            if (item.quantity + totalInvoicedQuantity > orderItem.quantity) {
+              throw new ResponseDto(
+                false,
+                `Total quantity for item ${item.item_id} exceeds available quantity`,
+                400,
+                [],
+              );
+            }
+          }
+        } else if (cancel_entire_order && type === 'cancel') {
+          // Handle cancel entire order - validate all items can be cancelled
+          for (const orderItem of order.order_items) {
+            if (!orderItem.is_cancellable) {
+              throw new ResponseDto(
+                false,
+                `Product with id ${orderItem.product?.id || orderItem.id} is not cancellable`,
+                400,
+              );
+            }
+          }
+        }
 
         const invoice = invoiceRepo.create();
         invoice.order = order;
         invoice.type = type;
+        // Store allocated order-level charges for audit trail and performance
+        invoice.shipping_charge = Math.round(allocatedShippingCharge * 100) / 100;
+        invoice.tip_amount = Math.round(allocatedTipAmount * 100) / 100;
 
         if (type === 'cancel') {
           invoice.status = 'cancelled';
@@ -169,12 +279,20 @@ export class InvoicesService {
           invoice.preparation_time = order.preparation_time;
         }
 
-        const savedInvoice = await invoiceRepo.save(invoice);
-        const deliveryItems : { name: string, qty: number, price: number }[] = [];
-        for (const item of items) {
-          const orderItem = await orderItemRepo.findOne({
-            where: { id: item.item_id },
-          });
+        savedInvoice = await invoiceRepo.save(invoice);
+        savedInvoiceId = savedInvoice.id; // Store invoice ID to avoid re-fetching
+        
+        // Handle items - either from items array or all order items if cancel_entire_order
+        const itemsToProcess = cancel_entire_order && type === 'cancel'
+          ? order.order_items.map(oi => ({ item_id: oi.id, product_id: oi.product?.id || oi.fid, quantity: oi.quantity }))
+          : items || [];
+
+        // Batch create all invoice items (optimization: use already loaded order items, batch save)
+        const invoiceItemsToSave: any[] = [];
+        
+        for (const item of itemsToProcess) {
+          // Use already loaded order item from Map instead of fetching from DB (optimization)
+          const orderItem = orderItemsMap.get(item.item_id);
 
           if (!orderItem) {
             throw new ResponseDto(
@@ -190,7 +308,7 @@ export class InvoicesService {
             invoice: savedInvoice,
           });
 
-          await invoiceItemRepo.save(invoiceItem);
+          invoiceItemsToSave.push(invoiceItem);
 
           if(type === 'bill') {
             deliveryItems.push({
@@ -200,18 +318,31 @@ export class InvoicesService {
             });
           }
         }
-        
-        if(deliveryItems.length > 0 && order.order_through === 'tazty' && type === 'bill') {
-          await this.pushtoDeliveryPartner(order, savedInvoice, deliveryItems);
-          await this.pushOrderStatusToBuyer(order.external_order_id, { status: 'billed', preparation_time: order.preparation_time, estimated_delivery_time: new Date(new Date().getTime() + 1000 * 60 * 30).toISOString()});
-        }else if(deliveryItems.length > 0 && order.order_through === 'tazty' && type === 'cancel') {
-          await this.pushOrderStatusToBuyer(order.external_order_id, { status: 'cancelled'});
+
+        // Batch save all invoice items at once instead of individual saves (optimization)
+        if (invoiceItemsToSave.length > 0) {
+          savedInvoiceItems = await invoiceItemRepo.save(invoiceItemsToSave);
+        }
+
+        // Save order preparation_time if updated
+        if(preparation_time && order.preparation_time !== preparation_time) {
+          order.preparation_time = preparation_time;
+          await orderRepo.save(order);
         }
 
       });
 
-      return new ResponseDto(true, 'Invoice generated successfully', 201, []);
+      this.logger.log("invoice generated successfully");
+
+      return new ResponseDto(true, 'Invoice generated successfully', 201, {invoice:savedInvoice, invoice_items:savedInvoiceItems});
     } catch (err) {
+      this.logger.error("invoice generation failed", err);
+      
+      // If it's a ResponseDto, re-throw it to preserve the original error
+      if (err instanceof ResponseDto) {
+        throw err;
+      }
+      
       return new ResponseDto(
         false,
         err.message || 'Invoice generation failed',
@@ -254,20 +385,35 @@ export class InvoicesService {
       ].filter(Boolean);
       const delivery_address = deliveryAddressParts.join(', ');
 
+      const pickup_code = Math.floor(1000 + Math.random() * 9000).toString();
+      const delivery_code = Math.floor(1000 + Math.random() * 9000).toString();
+
       const payload: any = {
-        preparation_time: order.preparation_time,
         external_ref: order.id.toString(),
+        restaurant_name: (order.store_data as any)?.name,
+        restaurant_phone: (order.store_data as any)?.address?.phone_number,
         customer_name: customerName,
         customer_phone: customerPhone,
         customer_email: customerEmail,
         pickup_address,
         delivery_address,
-        pickup_lat: Number((order.store_data as any)?.address?.latitude || 0) || 0,
-        pickup_lng: Number((order.store_data as any)?.address?.longitude || 0) || 0,
-        delivery_lat: Number(order.shipping_address_snapshot?.gps?.split(',')[0] || 0) || 0,
-        delivery_lng: Number(order.shipping_address_snapshot?.gps?.split(',')[1] || 0) || 0,
         priority: 'normal',
+        pickup:{
+          lat: Number((order.store_data as any)?.address?.latitude || 0) || 0,
+          lng: Number((order.store_data as any)?.address?.longitude || 0) || 0,
+          pickup_code: pickup_code,
+        },
+        dropoff:{
+          lat: Number(order.shipping_address_snapshot?.gps?.split(',')[0] || 0) || 0,
+          lng: Number(order.shipping_address_snapshot?.gps?.split(',')[1] || 0) || 0,
+          delivery_code: delivery_code,
+        },
+        preparation_time: order.preparation_time,
+        payment_mode: order.payment_method === 'online' ? 'online' : 'cod',
+        payment_collected: order.payment_method === 'online' ? true : false,
+        tip_amount: order?.tip_amount || 0,
         details: {
+          total_amount: order.total_amount,
           order_notes: order.instructions,
           items,
         },
@@ -294,18 +440,55 @@ export class InvoicesService {
       }
 
       // Store delivery partner response data in invoice
-      if (data?.order?.id) {
-        invoice.delivery_reference_id = data.order.id.toString();
-      
-        const pickup_code = Math.floor(1000 + Math.random() * 9000).toString();
+      const delivery_order : any= data?.data?.order;
+      if (delivery_order) {
+        invoice.delivery_reference_id = delivery_order.id.toString();
         invoice.pickup_code = pickup_code;
-      
-        const delivery_code = Math.floor(1000 + Math.random() * 9000).toString();
         invoice.delivery_code = delivery_code;
       }
       await this.invoiceRepository.save(invoice);
 
       return new ResponseDto(true, 'Order sent to delivery partner', 200, data);
+    } catch (error) {
+      return new ResponseDto(false, error?.message || 'Delivery partner API error', 500);
+    }
+  }
+
+  async pushOrderStatusToDeliveryPartner(order_id: string, status: { status:string, preparation_time:string}){
+    try {
+      const apiUrl = process.env.TAZTY_DELIVERY_PARTNER_API_BASE_URL+'/partner/orders/'+order_id+'/status';
+      const apiKey = process.env.TAZTY_DELIVERY_PARTNER_API_KEY;
+      if (!apiUrl || !apiKey) {
+        return new ResponseDto(false, 'Delivery partner credentials missing', 500);
+      }
+
+      const payload: any = {
+        status: status.status,
+        preparation_time: status.preparation_time
+      };
+      logger.log(`Delivery partner API payload: ${JSON.stringify(payload)}`);
+      logger.log(`Delivery partner API URL: ${apiUrl}`);
+      const response = await fetch(apiUrl, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-API-Key': apiKey,
+        },
+        body: JSON.stringify(payload),
+      });
+
+      const data = await response.json().catch(() => ({}));
+      logger.log(`Delivery partner API response: ${JSON.stringify(data)}`);
+      if (!response.ok) {
+        return new ResponseDto(
+          false,
+          data?.message || `Delivery partner API failed with ${response.status}`,
+          response.status,
+          { error: data }
+        );
+      }
+
+      return new ResponseDto(true, 'Order status pushed to delivery partner', 200, data);
     } catch (error) {
       return new ResponseDto(false, error?.message || 'Delivery partner API error', 500);
     }
@@ -318,7 +501,7 @@ export class InvoicesService {
         'agent-enroute-to-customer','agent-nearby','traffic-delay','weather-delay',
         'customer-delay','operational-delay', 'delivered', 'cancelled'];
       
-      const apiUrl = process.env.TAZTY_BUYER_API_BASE_URL+'/buyer/webhook/seller-status';
+      const apiUrl = process.env.TAZTY_BUYER_API_BASE_URL+'/api/buyer/webhook/seller-status';
       if (!apiUrl) {
         return new ResponseDto(false, 'Buyer API credentials missing', 500);
       }
@@ -413,11 +596,13 @@ export class InvoicesService {
         body: JSON.stringify(payload),
       });
       const data = await response.json().catch(() => ({}));
+      logger.log(`Buyer API response: ${JSON.stringify(data)}`);
       if (!response.ok) {
         return new ResponseDto(false, data?.message || `Buyer API failed with ${response.status}`, response.status, { error: data });
       }
       return new ResponseDto(true, 'Order status pushed to buyer', 200, data);
     } catch (error) {
+      logger.error(`Error pushing order status to buyer: ${error}`);
       return new ResponseDto(false, error?.message || 'Delivery partner API error', 500);
     }
   }
@@ -765,6 +950,7 @@ export class InvoicesService {
     const query = this.invoiceRepository
       .createQueryBuilder('invoice')
       .leftJoinAndSelect('invoice.order', 'order')
+      .leftJoinAndSelect('order.invoices', 'order_invoices')
       .leftJoinAndSelect('invoice.invoice_items', 'invoice_items')
       .leftJoinAndSelect('invoice_items.order_item', 'order_item')
       .leftJoinAndSelect('order_item.product', 'product')
@@ -846,6 +1032,7 @@ export class InvoicesService {
       where: { id },
       relations: [
         'order',
+        'order.invoices',
         'invoice_items',
         'invoice_items.order_item',
         'invoice_items.order_item.product',
@@ -875,6 +1062,7 @@ export class InvoicesService {
       const invoice = await this.invoiceRepository
         .createQueryBuilder('invoice')
         .leftJoinAndSelect('invoice.order', 'order')
+        .leftJoinAndSelect('order.invoices', 'order_invoices')
         .leftJoinAndSelect('order.customer', 'customer')
         .leftJoinAndSelect('invoice.cancel_reason', 'cancel_reason')
         .leftJoinAndSelect('order.store', 'store')
@@ -925,6 +1113,7 @@ export class InvoicesService {
       'billed',
       'packed',
       'agent-assigned',
+      'agent-arrived-restaurant',
       'picked',
       'out-for-delivery',
       'delivered',
@@ -946,6 +1135,7 @@ export class InvoicesService {
       'agent-enroute-restaurant',
       'agent-arrived-restaurant',
       'restaurant-delay',
+      'packed',
       'picked',
       'out-for-delivery',
       'agent-enroute-to-customer',
@@ -971,9 +1161,10 @@ export class InvoicesService {
 
       // Define allowed transitions for each normal status
       const allowedTransitions = {
-        'billed': ['packed'],
-        'packed': ['agent-assigned', 'picked', 'out-for-delivery', 'delivered'],
-        'agent-assigned': ['picked', 'out-for-delivery', 'delivered'],
+        'billed': ['packed','agent-assigned','agent-arrived-restaurant','picked', 'out-for-delivery', 'delivered'],
+        'packed': ['agent-assigned','agent-arrived-restaurant', 'picked', 'out-for-delivery', 'delivered'],
+        'agent-assigned': ['packed','agent-arrived-restaurant','picked', 'out-for-delivery', 'delivered'],
+        'agent-arrived-restaurant': ['packed','agent-assigned','picked', 'out-for-delivery', 'delivered'],
         'picked': ['out-for-delivery', 'delivered'],
         'out-for-delivery': ['delivered'],
         'delivered': [], // No transitions allowed from delivered
@@ -1026,10 +1217,12 @@ export class InvoicesService {
 
       // Define allowed transitions for each delivery status
       const allowedTransitions = {
-        'agent-assigned': ['agent-enroute-restaurant', 'agent-arrived-restaurant', 'restaurant-delay'],
-        'agent-enroute-restaurant': ['agent-arrived-restaurant', 'restaurant-delay', 'picked', 'out-for-delivery'],
-        'agent-arrived-restaurant': ['restaurant-delay', 'picked', 'out-for-delivery'],
-        'restaurant-delay': ['picked', 'out-for-delivery'],
+        'agent-assigned': ['agent-enroute-restaurant', 'agent-arrived-restaurant', 'restaurant-delay', 'packed','picked'],
+        'agent-enroute-restaurant': ['agent-arrived-restaurant', 'restaurant-delay', 'packed','picked', 'out-for-delivery'],
+        'agent-arrived-restaurant': ['restaurant-delay', 'packed','picked', 'out-for-delivery'],
+        'reached-restaurant': ['restaurant-delay', 'packed','picked', 'out-for-delivery'],
+        'restaurant-delay': ['packed','picked', 'out-for-delivery'],
+        'packed': ['agent-arrived-restaurant','picked', 'out-for-delivery'],
         'picked': ['out-for-delivery'],
         'out-for-delivery': ['delivered'],
         'agent-enroute-to-customer': ['agent-nearby', 'traffic-delay', 'weather-delay', 'customer-delay', 'operational-delay', 'delivered'],
@@ -1049,8 +1242,17 @@ export class InvoicesService {
       return new ResponseDto(false, 'Current invoice status invalid', 400);
     }
 
-    invoice.status = newStatus;
-    await this.invoiceRepository.save(invoice);
+    const updateInvoice = await this.invoiceRepository.update(invoice.id, {status: newStatus});
+
+    const updatedInvoice = await this.invoiceRepository.findOne({
+      where: { id: invoice.id },
+      relations: [
+        'order',
+        'invoice_items',
+        'invoice_items.order_item',
+        'order.order_items'
+      ],
+    });
 
     const order = await this.orderService.updateOrderStatus(invoice.order.id);
 
@@ -1060,59 +1262,63 @@ export class InvoicesService {
 
     const orderDetail = await this.orderService.findOneLightweight(invoice.order.id)
 
+    let status : any= {status:newStatus}
     if(orderDetail?.order_through === 'tazty') {
+
       switch(newStatus) {
         case 'packed':
-          await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, { status: 'packed', preparation_time: orderDetail?.preparation_time, estimated_delivery_time: new Date(new Date().getTime() + 1000 * 60 * 30).toISOString()});
+          status = { status: 'packed', preparation_time: orderDetail?.preparation_time, estimated_delivery_time: new Date(new Date().getTime() + 1000 * 60 * 30).toISOString()};
+          await this.pushOrderStatusToDeliveryPartner(orderDetail?.id.toString(), { status: 'ready', preparation_time: new Date().toISOString() });
           break;
         case 'agent-assigned':
-          await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, { status: 'agent-assigned', estimated_delivery_time: new Date(new Date().getTime() + 1000 * 60 * 30).toISOString()});
+          status = { status: 'agent-assigned', estimated_delivery_time: new Date(new Date().getTime() + 1000 * 60 * 30).toISOString(), agent_details: invoice?.agent_details}
           break;
         case 'agent-enroute-restaurant':
-          await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, { status: 'agent-enroute-restaurant'});
+          status = { status: 'agent-enroute-restaurant',agent_details: invoice?.agent_details}
           break;
         case 'agent-arrived-restaurant':
-          await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, { status: 'agent-arrived-restaurant'});
+          status = { status: 'agent-arrived-restaurant',agent_details: invoice?.agent_details}
           break;
         case 'restaurant-delay':
-          await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, { status: 'restaurant-delay'});
+          status = { status: 'restaurant-delay',agent_details: invoice?.agent_details}
           break;
         case 'picked':
-          await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, { status: 'picked'});
+          status =  { status: 'picked', agent_details: invoice?.agent_details}
           break;
         case 'out-for-delivery':
-          await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, { status: 'out-for-delivery'});
+          status = { status: 'out-for-delivery',agent_details: invoice?.agent_details}
           break;
         case 'agent-enroute-to-customer':
-          await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, { status: 'agent-enroute-to-customer'});
+          status = { status: 'agent-enroute-to-customer',agent_details: invoice?.agent_details}
           break;
         case 'agent-nearby':
-          await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, { status: 'agent-nearby'});
+          status = { status: 'agent-nearby',agent_details: invoice?.agent_details}
           break;
         case 'traffic-delay':
-          await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, { status: 'traffic-delay'});
+          status = { status: 'traffic-delay',agent_details: invoice?.agent_details}
           break;
         case 'weather-delay':
-          await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, { status: 'weather-delay'});
+          status = { status: 'weather-delay',agent_details: invoice?.agent_details}
           break;
         case 'customer-delay':
-          await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, { status: 'customer-delay'});
+          status = { status: 'customer-delay',agent_details: invoice?.agent_details}
           break;
         case 'operational-delay':
-          await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, { status: 'operational-delay'});
+          status = { status: 'operational-delay',agent_details: invoice?.agent_details}
           break;
         case 'delivered':
-          await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, { status: 'delivered'});
+          status = { status: 'delivered',agent_details: invoice?.agent_details}
           break;
         case 'cancelled':
-          await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, { status: 'cancelled'});
+          status = { status: 'cancelled'}
           break;
         default:
           break;
       }
+      await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, status);
     }
 
-    return new ResponseDto(true, 'Invoice Status updated successfully', 200);
+    return new ResponseDto(true, 'Invoice Status updated successfully', 200, {updatedInvoice});
   }
 
   async returnInvoice(returnInvoiceDto: ReturnInvoiceDto) {
@@ -1172,12 +1378,19 @@ export class InvoicesService {
       }
     }
 
+    // Calculate order-level charges for return invoice (returns never get tip/shipping)
+    const allocatedShippingCharge = 0;
+    const allocatedTipAmount = 0;
+
     const invoice = this.invoiceRepository.create({
       order,
       is_from_buyer,
       external_reference_value,
       type: 'return',
       status: 'created',
+      // Store allocated order-level charges (return invoices always have 0)
+      shipping_charge: allocatedShippingCharge,
+      tip_amount: allocatedTipAmount,
     });
 
     const savedInvoice = await this.invoiceRepository.save(invoice);
@@ -1232,6 +1445,79 @@ export class InvoicesService {
     return new ResponseDto(true, 'Invoice generated successfully', 201, []);
   }
 
+  /**
+   * Batch fetch products to reduce database queries while holding transaction lock
+   * Returns a Map of productId -> { product, variant, addon }
+   */
+  private async batchFetchProducts(
+    productIds: string[],
+    manager: EntityManager,
+  ): Promise<Map<string, { product: Product; variant?: ProductVariant; addon?: ProductAddon }>> {
+    const resultMap = new Map();
+    const productRepo = manager.getRepository(Product);
+    const variantRepo = manager.getRepository(ProductVariant);
+    const addonRepo = manager.getRepository(ProductAddon);
+
+    // Separate product IDs by type
+    const regularProducts: string[] = [];
+    const variantProducts: Array<{ id: string; productId: number; variantId: number }> = [];
+    const addonProducts: Array<{ id: string; productId: number; addonId: number }> = [];
+
+    for (const productId of productIds) {
+      if (productId.startsWith('v-')) {
+        const [, productIdNum, variantId] = productId.split('-').map(Number);
+        variantProducts.push({ id: productId, productId: productIdNum, variantId });
+      } else if (productId.startsWith('a-')) {
+        const [, productIdNum, addonId] = productId.split('-').map(Number);
+        addonProducts.push({ id: productId, productId: productIdNum, addonId });
+      } else {
+        regularProducts.push(productId);
+      }
+    }
+
+    // Batch fetch regular products using In operator
+    if (regularProducts.length > 0) {
+      const products = await productRepo.find({
+        where: { fid: In(regularProducts) },
+      });
+      for (const product of products) {
+        resultMap.set(product.fid, { product });
+      }
+    }
+
+    // Batch fetch variants
+    if (variantProducts.length > 0) {
+      const variantIds = variantProducts.map(v => v.variantId);
+      const variants = await variantRepo.find({
+        where: { id: In(variantIds) },
+        relations: ['product'],
+      });
+      for (const variant of variants) {
+        const variantProduct = variantProducts.find(v => v.variantId === variant.id);
+        if (variantProduct) {
+          resultMap.set(variantProduct.id, { product: variant.product, variant });
+        }
+      }
+    }
+
+    // Batch fetch addons
+    if (addonProducts.length > 0) {
+      const addonIds = addonProducts.map(a => a.addonId);
+      const addons = await addonRepo.find({
+        where: { id: In(addonIds) },
+        relations: ['product', 'addon'],
+      });
+      for (const addon of addons) {
+        const addonProduct = addonProducts.find(a => a.addonId === addon.id);
+        if (addonProduct) {
+          resultMap.set(addonProduct.id, { product: addon.product, addon });
+        }
+      }
+    }
+
+    return resultMap;
+  }
+
   private async fetchProduct(productIdString: string) {
     let product: Product | null = null;
     let variant: ProductVariant | null = null;
@@ -1282,6 +1568,7 @@ export class InvoicesService {
     const invoice = await this.invoiceRepository
       .createQueryBuilder('invoice')
       .leftJoinAndSelect('invoice.order', 'order')
+      .leftJoinAndSelect('order.invoices', 'order_invoices')
       .leftJoinAndSelect('invoice.invoice_items', 'invoice_items')
       .leftJoinAndSelect('invoice_items.order_item', 'order_item')
       .leftJoinAndSelect('order_item.product', 'product')
@@ -1309,6 +1596,7 @@ export class InvoicesService {
     const invoice = await this.invoiceRepository
       .createQueryBuilder('invoice')
       .leftJoinAndSelect('invoice.order', 'order')
+      .leftJoinAndSelect('order.invoices', 'order_invoices')
       .leftJoinAndSelect('invoice.invoice_items', 'invoice_items')
       .leftJoinAndSelect('invoice_items.order_item', 'order_item')
       .leftJoinAndSelect('order_item.product', 'product')
@@ -1383,15 +1671,44 @@ export class InvoicesService {
         };
       }),
 
-      // totals
+      // totals - Calculate order-level charges based on Approach 1
       payment_method: order.payment_method,
       sub_total: order.sub_total,
       cgst: order.cgst,
       sgst: order.sgst,
-      delivery_charges: order.shipping_charge,
-      total: order.total_amount,
-      amount_in_words: toWords(order.total_amount) + ' only',
+      delivery_charges: 0,
+      tip_amount: 0,
+      total: 0,
+      amount_in_words: '',
     };
+
+    // Use stored tip_amount and shipping_charge if available (preferred for performance)
+    // Fallback to calculation for backward compatibility with existing invoices
+    let shippingCharge: number;
+    let tipAmount: number;
+
+    if (invoice.shipping_charge !== undefined && invoice.tip_amount !== undefined) {
+      // Use stored values (new invoices)
+      shippingCharge = Number(invoice.shipping_charge) || 0;
+      tipAmount = Number(invoice.tip_amount) || 0;
+    } else {
+      // Calculate dynamically (backward compatibility for old invoices without stored values)
+      const orderLevelCharges = await DtoFactory.calculateOrderLevelCharges(invoice);
+      shippingCharge = orderLevelCharges.shippingCharge;
+      tipAmount = orderLevelCharges.tipAmount;
+    }
+    
+    // Calculate total: sub_total + tax + shipping + tip
+    const invoiceTotal = Math.round(
+      (Number(order.sub_total) + Number(order.cgst) + Number(order.sgst) + 
+       shippingCharge + tipAmount) * 100
+    ) / 100;
+
+    // Update data object with calculated values
+    data.delivery_charges = shippingCharge;
+    data.tip_amount = tipAmount;
+    data.total = invoiceTotal;
+    data.amount_in_words = toWords(invoiceTotal) + ' only';
 
     const pdf = new PdfService();
     const outputPath = path.resolve(process.cwd(), "out", "invoice.pdf");

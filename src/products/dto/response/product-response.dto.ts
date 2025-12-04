@@ -13,6 +13,8 @@ export class ProductListResponseDto {
   status: boolean;
   have_variant: boolean;
   variants: ProductVariantResponseDto[];
+  review_count: number;
+  average_rating: number | null;
 }
 
 export class ProductBasicResponseDto {

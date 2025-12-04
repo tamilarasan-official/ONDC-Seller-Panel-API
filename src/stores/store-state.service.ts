@@ -4,7 +4,7 @@ import {
   Logger,
   BadRequestException,
 } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
+import { InjectRepository, InjectDataSource } from '@nestjs/typeorm';
 import {
   DataSource,
   QueryRunner,
@@ -57,7 +57,9 @@ export class StoreStateService {
     private readonly holidayRepository: Repository<StoreHoliday>,
     @InjectRepository(StoreWebhookOutbox)
     private readonly webhookOutboxRepository: Repository<StoreWebhookOutbox>,
-    private readonly dataSource: DataSource,
+    private readonly dataSource: DataSource, // API connection pool
+    @InjectDataSource('worker')
+    private readonly workerDataSource: DataSource, // Worker connection pool
   ) {}
 
   /**
@@ -617,7 +619,7 @@ export class StoreStateService {
     payload: Record<string, unknown>[],
     manager?: EntityManager,
   ): Promise<void> {
-    const buyerApiUrl = process.env.TAZTY_BUYER_API_BASE_URL;
+    const buyerApiUrl = process.env.TAZTY_BUYER_API_BASE_URL ? process.env.TAZTY_BUYER_API_BASE_URL + '/api' : null;
     if (!buyerApiUrl) {
       this.logger.warn(
         `TAZTY_BUYER_API_BASE_URL not configured. Skipping buyer webhook for store ${storeId}`,
@@ -722,7 +724,8 @@ export class StoreStateService {
    * Recompute and project state for a store
    */
   async recomputeAndProject(storeId: number, at: Date): Promise<void> {
-    const queryRunner = this.dataSource.createQueryRunner();
+    // Use worker connection pool instead of API pool to prevent connection exhaustion
+    const queryRunner = this.workerDataSource.createQueryRunner();
     await queryRunner.connect();
     await queryRunner.startTransaction();
 
@@ -740,9 +743,13 @@ export class StoreStateService {
         };
       }
 
-      const store = await queryRunner.manager.findOne(Store, {
-        where: { id: storeId },
-      });
+      // Optimize: Only load status field to avoid loading productCategories (eager relation)
+      // productCategories was causing 5-6 second queries due to nested eager relations
+      const store = await queryRunner.manager
+        .createQueryBuilder(Store, 'store')
+        .select(['store.id', 'store.status'])
+        .where('store.id = :storeId', { storeId })
+        .getOne();
 
       if (!store) {
         await queryRunner.rollbackTransaction();
@@ -765,6 +772,9 @@ export class StoreStateService {
         return;
       }
       
+      // Use cached store status instead of reloading
+      // isScheduleOpenNow will load Store with timing/availableDays/holidays (needed for schedule check)
+      // but it uses the API pool - consider optimizing later if needed
       const scheduleOpen = await this.isScheduleOpenNow(storeId, at);
       this.logger.debug(
         `Recomputing store ${storeId} at ${at.toISOString()}: override=${activeOverride?.state || 'none'}, expiresAt=${activeOverride?.expiresAt?.toISOString() || 'none'}, scheduleOpen=${scheduleOpen}`,

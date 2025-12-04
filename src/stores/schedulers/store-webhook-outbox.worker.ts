@@ -17,7 +17,7 @@ export class StoreWebhookOutboxWorker {
   private readonly requestTimeoutMs: number;
 
   constructor(
-    @InjectRepository(StoreWebhookOutbox)
+    @InjectRepository(StoreWebhookOutbox, 'worker') // Use worker connection pool
     private readonly webhookOutboxRepository: Repository<StoreWebhookOutbox>,
     private readonly configService: ConfigService,
   ) {
@@ -29,7 +29,7 @@ export class StoreWebhookOutboxWorker {
   @Cron(CronExpression.EVERY_30_SECONDS)
   async dispatchPending(): Promise<void> {
     try {
-      const buyerApiUrl = this.configService.get<string>('TAZTY_BUYER_API_BASE_URL');
+      const buyerApiUrl = this.configService.get<string>('TAZTY_BUYER_API_BASE_URL') ? this.configService.get<string>('TAZTY_BUYER_API_BASE_URL') + '/api' : null;
       if (!buyerApiUrl) {
         this.logger.warn(
           'TAZTY_BUYER_API_BASE_URL not configured. Skipping webhook dispatch run.',

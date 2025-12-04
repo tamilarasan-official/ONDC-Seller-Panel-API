@@ -18,6 +18,7 @@ class MenuVariantCombinationDto {
   @Type(() => Number)
   variant_id: number;
 
+  @IsOptional()
   @IsNumber()
   @Type(() => Number)
   attribute_id: number;
@@ -200,9 +201,40 @@ export class CreateMenuDto {
   tags?: string[];
 
   @IsOptional()
+  @Transform(({ value }) => {
+    // Handle string values (from form data)
+    if (typeof value === 'string') {
+      // Trim and handle empty strings
+      const trimmed = value.trim();
+      if (trimmed === '' || trimmed === '[]' || trimmed === '"[]"') {
+        return [];
+      }
+      try {
+        // Try to parse as JSON
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) {
+          // Return empty array if parsed array is empty, otherwise convert to numbers
+          return parsed.length === 0 ? [] : parsed.map(id => Number(id));
+        }
+        return [];
+      } catch (e) {
+        // If parsing fails, return empty array for clearing
+        return [];
+      }
+    }
+    // If already an array, return as is (convert to numbers if not empty)
+    if (Array.isArray(value)) {
+      return value.length === 0 ? [] : value.map(id => Number(id));
+    }
+    // If value is undefined or null, return undefined (optional field)
+    if (value === undefined || value === null) {
+      return undefined;
+    }
+    return value;
+  })
   @IsArray()
+  @ValidateIf((o, value) => value !== undefined && Array.isArray(value) && value.length > 0)
   @IsNumber({}, { each: true })
-  @Type(() => Number)
   product_timing_ids?: number[];
 }
 
@@ -270,14 +302,76 @@ export class UpdateMenuDto {
   images?: string[];
 
   @IsOptional()
+  @Transform(({ value }) => {
+    // Handle string values (from form data)
+    if (typeof value === 'string') {
+      // Trim and handle empty strings
+      const trimmed = value.trim();
+      if (trimmed === '' || trimmed === '[]' || trimmed === '"[]"') {
+        return [];
+      }
+      try {
+        // Try to parse as JSON
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) {
+          // Return parsed array (empty or with values)
+          return parsed;
+        }
+        return [];
+      } catch (e) {
+        // If parsing fails, treat as single value or empty array
+        return trimmed === '' ? [] : [trimmed];
+      }
+    }
+    // If already an array, return as is
+    if (Array.isArray(value)) {
+      return value;
+    }
+    // If value is undefined or null, return undefined (optional field)
+    if (value === undefined || value === null) {
+      return undefined;
+    }
+    return value;
+  })
   @IsArray()
   @IsString({ each: true })
   tags?: string[];
 
   @IsOptional()
+  @Transform(({ value }) => {
+    // Handle string values (from form data)
+    if (typeof value === 'string') {
+      // Trim and handle empty strings
+      const trimmed = value.trim();
+      if (trimmed === '' || trimmed === '[]' || trimmed === '"[]"') {
+        return [];
+      }
+      try {
+        // Try to parse as JSON
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) {
+          // Return empty array if parsed array is empty, otherwise convert to numbers
+          return parsed.length === 0 ? [] : parsed.map(id => Number(id));
+        }
+        return [];
+      } catch (e) {
+        // If parsing fails, return empty array for clearing
+        return [];
+      }
+    }
+    // If already an array, return as is (convert to numbers if not empty)
+    if (Array.isArray(value)) {
+      return value.length === 0 ? [] : value.map(id => Number(id));
+    }
+    // If value is undefined or null, return undefined (optional field)
+    if (value === undefined || value === null) {
+      return undefined;
+    }
+    return value;
+  })
   @IsArray()
+  @ValidateIf((o, value) => value !== undefined && Array.isArray(value) && value.length > 0)
   @IsNumber({}, { each: true })
-  @Type(() => Number)
   product_timing_ids?: number[];
 }
 

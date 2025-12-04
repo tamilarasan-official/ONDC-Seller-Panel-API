@@ -20,8 +20,10 @@ export class ProductVariant {
 
   @ManyToOne(() => Product, (product) => product.variants, {
     onDelete: 'CASCADE',
+    nullable: false,
   })
-  @JoinColumn({ name: 'product_id' })
+  @JoinColumn({ name: 'productId' })
+  @Index('IDX_product_variant_productId')
   product: Product;
 
   @OneToMany(

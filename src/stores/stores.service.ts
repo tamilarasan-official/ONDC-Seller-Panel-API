@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { CreateStoreDto, RegisterStoreDto } from './dto/create-store.dto';
@@ -52,9 +53,13 @@ import { UserStore } from 'src/users/entities/user-store.entity';
 import { ProductCategory } from 'src/product-categories/entities/product-category.entity';
 import { isURL } from 'class-validator';
 import { StoreStateService } from './store-state.service';
+import { Review } from 'src/reviews/entities/review.entity';
+import { BulkInsertUtil } from './utils/bulk-insert.util';
 
 @Injectable()
 export class StoresService {
+  private readonly logger = new Logger(StoresService.name);
+
   constructor(
     @InjectRepository(Store)
     private storeRepository: Repository<Store>,
@@ -101,6 +106,8 @@ export class StoresService {
     @InjectRepository(ProductCategory)
     private readonly productCategoryRepository: Repository<ProductCategory>,
     private readonly storeStateService: StoreStateService,
+    @InjectRepository(Review)
+    private readonly reviewRepository: Repository<Review>
   ) { }
 
   async create(
@@ -109,21 +116,31 @@ export class StoresService {
     user?: any,
     orgCode?: string,
   ) {
+    const startTime = Date.now();
+    this.logger.log(`[PERF] Store creation started at ${new Date().toISOString()}`);
+    
     const queryRunner = this.dataSource.createQueryRunner();
+    const connectStart = Date.now();
     await queryRunner.connect();
+    this.logger.log(`[PERF] Query runner connected in ${Date.now() - connectStart}ms`);
+    
+    const transactionStart = Date.now();
     await queryRunner.startTransaction();
+    this.logger.log(`[PERF] Transaction started in ${Date.now() - transactionStart}ms`);
 
     try {
       let existingUser: User | null = null;
       if (createStoreDto.owner_phone_number && createStoreDto.owner_email) {
+        // Removed pessimistic lock - unique constraints handle duplicate prevention
+        const userCheckStart = Date.now();
         existingUser = await queryRunner.manager
           .createQueryBuilder(User, 'user')
           .where('user.phone_number = :phone_number OR user.email = :email', {
             phone_number: createStoreDto.owner_phone_number,
             email: createStoreDto.owner_email,
           })
-          .setLock('pessimistic_read')
           .getOne();
+        this.logger.log(`[PERF] User check completed in ${Date.now() - userCheckStart}ms`);
       } else {
         throw new BadRequestException(
           new ResponseDto(
@@ -199,12 +216,34 @@ export class StoresService {
         }
       }
 
+      // Pre-fetch user data and permissions to avoid queries inside loop
+      let adminUserData: User | null = null;
+      let adminStorePermissions: boolean = false;
+      if (existingUser && existingUser.id !== user?.id && user?.roles?.includes(3)) {
+        // Only pre-fetch if needed (admin creating store for existing user)
+        adminUserData = await queryRunner.manager.findOne(User, { where: { id: user.id } });
+        
+        if (adminUserData && user?.roles?.[0]?.id) {
+          const userRole = await queryRunner.manager.findOne(Role, { 
+            where: { id: user.roles[0].id } 
+          });
+          adminStorePermissions = (userRole?.permissions as any)?.stores?.create || false;
+        }
+      }
+
       const createdStores: Store[] = [];
+      const userStoreMappings: UserStore[] = []; // Collect UserStore mappings for batch save
       let plainPassword = 'existing password';
       let storeBankDetail: StoreBankDetail | null = null;
       let mainStoreId: number | null = null;
       let adminStoreUser: User | null = null;
+      
+      const storeLoopStart = Date.now();
+      this.logger.log(`[PERF] Starting store creation loop for ${storeAddresses.length} store(s)`);
+      
       for (const [index, address] of storeAddresses.entries()) {
+        const storeCreateStart = Date.now();
+        this.logger.log(`[PERF] Creating store ${index + 1}/${storeAddresses.length}`);
 
         const address_type = address.address_type || (index === 0 ? 'main' : 'branch');
 
@@ -249,60 +288,73 @@ export class StoresService {
           store.fssai_no = address.fssai_no;
         }
 
-        // Save store first to get a valid ID
+        // Set created_by before initial save
         store.created_by = user.id;
-        await queryRunner.manager.save(store);
-
-        // Track main store ID and set parent_store_id for branch stores
+        
+        // Track main store ID and set parent_store_id for branch stores before save
         if (address_type === 'main' && index === 0) {
-          mainStoreId = store.id;
+          // Will set mainStoreId after first save
         } else if (address_type === 'branch' && index > 0 && mainStoreId) {
           store.parent_store_id = mainStoreId;
-          await queryRunner.manager.save(store);
+        }
+        
+        // Save store once initially to get valid ID (needed for foreign keys and file paths)
+        const storeSaveStart = Date.now();
+        await queryRunner.manager.save(store);
+        this.logger.log(`[PERF] Store ${index + 1} initial save completed in ${Date.now() - storeSaveStart}ms`);
+        
+        // Track main store ID after save
+        if (address_type === 'main' && index === 0) {
+          mainStoreId = store.id;
         }
 
         if (address) {
+          const addressStart = Date.now();
           const storeAddress = queryRunner.manager.create(StoreAddress, {
             ...address,
             store,
           });
           await queryRunner.manager.save(storeAddress);
+          this.logger.log(`[PERF] Store ${index + 1}: Address saved in ${Date.now() - addressStart}ms`);
         }
 
         // bank detail creation
         if (createStoreDto.bankDetail && index === 0) {
+          const bankDetailStart = Date.now();
           storeBankDetail = queryRunner.manager.create(StoreBankDetail, {
             ...createStoreDto.bankDetail,
           });
           await queryRunner.manager.save(storeBankDetail);
+          this.logger.log(`[PERF] Store ${index + 1}: Bank detail saved in ${Date.now() - bankDetailStart}ms`);
           store.bankDetail = storeBankDetail;
-          await queryRunner.manager.save(store);
+          // Don't save store here - will save once at the end with all relations
         } else if (storeBankDetail) {
           // Assign the existing bank detail to this store
           store.bankDetail = storeBankDetail;
-          await queryRunner.manager.save(store);
+          // Don't save store here - will save once at the end with all relations
         }
 
+        const timingStart = Date.now();
         if (createStoreDto.timing) {
           const storeTiming = queryRunner.manager.create(StoreTiming, {
             ...createStoreDto.timing,
             store,
           });
           await queryRunner.manager.save(storeTiming);
+          this.logger.log(`[PERF] Store ${index + 1}: StoreTiming saved in ${Date.now() - timingStart}ms`);
 
-          // Handle available days
+          // Handle available days - OPTIMIZED: Use bulk insert for better performance
           if (
             createStoreDto.timing.available_days &&
             createStoreDto.timing.available_days.length > 0
           ) {
-            const availableDays = createStoreDto.timing.available_days.map(
-              (day) =>
-                queryRunner.manager.create(StoreAvailableDay, {
-                  day: Number(day),
-                  store,
-                }),
+            const availableDaysStart = Date.now();
+            await BulkInsertUtil.bulkInsertAvailableDays(
+              queryRunner.manager,
+              store.id,
+              createStoreDto.timing.available_days.map(day => Number(day)),
             );
-            await queryRunner.manager.save(availableDays);
+            this.logger.log(`[PERF] Store ${index + 1}: AvailableDays bulk inserted in ${Date.now() - availableDaysStart}ms (${createStoreDto.timing.available_days.length} days)`);
           }
 
           // Handle holidays
@@ -310,6 +362,7 @@ export class StoresService {
             createStoreDto.timing.holidays &&
             createStoreDto.timing.holidays.length > 0
           ) {
+            const holidaysStart = Date.now();
             const storeHolidays = createStoreDto.timing.holidays.map((holiday) =>
               queryRunner.manager.create(StoreHoliday, {
                 date: new Date(holiday),
@@ -317,6 +370,7 @@ export class StoresService {
               }),
             );
             await queryRunner.manager.save(storeHolidays);
+            this.logger.log(`[PERF] Store ${index + 1}: Holidays saved in ${Date.now() - holidaysStart}ms (${storeHolidays.length} holidays)`);
           }
         }
         else {
@@ -325,7 +379,7 @@ export class StoresService {
           if (isFoodStore) {
             timings.opening_time = '07:00';
             timings.closing_time = '22:00';
-          }else{
+          } else {
             timings.opening_time = '06:00';
             timings.closing_time = '23:00';
           }
@@ -335,25 +389,26 @@ export class StoresService {
             store,
           });
           await queryRunner.manager.save(storeTiming);
+          this.logger.log(`[PERF] Store ${index + 1}: Default StoreTiming saved in ${Date.now() - timingStart}ms`);
 
-          // Handle available days
+          // Handle available days - OPTIMIZED: Use bulk insert for better performance
           if (
             available_days &&
             available_days.length > 0
           ) {
-            const availableDays = available_days.map(
-              (day) =>
-                queryRunner.manager.create(StoreAvailableDay, {
-                  day: Number(day),
-                  store,
-                }),
+            const availableDaysStart = Date.now();
+            await BulkInsertUtil.bulkInsertAvailableDays(
+              queryRunner.manager,
+              store.id,
+              available_days.map(day => Number(day)),
             );
-            await queryRunner.manager.save(availableDays);
+            this.logger.log(`[PERF] Store ${index + 1}: Default AvailableDays bulk inserted in ${Date.now() - availableDaysStart}ms (${available_days.length} days)`);
           }
 
           store.timing = storeTiming;
-          await queryRunner.manager.save(store);
+          // Don't save store here - will save once at the end with all relations
         }
+        this.logger.log(`[PERF] Store ${index + 1}: Total timing creation completed in ${Date.now() - timingStart}ms`);
 
         // Handle payment method - Default COD is disabled and Online payment is enabled
         const paymentMethod = queryRunner.manager.create(StorePaymentMethod, {
@@ -364,6 +419,7 @@ export class StoresService {
         await queryRunner.manager.save(paymentMethod);
 
         if (createStoreDto.deliveryType) {
+          const deliveryTypeStart = Date.now();
           const deliveryType = queryRunner.manager.create(
             StoreDeliveryChargeType,
             {
@@ -376,12 +432,14 @@ export class StoresService {
           );
 
           await queryRunner.manager.save(deliveryType);
+          this.logger.log(`[PERF] Store ${index + 1}: DeliveryType saved in ${Date.now() - deliveryTypeStart}ms`);
 
           // Handle delivery charges
           if (
             createStoreDto.deliveryType.deliveryCharges &&
             createStoreDto.deliveryType.deliveryCharges.length > 0
           ) {
+            const deliveryChargesStart = Date.now();
             const deliveryCharges =
               createStoreDto.deliveryType.deliveryCharges.map((chargeDto) =>
                 queryRunner.manager.create(StoreDeliveryCharge, {
@@ -395,13 +453,16 @@ export class StoresService {
               );
 
             await queryRunner.manager.save(deliveryCharges);
+            this.logger.log(`[PERF] Store ${index + 1}: DeliveryCharges saved in ${Date.now() - deliveryChargesStart}ms (${deliveryCharges.length} charges)`);
           }
 
           store.deliveryType = deliveryType;
-          await queryRunner.manager.save(store);
+          // Don't save store here - will save once at the end with all relations
         }
 
+        const configStart = Date.now();
         if (createStoreDto.config && typeof createStoreDto.config === 'object') {
+          this.logger.log(`[PERF] Store ${index + 1}: Starting config creation (from DTO)`);
           const {
             pincodes = [],
             zones = [],
@@ -435,13 +496,107 @@ export class StoresService {
             storeConfig.delivery_radius = 5;
           }
 
+          const configSaveStart = Date.now();
           await queryRunner.manager.save(storeConfig);
+          this.logger.log(`[PERF] Store ${index + 1}: StoreConfig saved in ${Date.now() - configSaveStart}ms`);
+
+          // Handle pincodes with batch save (if provided)
+          if (pincodes && pincodes.length > 0) {
+            const pincodesStart = Date.now();
+            const pincodeEntities = pincodes.map((pincode) =>
+              queryRunner.manager.create(StoreConfigPincode, {
+                config: storeConfig,
+                pincode,
+              }),
+            );
+            await queryRunner.manager.save(pincodeEntities);
+            this.logger.log(`[PERF] Store ${index + 1}: Pincodes saved in ${Date.now() - pincodesStart}ms (${pincodeEntities.length} pincodes)`);
+          }
+
+          // Handle zones with batch save (if provided)
+          if (zones && zones.length > 0) {
+            const zoneProcessingStart = Date.now();
+            this.logger.log(`[PERF] Store ${index + 1}: Processing ${zones.length} zone(s)`);
+            const zoneEntities = await Promise.all(
+              zones.map(async (zone, zoneIdx) => {
+                const singleZoneStart = Date.now();
+                const zoneEntity = queryRunner.manager.create(StoreConfigZone, {
+                  config: storeConfig,
+                  state: zone.state,
+                });
+
+                // Handle zone cities with batch save
+                if (zone.cities && zone.cities.length > 0) {
+                  let citiesPincodes: { [cityName: string]: string[] } = {};
+                  
+                  // Fetch pincodes for cities if not provided - OPTIMIZED: Batch query instead of sequential
+                  const citiesWithoutPincodes = zone.cities.filter(
+                    (city) => !city.pincodes || city.pincodes.length === 0,
+                  );
+                  
+                  if (citiesWithoutPincodes.length > 0) {
+                    // Batch query: fetch all pincodes for all cities in this zone in a single query
+                    const locationQueryStart = Date.now();
+                    const cityNames = citiesWithoutPincodes.map(city => city.name.toUpperCase());
+                    this.logger.log(`[PERF] Store ${index + 1} Zone ${zoneIdx + 1}: Fetching pincodes for ${cityNames.length} cities`);
+                    const allLocations = await queryRunner.manager.find(Location, {
+                      where: {
+                        state: zone.state.toUpperCase(),
+                        city: In(cityNames),
+                      },
+                      select: ['pincode', 'city'],
+                    });
+                    this.logger.log(`[PERF] Store ${index + 1} Zone ${zoneIdx + 1}: Location query completed in ${Date.now() - locationQueryStart}ms (found ${allLocations.length} locations)`);
+                    
+                    // Group pincodes by city
+                    const locationsByCity = new Map<string, Set<string>>();
+                    for (const loc of allLocations) {
+                      const cityKey = loc.city.toUpperCase();
+                      if (!locationsByCity.has(cityKey)) {
+                        locationsByCity.set(cityKey, new Set<string>());
+                      }
+                      locationsByCity.get(cityKey)!.add(loc.pincode);
+                    }
+                    
+                    // Build citiesPincodes map from batched results
+                    for (const city of citiesWithoutPincodes) {
+                      const cityKey = city.name.toUpperCase();
+                      citiesPincodes[city.name] = locationsByCity.has(cityKey)
+                        ? Array.from(locationsByCity.get(cityKey)!)
+                        : [];
+                    }
+                  }
+
+                  const cityEntities = zone.cities.map((city) =>
+                    queryRunner.manager.create(StoreConfigZoneCity, {
+                      name: city.name,
+                      pincodes: city.pincodes || citiesPincodes[city.name] || [],
+                      charge_mode: city.charge_mode || 'FREE',
+                      fixed_charge: city.fixed_charge || 0,
+                      zone: zoneEntity,
+                    }),
+                  );
+                  zoneEntity.cities = cityEntities;
+                }
+
+                this.logger.log(`[PERF] Store ${index + 1} Zone ${zoneIdx + 1}: Zone entity created in ${Date.now() - singleZoneStart}ms`);
+                return zoneEntity;
+              }),
+            );
+            // Save zones in batch (cities will be cascade saved)
+            const zoneSaveStart = Date.now();
+            await queryRunner.manager.save(zoneEntities);
+            this.logger.log(`[PERF] Store ${index + 1}: All zones saved in ${Date.now() - zoneSaveStart}ms`);
+            this.logger.log(`[PERF] Store ${index + 1}: Total zone processing time: ${Date.now() - zoneProcessingStart}ms`);
+          }
 
           // Link config to store
           store.config = storeConfig;
-          await queryRunner.manager.save(store);
+          // Don't save store here - will save once at the end with all relations
+          this.logger.log(`[PERF] Store ${index + 1}: Total config creation (from DTO) completed in ${Date.now() - configStart}ms`);
         }
         else {
+          this.logger.log(`[PERF] Store ${index + 1}: Starting default config creation`);
           const config: any = {};
           if (isFoodStore || isGroceryStore) {
             config.is_ondc_enabled = false;
@@ -499,15 +654,20 @@ export class StoresService {
             ...config,
             store,
           });
+          const defaultConfigSaveStart = Date.now();
           await queryRunner.manager.save(storeConfig);
+          this.logger.log(`[PERF] Store ${index + 1}: Default StoreConfig saved in ${Date.now() - defaultConfigSaveStart}ms`);
 
           // Link config to store
           store.config = storeConfig;
-          await queryRunner.manager.save(store);
+          // Don't save store here - will save once at the end with all relations
+          this.logger.log(`[PERF] Store ${index + 1}: Total default config creation completed in ${Date.now() - configStart}ms`);
         }
 
         // Add Product Timings after storeConfig is saved (config must exist)
         if (store.config && isFoodStore) {
+          const productTimingsStart = Date.now();
+          this.logger.log(`[PERF] Store ${index + 1}: Starting product timings creation`);
           const defaultProductTimings = [
             {
               name: 'Breakfast',
@@ -530,30 +690,26 @@ export class StoresService {
               end_time: '22:00',
             },
           ];
-          const productTimings = defaultProductTimings.map((timing) =>
-            queryRunner.manager.create(StoreConfigProductTimings, {
-              ...timing,
-              config: store.config,
-            }),
+          // OPTIMIZED: Use bulk insert for better performance
+          await BulkInsertUtil.bulkInsertProductTimings(
+            queryRunner.manager,
+            store.config.id,
+            defaultProductTimings,
           );
-          await queryRunner.manager.save(productTimings);
+          this.logger.log(`[PERF] Store ${index + 1}: ProductTimings bulk inserted in ${Date.now() - productTimingsStart}ms (${defaultProductTimings.length} timings)`);
         }
 
-        if (files?.length) {
-          const fileFields = ['logo'];
+        // NOTE: File uploads moved outside transaction to avoid blocking
+        // Files will be uploaded after transaction commit and stores updated
 
-          for (const file of files) {
-            if (fileFields.includes(file.fieldname)) {
-              const filePath = await this.saveFile(file, store.id, 'logo');
-              store.logo = filePath;
-            }
-          }
-
-        }
+        // Save store once with all relations set (final save)
+        const finalSaveStart = Date.now();
         const savedStore = await queryRunner.manager.save(store);
+        this.logger.log(`[PERF] Store ${index + 1} final save completed in ${Date.now() - finalSaveStart}ms`);
+        this.logger.log(`[PERF] Store ${index + 1} TOTAL creation time: ${Date.now() - storeCreateStart}ms`);
         createdStores.push(savedStore);
 
-        // user creation and store mapping
+        // user creation and store mapping - collect for batch save
         if (!existingUser && index === 0) {
           const { user, plain } = await this.createStoreUser(
             store,
@@ -562,36 +718,97 @@ export class StoresService {
           adminStoreUser = user;
           plainPassword = plain;
 
-          // Map the newly created user to the store
+          // Map the newly created user to the store (collect for batch save)
           const userStore = queryRunner.manager.create(UserStore, { user: adminStoreUser, store: store });
-          await queryRunner.manager.save(userStore);
+          userStoreMappings.push(userStore);
         } else if (!existingUser && index > 0) {
           const userStore = queryRunner.manager.create(UserStore, { user: adminStoreUser!, store: store });
-          await queryRunner.manager.save(userStore);
+          userStoreMappings.push(userStore);
         }
         else if (existingUser) {
-          // Create userStore mapping for store owner
+          // Create userStore mapping for store owner (collect for batch save)
           const userStore = queryRunner.manager.create(UserStore, { user: existingUser, store: store });
-          await queryRunner.manager.save(userStore);
+          userStoreMappings.push(userStore);
 
           // If the store is created by an admin, also map the admin to the store
-          if (existingUser.id !== user.id && user.roles?.includes(3)) {
-            const userData = await queryRunner.manager.findOne(User, { where: { id: user.id } });
-            if (userData) {
-
-              const userPermissions = await queryRunner.manager.findOne(Role, { where: { id: user.roles[0].id } });
-
-              const storePermissions = (userPermissions?.permissions as any)?.stores?.create || false;
-              if (storePermissions) {
-                const adminUserStore = queryRunner.manager.create(UserStore, { user: userData, store: store });
-                await queryRunner.manager.save(adminUserStore);
-              }
-            }
+          // Use pre-fetched user data and permissions (fetched before loop)
+          if (existingUser.id !== user.id && adminUserData && adminStorePermissions) {
+            const adminUserStore = queryRunner.manager.create(UserStore, { 
+              user: adminUserData, 
+              store: store 
+            });
+            userStoreMappings.push(adminUserStore);
           }
         }
       }
 
+      // Batch save all UserStore mappings at once (reduces database round trips)
+      const userStoreSaveStart = Date.now();
+      if (userStoreMappings.length > 0) {
+        await queryRunner.manager.save(UserStore, userStoreMappings);
+        this.logger.log(`[PERF] UserStore batch save completed in ${Date.now() - userStoreSaveStart}ms (${userStoreMappings.length} mappings)`);
+      }
+
+      const commitStart = Date.now();
       await queryRunner.commitTransaction();
+      this.logger.log(`[PERF] Transaction committed in ${Date.now() - commitStart}ms`);
+      this.logger.log(`[PERF] Total transaction time: ${Date.now() - storeLoopStart}ms`);
+
+      // OPTIMIZED: Don't reload stores - use existing entities with relations already set
+      // This avoids the expensive reload query that loads unnecessary nested relations
+      // The stores already have all necessary relations from the transaction
+      const reloadStart = Date.now();
+      this.logger.log(`[PERF] Starting store reload/validation for ${createdStores.length} store(s)`);
+      
+      // Only reload if we need to ensure relations are loaded, but use query builder to control what's loaded
+      const validStores = await Promise.all(
+        createdStores.map(async (store, idx) => {
+          const singleReloadStart = Date.now();
+          // Use query builder to explicitly control loaded relations and avoid nested eager loading
+          const reloadedStore = await this.storeRepository
+            .createQueryBuilder('store')
+            .leftJoinAndSelect('store.category', 'category')
+            .leftJoinAndSelect('store.address', 'address')
+            .leftJoinAndSelect('store.bankDetail', 'bankDetail')
+            .leftJoinAndSelect('store.timing', 'timing')
+            .leftJoinAndSelect('store.config', 'config')
+            .leftJoinAndSelect('store.deliveryType', 'deliveryType')
+            .where('store.id = :id', { id: store.id })
+            .getOne();
+          
+          this.logger.log(`[PERF] Store ${idx + 1} reload completed in ${Date.now() - singleReloadStart}ms`);
+          return reloadedStore;
+        })
+      );
+      
+      this.logger.log(`[PERF] All stores reloaded in ${Date.now() - reloadStart}ms`);
+      
+      // Filter out any null stores (shouldn't happen, but safety check)
+      const filteredStores = validStores.filter((store): store is Store => store !== null);
+
+      // File uploads moved outside transaction to avoid blocking
+      // Upload files asynchronously after transaction commit
+      // Files are typically for the main store (first store)
+      if (files?.length && filteredStores.length > 0) {
+        const fileFields = ['logo'];
+        setImmediate(async () => {
+          try {
+            // Upload files for the first store (main store) only
+            // If you need files for multiple stores, handle separately
+            const mainStore = filteredStores[0];
+            for (const file of files) {
+              if (fileFields.includes(file.fieldname)) {
+                const filePath = await this.saveFile(file, mainStore.id, 'logo');
+                // Update store with file path in a separate operation
+                await this.storeRepository.update(mainStore.id, { logo: filePath });
+              }
+            }
+          } catch (error) {
+            console.error('Error uploading files after store creation:', error);
+            // Log error but don't fail the request - stores are already created
+          }
+        });
+      }
 
       const storeLocations = addresses?.map(s =>
         [s.address3, s.city, s.state].filter(Boolean).join(', ')
@@ -599,25 +816,35 @@ export class StoresService {
 
       const baseUrl = orgCode === 'valar' ? `${process.env.VALAR_FRONTEND_URL}` : `${process.env.TAZTY_FRONTEND_URL}`;
       setImmediate(() => {
-        this.mailService
-          .storeCreation(createStoreDto.owner_email, {
-            orgCode: createdStores[0].organization_code,
-            store: {
-              name: createdStores[0].name,
-              category: createdStores[0].category.name,
-              locations: storeLocations,
-              created_at: createdStores[0].created_at.toLocaleDateString('en-GB'),
-              baseUrl: baseUrl,
-              email: createStoreDto.owner_email,
-              password: plainPassword,
-            },
-          })
-          .catch((err) => {
-            console.error('Error sending store creation email:', err.message);
-          });
+        if (filteredStores[0]?.category?.name) {
+          this.mailService
+            .storeCreation(createStoreDto.owner_email, {
+              orgCode: filteredStores[0].organization_code,
+              store: {
+                name: filteredStores[0].name,
+                category: filteredStores[0].category.name,
+                locations: storeLocations,
+                created_at: filteredStores[0].created_at.toLocaleDateString('en-GB'),
+                baseUrl: baseUrl,
+                email: createStoreDto.owner_email,
+                password: plainPassword,
+              },
+            })
+            .catch((err) => {
+              console.error('Error sending store creation email:', err.message);
+            });
+        }
       });
 
-      return new ResponseDto(true, 'Stores created successfully', 200, { stores: createdStores });
+      // Clean store response to remove circular references and subcategories
+      const cleanStart = Date.now();
+      const cleanedStores = filteredStores.map(store => this.cleanStoreResponse(store));
+      this.logger.log(`[PERF] Store response cleaning completed in ${Date.now() - cleanStart}ms`);
+      
+      const totalTime = Date.now() - startTime;
+      this.logger.log(`[PERF] ========== Store creation COMPLETED in ${totalTime}ms (${(totalTime / 1000).toFixed(2)}s) ==========`);
+      
+      return new ResponseDto(true, 'Stores created successfully', 200, { stores: cleanedStores });
     } catch (error) {
       if (queryRunner.isTransactionActive) {
         await queryRunner.rollbackTransaction();
@@ -873,13 +1100,13 @@ export class StoresService {
             );
             await queryRunner.manager.save(storeHolidays);
           }
-        }else{
+        } else {
           const timings: any = {};
           const available_days = [1, 2, 3, 4, 5, 6, 7];
           if (isFoodStore) {
             timings.opening_time = '07:00';
             timings.closing_time = '22:00';
-          }else{
+          } else {
             timings.opening_time = '06:00';
             timings.closing_time = '23:00';
           }
@@ -1018,7 +1245,7 @@ export class StoresService {
           // Link config to store
           store.config = storeConfig;
           await queryRunner.manager.save(store);
-        }else {
+        } else {
           const config: any = {};
           if (isFoodStore || isGroceryStore) {
             config.is_ondc_enabled = false;
@@ -1346,9 +1573,29 @@ export class StoresService {
       return new ResponseDto(true, 'No stores found', 200, []);
     }
 
+    const storeIds = results.map(s => s.id);
+
+    const reviewMap = new Map<number, { count: number; avg: number }>();
+
+    const rawReviews: any = await this.reviewRepository
+      .createQueryBuilder('r')
+      .select('r.store_id', 'store_id')
+      .addSelect('COUNT(r.id)', 'count')
+      .addSelect('AVG(r.rating)', 'avg')
+      .where('r.store_id IN (:...ids)', { ids: storeIds })
+      .groupBy('r.store_id')
+      .getRawMany();
+
+    for (const r of rawReviews) {
+      reviewMap.set(Number(r.store_id), {
+        count: Number(r.count),
+        avg: Number(r.avg),
+      });
+    }
+
     const storeList = group
       ? DtoFactory.storeBasicDtoArray(results)
-      : DtoFactory.storeListDtoArray(results);
+      : DtoFactory.storeListDtoArray(results, reviewMap);
 
     // Fetch store states for all stores
     const storesWithState = await Promise.all(
@@ -1483,6 +1730,18 @@ export class StoresService {
       console.warn(`Failed to fetch store state for store ${id}: ${error.message}`);
     }
 
+    const review = await this.reviewRepository
+      .createQueryBuilder("review")
+      .select("review.store_id", "store_id")
+      .addSelect("COUNT(review.id)", "count")
+      .addSelect("AVG(review.rating)", "avg")
+      .where("review.store_id = :storeId", { storeId: id })
+      .groupBy("review.store_id")
+      .getRawOne();
+
+    const review_count = review ? Number(review.count) : 0;
+    const average_rating = review ? Number(review.avg) : null;
+
     return new ResponseDto(
       true,
       'Store retrieved successfully',
@@ -1490,6 +1749,8 @@ export class StoresService {
       {
         ...storeDetails,
         operational_state: operationalState,
+        review_count,
+        average_rating
       },
     );
   }
@@ -1579,6 +1840,10 @@ export class StoresService {
           Object.assign(store.address, updateStoreDto.address);
         }
         await this.storeAddressRepository.save(store.address);
+      }
+
+      if (updateStoreDto.fssai_no) {
+        store.fssai_no = updateStoreDto.fssai_no
       }
 
       // Update Config
@@ -1820,7 +2085,6 @@ export class StoresService {
         await this.storeRepository.save(store);
       }
 
-      // Handle File Uploads
       if (files?.length) {
         const fileFields = ['logo'];
         const kycDocumentFields = [
@@ -1831,33 +2095,92 @@ export class StoresService {
           'owner_pan_card',
           'store_front_image',
         ];
+
         const allowedMimeTypes = ['image/jpeg', 'image/png', 'application/pdf'];
         const maxFileSize = 2 * 1024 * 1024;
 
-        const kycDocument =
-          store.kycDocument ||
-          this.storeKYCDocumentRepository.create({});
+        let kycDocument;
+
+        if (store.store_role === 'branch' && store.parent_store_id) {
+          const parent = await this.storeRepository.findOne({
+            where: { id: store.parent_store_id },
+            relations: ['kycDocument'],
+          });
+
+          if (parent?.kycDocument) {
+            kycDocument = parent.kycDocument;
+          }
+        }
+
+        if (!kycDocument && store.kycDocument) {
+          kycDocument = store.kycDocument;
+        }
+
+        if (!kycDocument) {
+          kycDocument = this.storeKYCDocumentRepository.create({});
+          await this.storeKYCDocumentRepository.save(kycDocument);
+
+          store.kycDocument = kycDocument;
+          await this.storeRepository.save(store);
+
+          await this.dataSource.transaction(async (manager) => {
+
+            store.kycDocument = kycDocument;
+            await manager.save(store);
+
+            if (store.store_role === 'main') {
+              const branches = await manager.find(Store, {
+                where: { parent_store_id: store.id },
+              });
+
+              for (const branch of branches) {
+                branch.kycDocument = kycDocument;
+                await manager.save(branch);
+              }
+
+              return;
+            }
+
+            if (store.store_role === 'branch' && store.parent_store_id) {
+              const parent = await manager.findOne(Store, {
+                where: { id: store.parent_store_id },
+              });
+
+              if (parent) {
+                parent.kycDocument = kycDocument;
+                await manager.save(parent);
+
+                const siblings = await manager.find(Store, {
+                  where: { parent_store_id: store.parent_store_id },
+                });
+
+                for (const sibling of siblings) {
+                  sibling.kycDocument = kycDocument;
+                  await manager.save(sibling);
+                }
+              }
+            }
+          });
+        }
 
         for (const file of files) {
           if (fileFields.includes(file.fieldname)) {
             store.logo = await this.saveFile(file, store.id, 'logo');
-          } else if (file.fieldname.startsWith('kycDocument[')) {
-            if (
-              !allowedMimeTypes.includes(file.mimetype) ||
-              file.size > maxFileSize
-            ) {
+            continue;
+          }
+
+          if (file.fieldname.startsWith('kycDocument[')) {
+            if (!allowedMimeTypes.includes(file.mimetype) || file.size > maxFileSize) {
               throw new BadRequestException(
-                new ResponseDto(
-                  false,
-                  'Attached files must be jpg, png, or pdf under 2MB.',
-                  400,
-                ),
+                new ResponseDto(false, 'Files must be jpg, png, or pdf under 2MB.', 400),
               );
             }
 
             const match = file.fieldname.match(/kycDocument\[(.+?)\]/);
-            if (match && kycDocumentFields.includes(match[1])) {
-              kycDocument[match[1]] = await this.saveFile(
+            const field = match?.[1];
+
+            if (field && kycDocumentFields.includes(field)) {
+              kycDocument[field] = await this.saveFile(
                 file,
                 store.id,
                 'kyc-documents',
@@ -1866,12 +2189,25 @@ export class StoresService {
           }
         }
 
-        if (!store.kycDocument) {
-          store.kycDocument = kycDocument;
-        }
-
         await this.storeKYCDocumentRepository.save(kycDocument);
         await this.storeRepository.save(store);
+      }
+
+      const isKyc =
+        updateStoreDto.is_kyc_verified === true;
+
+      if (isKyc && store.store_role === 'main') {
+        store.is_kyc_verified = true;
+        await this.storeRepository.save(store);
+
+        const branches = await this.storeRepository.find({
+          where: { parent_store_id: store.id },
+        });
+
+        for (const branch of branches) {
+          branch.is_kyc_verified = true;
+          await this.storeRepository.save(branch);
+        }
       }
 
       // return this.findOne(store.id);
@@ -2040,6 +2376,75 @@ export class StoresService {
     const phone_numbers = owner_phone_number.map((item) => item.owner_phone_number);
 
     return new ResponseDto(true, 'Phone numbers found', 200, phone_numbers);
+  }
+
+  /**
+   * Clean store response to remove circular references and exclude subcategories
+   * - Removes store property from config and timing (circular reference)
+   * - Removes productCategories (subcategories) from store response
+   * - Cleans category to avoid nested productCategories
+   */
+  private cleanStoreResponse(store: any): any {
+    // Clone store to avoid mutating original
+    const cleaned: any = { ...store };
+
+    // Remove productCategories (subcategories) from store
+    if (cleaned.productCategories) {
+      delete cleaned.productCategories;
+    }
+
+    // Clean config to remove circular reference (store property)
+    if (cleaned.config) {
+      const { store: configStore, ...configWithoutStore } = cleaned.config;
+      cleaned.config = configWithoutStore;
+    }
+
+    // Clean timing to remove circular reference (store property)
+    if (cleaned.timing) {
+      const { store: timingStore, ...timingWithoutStore } = cleaned.timing;
+      cleaned.timing = timingWithoutStore;
+    }
+
+    // Clean category - only return id, name, description, and icon
+    if (cleaned.category) {
+      cleaned.category = {
+        id: cleaned.category.id,
+        name: cleaned.category.name,
+        description: cleaned.category.description,
+        icon: cleaned.category.icon,
+      };
+    }
+
+    // Clean other relations that might have circular references
+    if (cleaned.address && cleaned.address.store) {
+      delete cleaned.address.store;
+    }
+
+    if (cleaned.bankDetail && cleaned.bankDetail.stores) {
+      delete cleaned.bankDetail.stores;
+    }
+
+    if (cleaned.deliveryType && cleaned.deliveryType.store) {
+      delete cleaned.deliveryType.store;
+    }
+
+    // Clean nested config zones if they exist
+    if (cleaned.config?.zones) {
+      cleaned.config.zones = cleaned.config.zones.map((zone: any) => {
+        const { config: zoneConfig, ...zoneWithoutConfig } = zone;
+        return zoneWithoutConfig;
+      });
+    }
+
+    // Clean nested config productTimings if they exist
+    if (cleaned.config?.productTimings) {
+      cleaned.config.productTimings = cleaned.config.productTimings.map((timing: any) => {
+        const { config: timingConfig, products, ...timingWithoutConfig } = timing;
+        return timingWithoutConfig;
+      });
+    }
+
+    return cleaned;
   }
 
 }

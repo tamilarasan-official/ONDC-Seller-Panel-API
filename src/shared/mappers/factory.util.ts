@@ -71,32 +71,32 @@ export class DtoFactory {
     dto.phone_number = store.address?.phone_number;
     dto.email = store.address?.email;
     dto.status = store.status;
-    if(store.status === 'pending') {
-      if(store.is_kyc_verified) {
+    if (store.status === 'pending') {
+      if (store.is_kyc_verified) {
         dto.status_description = "KYC verified";
-      }else{
+      } else {
         dto.status_description = "KYC verification pending";
       }
-      if(store.logo) {
+      if (store.logo) {
         dto.status_description += " and Logo uploaded";
-      }else{
+      } else {
         dto.status_description += " and Logo not uploaded";
       }
       dto.buyer_app_visibility = false;
     }
-    else if(store.status === 'active') {
+    else if (store.status === 'active') {
       dto.status_description = "Store is Active";
-      if(store.config?.is_ondc_enabled) {
+      if (store.config?.is_ondc_enabled) {
         dto.buyer_app_visibility = true;
-      }else{
+      } else {
         dto.buyer_app_visibility = false;
       }
     }
-    else if(store.status === 'inactive') {
+    else if (store.status === 'inactive') {
       dto.status_description = "Store is Inactive";
       dto.buyer_app_visibility = false;
     }
-    else{
+    else {
       dto.status_description = "";
       dto.buyer_app_visibility = false;
     }
@@ -105,14 +105,31 @@ export class DtoFactory {
     dto.location_type = store.location_type;
     dto.store_role = store.store_role;
     dto.food_type = store.food_type || '';
-    if(store.store_role === 'branch') {
+    if (store.store_role === 'branch') {
       dto.parent_store_id = store.parent_store?.id || 0;
     }
     return dto;
   }
 
-  static storeListDtoArray(stores: Store[]): StoreListResponseDto[] {
-    return stores.map((store) => this.storeListDto(store));
+  static storeListDtoArray(
+    stores: Store[],
+    reviewMap?: Map<number, { count: number; avg: number }>
+  ): StoreListResponseDto[] {
+
+    return stores.map((store) => {
+      const dto = this.storeListDto(store);
+
+      if (reviewMap && reviewMap.has(store.id)) {
+        const review = reviewMap.get(store.id);
+        dto.review_count = review?.count;
+        dto.average_rating = review?.avg;
+      } else {
+        dto.review_count = 0;
+        dto.average_rating = null;
+      }
+
+      return dto;
+    });
   }
 
   static storeBasicDto(store: Store): StoreBasicResponseDto {
@@ -144,6 +161,8 @@ export class DtoFactory {
       variants: product.variants.map((variant) =>
         this.productVariantListDto(variant),
       ),
+      review_count: 0,
+      average_rating: null,
     };
   }
 
@@ -176,8 +195,24 @@ export class DtoFactory {
     };
   }
 
-  static productListDtoArray(products: Product[]): ProductListResponseDto[] {
-    return products.map((product) => this.productListDto(product));
+  // static productListDtoArray(products: Product[]): ProductListResponseDto[] {
+  //   return products.map((product) => this.productListDto(product));
+  // }
+
+  static productListDtoArray(
+    products: Product[],
+    reviewMap?: Map<number, { count: number; avg: number }>
+  ) {
+    return products.map((product) => {
+      const dto = this.productListDto(product);
+
+      const review = reviewMap?.get(product.id);
+
+      dto.review_count = review?.count ?? 0;
+      dto.average_rating = review?.avg ?? null;
+
+      return dto;
+    });
   }
 
   static productIdDto(product: Product): ProductIdResponseDto {
@@ -265,6 +300,7 @@ export class DtoFactory {
       discount_amount: order.discount_amount,
       sub_total: order.sub_total,
       shipping_charge: order.shipping_charge,
+      tip_amount: order.tip_amount || 0,
       cgst: order.cgst,
       sgst: order.sgst,
       igst: order.igst,
@@ -341,6 +377,7 @@ export class DtoFactory {
       discount_amount: order.discount_amount,
       sub_total: order.sub_total,
       shipping_charge: order.shipping_charge,
+      tip_amount: order.tip_amount || 0,
       cgst: order.cgst,
       sgst: order.sgst,
       igst: order.igst,
@@ -432,6 +469,27 @@ export class DtoFactory {
     const invoiceItems = invoice.invoice_items || [];
     const { summary } = await this.itemPriceCalculation(invoiceItems);
 
+    // Use stored tip_amount and shipping_charge if available (preferred for performance)
+    // Fallback to calculation for backward compatibility with existing invoices
+    let shippingCharge: number;
+    let tipAmount: number;
+
+    if (invoice.shipping_charge !== undefined && invoice.tip_amount !== undefined) {
+      // Use stored values (new invoices)
+      shippingCharge = Number(invoice.shipping_charge) || 0;
+      tipAmount = Number(invoice.tip_amount) || 0;
+    } else {
+      // Calculate dynamically (backward compatibility for old invoices without stored values)
+      const charges = await this.calculateOrderLevelCharges(invoice);
+      shippingCharge = charges.shippingCharge;
+      tipAmount = charges.tipAmount;
+    }
+
+    // Calculate total amount including order-level charges
+    const totalAmount = Math.round(
+      (summary.total + shippingCharge + tipAmount) * 100
+    ) / 100;
+
     return {
       id: invoice.id,
       order_id: invoice.order.id,
@@ -455,7 +513,9 @@ export class DtoFactory {
       discount_amount: summary.discount_total,
       cgst: summary.cgst,
       sgst: summary.sgst,
-      total_amount: summary.total,
+      shipping_charge: shippingCharge,
+      tip_amount: tipAmount,
+      total_amount: totalAmount,
       cancel_reason: await this.orderCancelReasonDto(invoice.cancel_reason),
       items: await Promise.all(
         invoiceItems.map((item) => this.invoiceItemDto(item)),
@@ -464,6 +524,9 @@ export class DtoFactory {
       is_from_buyer: invoice.is_from_buyer,
       timeline: this.auditLogDtoArray(invoice.order.timeline),
       preparation_time: invoice.preparation_time,
+      delivery_reference_id: invoice.delivery_reference_id,
+      tracking_id: invoice.tracking_id,
+      agent_details: invoice.agent_details,
     };
   }
 
@@ -479,6 +542,27 @@ export class DtoFactory {
     const invoiceItems = invoice.invoice_items || [];
     const { summary } = await this.itemPriceCalculation(invoiceItems);
 
+    // Use stored tip_amount and shipping_charge if available (preferred for performance)
+    // Fallback to calculation for backward compatibility with existing invoices
+    let shippingCharge: number;
+    let tipAmount: number;
+
+    if (invoice.shipping_charge !== undefined && invoice.tip_amount !== undefined) {
+      // Use stored values (new invoices)
+      shippingCharge = Number(invoice.shipping_charge) || 0;
+      tipAmount = Number(invoice.tip_amount) || 0;
+    } else {
+      // Calculate dynamically (backward compatibility for old invoices without stored values)
+      const charges = await this.calculateOrderLevelCharges(invoice);
+      shippingCharge = charges.shippingCharge;
+      tipAmount = charges.tipAmount;
+    }
+
+    // Calculate total amount including order-level charges
+    const totalAmount = Math.round(
+      (summary.total + shippingCharge + tipAmount) * 100
+    ) / 100;
+
     return {
       id: invoice.id,
       order_id: invoice.order.id,
@@ -486,12 +570,14 @@ export class DtoFactory {
       invoice_date: invoice.created_at,
       status: invoice.status,
       type: invoice.type,
-      instructions:invoice?.order?.instructions,
+      instructions: invoice?.order?.instructions,
       sub_total: summary.sub_total,
       tax_amount: summary.total_tax,
       discount_amount: summary.discount_total,
       cgst: summary.cgst,
       sgst: summary.sgst,
+      shipping_charge: shippingCharge,
+      tip_amount: tipAmount,
       items: await Promise.all(invoiceItems.map((item) => this.invoiceItemDto(item))),
       customer: {
         id: invoice.order.customer.id,
@@ -501,9 +587,12 @@ export class DtoFactory {
       },
       shipping_address: invoice.order.shipping_address_snapshot,
       billing_address: invoice.order.billing_address_snapshot,
-      total_amount: summary.total,
+      total_amount: totalAmount,
       cancel_reason: this.orderCancelReasonDto(invoice.cancel_reason),
       preparation_time: invoice.preparation_time,
+      delivery_reference_id: invoice.delivery_reference_id,
+      tracking_id: invoice.tracking_id,
+      agent_details: invoice.agent_details,
     };
   }
 
@@ -637,6 +726,58 @@ export class DtoFactory {
     };
   }
 
+  /**
+   * Calculate order-level charges (shipping_charge and tip_amount) based on Approach 1:
+   * - CANCEL invoices: Always include tip/shipping (cancellation happens before billing)
+   * - BILL invoices: Include tip/shipping only if no other invoices (bill or cancel) exist
+   * - RETURN invoices: Never include tip/shipping (returns happen after billing)
+   */
+  static async calculateOrderLevelCharges(invoice: Invoice): Promise<{ shippingCharge: number; tipAmount: number }> {
+    // Safety check: ensure order exists
+    if (!invoice.order) {
+      return { shippingCharge: 0, tipAmount: 0 };
+    }
+
+    const order = invoice.order;
+    const orderInvoices = order.invoices || [];
+    
+    // RETURN invoices: Never include tip/shipping (returns happen after billing)
+    if (invoice.type === 'return') {
+      return { shippingCharge: 0, tipAmount: 0 };
+    }
+
+    // CANCEL invoices: Always include tip/shipping (cancellation happens before billing)
+    if (invoice.type === 'cancel') {
+      const shippingCharge = Number(order.shipping_charge) || 0;
+      const tipAmount = Number(order.tip_amount) || 0;
+      return { 
+        shippingCharge: Math.round(shippingCharge * 100) / 100, 
+        tipAmount: Math.round(tipAmount * 100) / 100 
+      };
+    }
+
+    // BILL invoices: Include tip/shipping only if this is the first invoice
+    // Check if any other invoices (bill or cancel) exist for this order
+    // Filter by ID to exclude current invoice (handle case where invoice.id might be undefined)
+    const otherInvoices = orderInvoices.filter(inv => 
+      invoice.id && inv.id && inv.id !== invoice.id && (inv.type === 'bill' || inv.type === 'cancel')
+    );
+    
+    // If other invoices (bill or cancel) exist, this BILL invoice shouldn't get tip/shipping
+    // This ensures only the first invoice gets the order-level charges
+    if (otherInvoices.length > 0) {
+      return { shippingCharge: 0, tipAmount: 0 };
+    }
+
+    // This is the first invoice (no other bill or cancel invoices exist), include full tip/shipping
+    const shippingCharge = Number(order.shipping_charge) || 0;
+    const tipAmount = Number(order.tip_amount) || 0;
+    return { 
+      shippingCharge: Math.round(shippingCharge * 100) / 100, 
+      tipAmount: Math.round(tipAmount * 100) / 100 
+    };
+  }
+
   static roleDto(role: Role): RoleResponseDto {
     return {
       id: role.id,
@@ -668,6 +809,7 @@ export class DtoFactory {
           .filter((store) => store !== undefined && store !== null),
       ),
       status: user.status,
+      last_login_at: user.last_login_at
     };
   }
 

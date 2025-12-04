@@ -37,6 +37,8 @@ export class InvoiceResponseDto {
   discount_amount: number;
   cgst: number;
   sgst: number;
+  shipping_charge: number;
+  tip_amount: number;
   total_amount: number;
   cancel_reason?: OrderCancelReasonResponseDto | null;
   items: InvoiceItemResponseDto[];
@@ -44,6 +46,9 @@ export class InvoiceResponseDto {
   is_from_buyer: boolean;
   timeline: AuditLogResponseDto[];
   preparation_time?: string;
+  delivery_reference_id?: string;
+  tracking_id?: string;
+  agent_details?: any;
 }
 
 export class InvoiceItemResponseDto {
@@ -84,7 +89,12 @@ export class InvoiceListResponseDto {
   discount_amount: number;
   cgst: number;
   sgst: number;
+  shipping_charge: number;
+  tip_amount: number;
   items: InvoiceItemResponseDto[];
   cancel_reason?: OrderCancelReasonResponseDto | null;
   preparation_time?: string;
+  delivery_reference_id?: string;
+  tracking_id?: string;
+  agent_details?: any;
 }

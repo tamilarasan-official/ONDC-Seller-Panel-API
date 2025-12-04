@@ -36,9 +36,12 @@ import { StoreEventsPublisher } from './publishers/store-events.publisher';
 import { StoreOutboxService } from './outbox/store-outbox.service';
 import { StoreStateSchedulerWorker } from './schedulers/store-state-scheduler.worker';
 import { StoreWebhookOutboxWorker } from './schedulers/store-webhook-outbox.worker';
+import { Review } from 'src/reviews/entities/review.entity';
+import { WorkerDatabaseModule } from './database/worker-database.module';
 
 @Module({
   imports: [
+    WorkerDatabaseModule, // Import worker database module for separate connection pool
     TypeOrmModule.forFeature([
       Category,
       Store,
@@ -65,7 +68,13 @@ import { StoreWebhookOutboxWorker } from './schedulers/store-webhook-outbox.work
       StoreOperationalState,
       StoreOutboxEvent,
       StoreWebhookOutbox,
+      Review
     ]),
+    // Register worker entities with worker connection
+    TypeOrmModule.forFeature(
+      [StoreOperationalState, StoreWebhookOutbox],
+      'worker', // Use worker connection for these entities
+    ),
     UsersModule,
   ],
   controllers: [StoresController, StoreStateController],

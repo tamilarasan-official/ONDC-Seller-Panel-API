@@ -899,8 +899,11 @@ export class DashboardService {
         `COUNT(CASE WHEN o.status = 'pending' THEN 1 END) as total_pending_orders`,
         `COUNT(CASE WHEN o.status = 'completed' THEN 1 END) as total_completed_orders`,
         `COUNT(CASE WHEN o.status = 'cancelled' THEN 1 END) as total_cancelled_orders`,
-        `SUM(o.total_amount) as revenue`,
-        `AVG(o.total_amount) as average_order_value`,
+        // Revenue excludes tip as it goes to delivery riders
+        `SUM(o.total_amount - COALESCE(o.tip_amount, 0)) as revenue`,
+        `AVG(o.total_amount - COALESCE(o.tip_amount, 0)) as average_order_value`,
+        // Track tips separately
+        `COALESCE(SUM(o.tip_amount), 0) as total_tips`,
       ])
       .getRawOne();
 
@@ -958,7 +961,8 @@ export class DashboardService {
       const revenueRows = await this.orderRepository
         .createQueryBuilder('o')
         .leftJoin('o.store', 'store')
-        .select([`${hourCase} as slot`, `SUM(o.total_amount) as total_revenue`])
+        // Revenue excludes tip as it goes to delivery riders
+        .select([`${hourCase} as slot`, `SUM(o.total_amount - COALESCE(o.tip_amount, 0)) as total_revenue`])
         .where('o.storeId = :storeId AND store.organization_code = :orgCode', { storeId, orgCode })
         .andWhere('o.created_at BETWEEN :from AND :to', { from, to })
         .andWhere('o.status = :status', { status: 'completed' })
@@ -1000,7 +1004,8 @@ export class DashboardService {
         .clone()
         .select([
           dateTruncFragments.select,
-          `SUM(o.total_amount) as revenue`,
+          // Revenue excludes tip as it goes to delivery riders
+          `SUM(o.total_amount - COALESCE(o.tip_amount, 0)) as revenue`,
         ])
         .groupBy(dateTruncFragments.groupBy)
         .orderBy(dateTruncFragments.orderBy, 'ASC')
@@ -1047,6 +1052,7 @@ export class DashboardService {
         total_cancelled_orders: Number(totals.total_cancelled_orders),
         revenue: Number(totals.revenue ?? 0),
         average_order_value: Number(totals.average_order_value ?? 0),
+        total_tips: Number(totals.total_tips ?? 0), // Tips go to delivery riders
       },
       product_totals: {
         total_products: Number(productTotals.total_products ?? 0),
@@ -1095,7 +1101,7 @@ export class DashboardService {
     return { start, end };
   }
 
-  async getKpiSummary(user: any, filter: string) {
+  async getKpiSummary(user: any, filter: string, orgCode?: string) {
     const allowedRoles = [1, 2];
 
     const hasAccess = user.roles.some((r: number) => allowedRoles.includes(r));
@@ -1106,28 +1112,31 @@ export class DashboardService {
 
     const { start, end } = await this.getDateRange(filter);
 
-    const total_restaurants = await this.storeRepository.count();
+    const total_restaurants = await this.storeRepository.count({ where: { organization_code: orgCode} });
 
-    const noKyc = await this.storeRepository.count({ where: { is_kyc_verified: false } });
+    const noKyc = await this.storeRepository.count({ where: { is_kyc_verified: false, organization_code: orgCode } });
     const noProducts = await this.storeRepository
       .createQueryBuilder('s')
       .leftJoin('s.products', 'p')
       .where('p.id IS NULL')
+      .andWhere('s.organization_code = :orgCode', { orgCode })
       .andWhere('s.is_kyc_verified = :kyc', { kyc: true })
       .getCount();
 
     const notEnabled = await this.storeRepository
       .createQueryBuilder('store')
       .leftJoin('store.config', 'config')
+      .where('store.organization_code = :orgCode', { orgCode })
       .where('config.is_ondc_enabled = :enabled', { enabled: false })
       .getCount();
 
-    const inactive_restaurants = await this.storeRepository.count({ where: { status: 'inactive' } });
+    const inactive_restaurants = await this.storeRepository.count({ where: { status: 'inactive', organization_code: orgCode } });
 
     const active_no_orders_stores = await this.storeRepository
       .createQueryBuilder('s')
       .leftJoin('s.orders', 'o')
       .where('s.status = :status', { status: 'active' })
+      .andWhere('s.organization_code = :orgCode', { orgCode })
       .andWhere('o.id IS NULL')
       .getCount();
 
@@ -1135,20 +1144,25 @@ export class DashboardService {
       .createQueryBuilder('s')
       .leftJoin('s.orders', 'o')
       .where('s.status = :status', { status: 'active' })
+      .andWhere('s.organization_code = :orgCode', { orgCode })
       .andWhere('o.id IS NOT NULL')
       .getCount();
 
     const orderStats = await this.orderRepository
       .createQueryBuilder('o')
       .leftJoin('o.order_items', 'oi')
+      .leftJoin('o.store', 's')
       .where('o.created_at BETWEEN :start AND :end', { start, end })
       .andWhere("o.status IN ('completed')")
+      .andWhere('s.organization_code = :orgCode', { orgCode })
       .select([
-        // GMV = item price + item GST + delivery
+        // GMV = item price + item GST + delivery (tip excluded as it goes to riders)
         'COALESCE(SUM(oi.total_price + oi.gst_price), 0) + COALESCE(SUM(o.shipping_charge), 0) AS total_gmv',
 
         'COUNT(DISTINCT o.id) AS total_orders',
         'SUM(o.shipping_charge) AS total_delivery',
+        // Track tips separately (tips go to delivery riders)
+        'COALESCE(SUM(o.tip_amount), 0) AS total_tips',
       ])
       .getRawOne();
 
@@ -1158,15 +1172,18 @@ export class DashboardService {
       .leftJoin('s.config', 'sc')
       .where('o.created_at BETWEEN :start AND :end', { start, end })
       .andWhere("o.status IN ('completed')")
+      .andWhere('s.organization_code = :orgCode', { orgCode })
       .select([
-        // total commission = SUM(order total * commission%)
-        'COALESCE(SUM((o.total_amount * sc.order_commission_percentage) / 100), 0) AS total_commission'
+        // total commission = SUM((order total - tip) * commission%)
+        // Tip excluded from commission as it goes to delivery riders
+        'COALESCE(SUM(((o.total_amount - COALESCE(o.tip_amount, 0)) * sc.order_commission_percentage) / 100), 0) AS total_commission'
       ])
       .getRawOne();
 
     const gmv = Number(orderStats?.total_gmv || 0);
     const orders = Number(orderStats?.total_orders || 0);
     const aov = orders > 0 ? gmv / orders : 0;
+    const totalTips = Number(orderStats?.total_tips || 0);
 
     const commission = Number(commissionStats?.total_commission || 0);
 
@@ -1184,6 +1201,7 @@ export class DashboardService {
     const top_seller_gmv = await this.storeRepository
       .createQueryBuilder('s')
       .leftJoin('s.orders', 'o')
+      .where('s.organization_code = :orgCode', { orgCode })
       .select('s.id', 'store_id')
       .addSelect('s.name', 'store_name')
       .addSelect('COALESCE(SUM(o.total_amount), 0)', 'gmv')
@@ -1197,6 +1215,7 @@ export class DashboardService {
       .leftJoin('o.store', 's')
       .where('o.created_at BETWEEN :start AND :end', { start, end })
       .andWhere("o.status IN ('completed')")
+      .andWhere('s.organization_code = :orgCode', { orgCode })
       .select('s.id', 'store_id')
       .addSelect('s.name', 'store_name')
       .addSelect('COUNT(o.id)', 'total_orders')
@@ -1209,6 +1228,7 @@ export class DashboardService {
       .createQueryBuilder('o')
       .innerJoin('o.store', 's')
       .select('s.id', 'store_id')
+      .where('s.organization_code = :orgCode', { orgCode })
       .addSelect('s.name', 'store_name')
       .addSelect(`SUM(CASE WHEN o.status = 'cancelled' THEN 1 ELSE 0 END)`, 'cancelled')
       .addSelect('COUNT(o.id)', 'total')
@@ -1223,6 +1243,7 @@ export class DashboardService {
       .createQueryBuilder('o')
       .innerJoin('o.store', 's')
       .select('s.id', 'store_id')
+      .where('s.organization_code = :orgCode', { orgCode })
       .addSelect('s.name', 'store_name')
       .addSelect(`SUM(CASE WHEN o.status = 'completed' THEN 1 ELSE 0 END)`, 'delivered')
       .addSelect('COUNT(o.id)', 'total')
@@ -1242,20 +1263,23 @@ export class DashboardService {
   FROM order_item oi
   INNER JOIN "order" o ON o.id = oi.order_id
   INNER JOIN store s ON s.id = o."storeId"
+  WHERE s.organization_code = $1
   GROUP BY s.id
   HAVING SUM(CASE WHEN o.created_at >= NOW() - INTERVAL '7 days' THEN oi.total_price ELSE 0 END)
         < SUM(CASE WHEN o.created_at >= NOW() - INTERVAL '30 days' THEN oi.total_price ELSE 0 END)
   ORDER BY gmv_7 ASC;
-`);
+`, [orgCode]);
 
     const profitability = await this.orderRepository
       .createQueryBuilder('o')
       .leftJoin('o.order_items', 'oi')
+      .leftJoin('o.store', 's')
       .leftJoin('oi.product', 'p')
       .select('p.id', 'product_id')
       .addSelect('p.name', 'product_name')
       .addSelect('COALESCE(SUM(oi.total_price + oi.gst_price), 0)', 'gmv')
       .where('o.status IN (:...statuses)', { statuses: ['completed'] })
+      .andWhere('s.organization_code = :orgCode', { orgCode })
       .groupBy('p.id')
       .addGroupBy('p.name')
       .orderBy('gmv', 'DESC')
@@ -1264,9 +1288,11 @@ export class DashboardService {
 
     const top_categories = await this.orderRepository
       .createQueryBuilder('o')
+      .leftJoin('o.store', 's')
       .innerJoin('o.order_items', 'oi')
       .innerJoin('oi.product', 'p')
       .innerJoin('p.category', 'c')
+      .where('s.organization_code = :orgCode', { orgCode })
       .select('c.id', 'category_id')
       .addSelect('c.name', 'category_name')
       .addSelect('SUM(oi.total_price)', 'gmv')
@@ -1277,8 +1303,10 @@ export class DashboardService {
 
     const cancel_order_rate = await this.orderRepository
       .createQueryBuilder('o')
+      .leftJoin('o.store', 's')
       .innerJoin('o.order_items', 'oi')
       .innerJoin('oi.product', 'p')
+      .where('s.organization_code = :orgCode', { orgCode })
       .select('p.id', 'product_id')
       .addSelect('p.name', 'product_name')
       .addSelect(`SUM(CASE WHEN o.status='cancelled' THEN 1 ELSE 0 END)`, 'cancelled')
@@ -1294,8 +1322,10 @@ export class DashboardService {
 
     const item_return_rate = await this.orderRepository
       .createQueryBuilder('o')
+      .leftJoin('o.store', 's')
       .innerJoin('o.order_items', 'oi')
       .innerJoin('oi.product', 'p')
+      .where('s.organization_code = :orgCode', { orgCode })
       .select('p.id', 'product_id')
       .addSelect('p.name', 'product_name')
       .addSelect('SUM(oi.returned_quantity)', 'returned')
@@ -1330,6 +1360,296 @@ export class DashboardService {
         aov,
         takeRate,
         netRevenue,
+      },
+      seller_product_performance: {
+        top_sellers: {
+          top_seller_gmv,
+          top_seller_order_count
+        },
+        under_performers: {
+          declining_trend,
+          high_cancel,
+          low_fulfill
+        },
+        top_products: {
+          top_categories,
+          profitability
+        },
+        cancel_order_rate,
+        item_return_rate
+      },
+    };
+  }
+
+  async getStoreAdminKpiSummary(user: any, filter: string, orgCode?: string) {
+    const allowedRoles = [3];
+
+    const hasAccess = user.roles.some((r: number) => allowedRoles.includes(r));
+
+    if (!hasAccess) {
+      throw new ForbiddenException('Only store admin users are allowed to access this dashboard');
+    }
+
+    const storeIds = user.stores;
+
+    const { start, end } = await this.getDateRange(filter);
+
+    const total_stores = await this.storeRepository.find({
+      where: { id: In(storeIds), organization_code: orgCode },
+      select: ['id', 'name', 'organization_code'],
+    });
+
+    const orgStoreIds = total_stores.map((store) => store.id);
+
+    const total_restaurants = orgStoreIds.length;
+
+    const noKyc = await this.storeRepository.count({ where: { id: In(orgStoreIds),  is_kyc_verified: false } });
+    const noProducts = await this.storeRepository
+      .createQueryBuilder('s')
+      .leftJoin('s.products', 'p')
+      .where('p.id IS NULL')
+      .andWhere('s.id IN (:...storeIds)', { storeIds: orgStoreIds })
+      .andWhere('s.is_kyc_verified = :kyc', { kyc: true })
+      .getCount();
+
+    const notEnabled = await this.storeRepository
+      .createQueryBuilder('store')
+      .leftJoin('store.config', 'config')
+      .where('config.is_ondc_enabled = :enabled', { enabled: false })
+      .andWhere('store.id IN (:...storeIds)', { storeIds: orgStoreIds })
+      .getCount();
+
+    const inactive_restaurants = await this.storeRepository.count({ where: { id: In(orgStoreIds), status: 'inactive' } });
+
+    const active_no_orders_stores = await this.storeRepository
+      .createQueryBuilder('s')
+      .leftJoin('s.orders', 'o')
+      .where('s.status = :status', { status: 'active' })
+      .andWhere('o.id IS NULL')
+      .andWhere('s.id IN (:...storeIds)', { storeIds: orgStoreIds })
+      .getCount();
+
+    const active_order_stores = await this.storeRepository
+      .createQueryBuilder('s')
+      .leftJoin('s.orders', 'o')
+      .where('s.status = :status', { status: 'active' })
+      .andWhere('o.id IS NOT NULL')
+      .andWhere('s.id IN (:...storeIds)', { storeIds: orgStoreIds })
+      .getCount();
+
+    const orderStats = await this.orderRepository
+      .createQueryBuilder('o')
+      .leftJoin('o.order_items', 'oi')
+      .where('o.created_at BETWEEN :start AND :end', { start, end })
+      .andWhere("o.status IN ('completed')")
+      .andWhere('o.storeId IN (:...storeIds)', { storeIds: orgStoreIds })
+      .select([
+        // GMV = item price + item GST + delivery (tip excluded as it goes to riders)
+        'COALESCE(SUM(oi.total_price + oi.gst_price), 0) + COALESCE(SUM(o.shipping_charge), 0) AS total_gmv',
+
+        'COUNT(DISTINCT o.id) AS total_orders',
+        'SUM(o.shipping_charge) AS total_delivery',
+        // Track tips separately (tips go to delivery riders)
+        'COALESCE(SUM(o.tip_amount), 0) AS total_tips',
+      ])
+      .getRawOne();
+
+    const commissionStats = await this.orderRepository
+      .createQueryBuilder('o')
+      .leftJoin('o.store', 's')
+      .leftJoin('s.config', 'sc')
+      .where('o.created_at BETWEEN :start AND :end', { start, end })
+      .andWhere("o.status IN ('completed')")
+      .andWhere('o.storeId IN (:...storeIds)', { storeIds: orgStoreIds })
+      .select([
+        // total commission = SUM((order total - tip) * commission%)
+        // Tip excluded from commission as it goes to delivery riders
+        'COALESCE(SUM(((o.total_amount - COALESCE(o.tip_amount, 0)) * sc.order_commission_percentage) / 100), 0) AS total_commission'
+      ])
+      .getRawOne();
+
+    const gmv = Number(orderStats?.total_gmv || 0);
+    const orders = Number(orderStats?.total_orders || 0);
+    const aov = orders > 0 ? gmv / orders : 0;
+    const totalTips = Number(orderStats?.total_tips || 0);
+
+    const commission = Number(commissionStats?.total_commission || 0);
+
+    const commissionGST = commission * 0.18;
+    const otherPlatformFees = 0;
+    const discountsBorne = 0;
+
+    const takeRate = gmv ? (commission / gmv) * 100 : 0;
+    const netRevenue =
+      commission +
+      commissionGST +
+      otherPlatformFees -
+      discountsBorne;
+
+    const top_seller_gmv = await this.storeRepository
+      .createQueryBuilder('s')
+      .leftJoin('s.orders', 'o')
+      .select('s.id', 'store_id')
+      .addSelect('s.name', 'store_name')
+      .addSelect('COALESCE(SUM(o.total_amount), 0)', 'gmv')
+      .andWhere('s.id IN (:...storeIds)', { storeIds: orgStoreIds })
+      .groupBy('s.id')
+      .orderBy('gmv', 'DESC')
+      .limit(5)
+      .getRawMany();
+
+    const top_seller_order_count = await this.orderRepository
+      .createQueryBuilder('o')
+      .leftJoin('o.store', 's')
+      .where('o.created_at BETWEEN :start AND :end', { start, end })
+      .andWhere("o.status IN ('completed')")
+      .andWhere('o.storeId IN (:...storeIds)', { storeIds: orgStoreIds })
+      .select('s.id', 'store_id')
+      .addSelect('s.name', 'store_name')
+      .addSelect('COUNT(o.id)', 'total_orders')
+      .groupBy('s.id')
+      .orderBy('total_orders', 'DESC')
+      .limit(5)
+      .getRawMany();
+
+    const high_cancel = await this.orderRepository
+      .createQueryBuilder('o')
+      .innerJoin('o.store', 's')
+      .select('s.id', 'store_id')
+      .addSelect('s.name', 'store_name')
+      .addSelect(`SUM(CASE WHEN o.status = 'cancelled' THEN 1 ELSE 0 END)`, 'cancelled')
+      .addSelect('COUNT(o.id)', 'total')
+      .addSelect(`ROUND((SUM(CASE WHEN o.status = 'cancelled' THEN 1 ELSE 0 END) * 100.0 / COUNT(o.id)), 2)`, 'cancel_rate')
+      .andWhere('s.id IN (:...storeIds)', { storeIds: orgStoreIds })
+      .groupBy('s.id')
+      .having('COUNT(o.id) > 5')
+      .orderBy('cancel_rate', 'DESC')
+      .limit(5)
+      .getRawMany();
+
+    const low_fulfill = await this.orderRepository
+      .createQueryBuilder('o')
+      .innerJoin('o.store', 's')
+      .select('s.id', 'store_id')
+      .addSelect('s.name', 'store_name')
+      .addSelect(`SUM(CASE WHEN o.status = 'completed' THEN 1 ELSE 0 END)`, 'delivered')
+      .addSelect('COUNT(o.id)', 'total')
+      .addSelect(`ROUND((SUM(CASE WHEN o.status = 'completed' THEN 1 ELSE 0 END) * 100.0 / COUNT(o.id)), 2)`, 'fulfil_rate')
+      .andWhere('s.id IN (:...storeIds)', { storeIds: orgStoreIds })
+      .groupBy('s.id')
+      .having('COUNT(o.id) > 5')
+      .orderBy('fulfil_rate', 'ASC')
+      .limit(5)
+      .getRawMany();
+
+    const decliningTrendParams = orgStoreIds && orgStoreIds.length ? [orgStoreIds] : [];
+    const declining_trend = await this.orderRepository.query(`
+  SELECT 
+    s.id as store_id,
+    s.name as store_name,
+    SUM(CASE WHEN o.created_at >= NOW() - INTERVAL '30 days' THEN oi.total_price ELSE 0 END) AS gmv_30,
+    SUM(CASE WHEN o.created_at >= NOW() - INTERVAL '7 days' THEN oi.total_price ELSE 0 END) AS gmv_7
+  FROM order_item oi
+  INNER JOIN "order" o ON o.id = oi.order_id
+  INNER JOIN store s ON s.id = o."storeId"
+  ${orgStoreIds && orgStoreIds.length ? 'WHERE s.id = ANY($1)' : ''}
+  GROUP BY s.id
+  HAVING SUM(CASE WHEN o.created_at >= NOW() - INTERVAL '7 days' THEN oi.total_price ELSE 0 END)
+        < SUM(CASE WHEN o.created_at >= NOW() - INTERVAL '30 days' THEN oi.total_price ELSE 0 END)
+  ORDER BY gmv_7 ASC;
+`, decliningTrendParams);
+
+    const profitability = await this.orderRepository
+      .createQueryBuilder('o')
+      .innerJoin('o.store', 's')
+      .leftJoin('o.order_items', 'oi')
+      .leftJoin('oi.product', 'p')
+      .select('p.id', 'product_id')
+      .addSelect('p.name', 'product_name')
+      .addSelect('COALESCE(SUM(oi.total_price + oi.gst_price), 0)', 'gmv')
+      .where('o.status IN (:...statuses)', { statuses: ['completed'] })
+      .andWhere('s.id IN (:...storeIds)', { storeIds: orgStoreIds })
+      .groupBy('p.id')
+      .addGroupBy('p.name')
+      .orderBy('gmv', 'DESC')
+      .limit(5)
+      .getRawMany();
+
+    const top_categories = await this.orderRepository
+      .createQueryBuilder('o')
+      .innerJoin('o.store', 's')
+      .innerJoin('o.order_items', 'oi')
+      .innerJoin('oi.product', 'p')
+      .innerJoin('p.category', 'c')
+      .select('c.id', 'category_id')
+      .addSelect('c.name', 'category_name')
+      .addSelect('SUM(oi.total_price)', 'gmv')
+      .andWhere('s.id IN (:...storeIds)', { storeIds: orgStoreIds })
+      .groupBy('c.id')
+      .orderBy('gmv', 'DESC')
+      .limit(5)
+      .getRawMany();
+
+    const cancel_order_rate = await this.orderRepository
+      .createQueryBuilder('o')
+      .innerJoin('o.store', 's')
+      .innerJoin('o.order_items', 'oi')
+      .innerJoin('oi.product', 'p')
+      .select('p.id', 'product_id')
+      .addSelect('p.name', 'product_name')
+      .addSelect(`SUM(CASE WHEN o.status='cancelled' THEN 1 ELSE 0 END)`, 'cancelled')
+      .addSelect(`COUNT(o.id)`, 'total')
+      .addSelect(
+        `ROUND((SUM(CASE WHEN o.status='cancelled' THEN 1 ELSE 0 END) * 100.0 / COUNT(o.id)), 2)`,
+        'cancel_rate'
+      )
+      .andWhere('s.id IN (:...storeIds)', { storeIds: orgStoreIds })
+      .groupBy('p.id')
+      .having('COUNT(o.id) > 5')
+      .orderBy('cancel_rate', 'DESC')
+      .getRawMany();
+
+    const item_return_rate = await this.orderRepository
+      .createQueryBuilder('o')
+      .innerJoin('o.store', 's')
+      .innerJoin('o.order_items', 'oi')
+      .innerJoin('oi.product', 'p')
+      .select('p.id', 'product_id')
+      .addSelect('p.name', 'product_name')
+      .addSelect('SUM(oi.returned_quantity)', 'returned')
+      .addSelect('SUM(oi.quantity)', 'sold')
+      .addSelect(
+        'ROUND((SUM(oi.returned_quantity) * 100.0 / SUM(oi.quantity)), 2)',
+        'return_rate'
+      )
+      .andWhere('s.id IN (:...storeIds)', { storeIds: orgStoreIds })
+      .groupBy('p.id')
+      .orderBy('return_rate', 'DESC')
+      .limit(5)
+      .getRawMany();
+
+    return {
+      filter,
+      restaurant_cards: {
+        total_restaurants,
+        new_restaurants: {
+          noKyc,
+          noProducts,
+          notEnabled,
+        },
+        active_restaurant: {
+          active_no_orders_stores,
+          active_order_stores,
+        },
+        inactive_restaurants,
+      },
+      financials: {
+        gmv,
+        orders,
+        aov,
+        takeRate,
+        netRevenue,
+        total_tips: totalTips, // Tips go to delivery riders
       },
       seller_product_performance: {
         top_sellers: {

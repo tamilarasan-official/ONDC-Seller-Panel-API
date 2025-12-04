@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
   forwardRef,
 } from '@nestjs/common';
@@ -37,10 +38,12 @@ import { MailService } from 'src/shared/mail.service';
 import { NotificationsService } from 'src/notifications/notifications.service';
 import { StoreConfig } from 'src/stores/entities/store-config.entity';
 import { OrderSettlement, SettledByType } from 'src/settlements/entities/order-settlement.entity';
+
 @Injectable()
 export class OrdersService {
   // Customer matching configuration
   private static readonly CUSTOMER_NAME_SIMILARITY_THRESHOLD = 0.8;
+  private readonly logger = new Logger(OrdersService.name);
   constructor(
     @InjectRepository(Product)
     private readonly productRepository: Repository<Product>,
@@ -231,6 +234,7 @@ export class OrdersService {
         discount_amount: 0,
         sub_total: 0,
         shipping_charge: createOrderDto.delivery_charge || 0,
+        tip_amount: createOrderDto.tip_amount || 0,
         cgst: 0,
         sgst: 0,
         igst: 0,
@@ -539,7 +543,8 @@ export class OrdersService {
           total_amount: 0,
         },
       );
-      summary.total_amount = Math.round((summary.total_amount + shippingCharge) * 100) / 100;
+      const tipAmount = createOrderDto.tip_amount || 0;
+      summary.total_amount = Math.round((summary.total_amount + shippingCharge + tipAmount) * 100) / 100;
 
       // Update order with calculated totals
       Object.assign(order, {
@@ -550,6 +555,7 @@ export class OrdersService {
         sgst: summary.sgst,
         total_amount: summary.total_amount,
         shipping_charge: shippingCharge,
+        tip_amount: tipAmount,
       });
 
       const savedOrder = await queryRunner.manager.save(order);
@@ -1141,10 +1147,13 @@ export class OrdersService {
   }
 
   async generateInvoice(generateInvoiceDto: GenerateInvoiceDto) {
+    this.logger.log("generateInvoiceDto", JSON.stringify(generateInvoiceDto));
+
     const order = await this.orderRepository.findOne({
       where: { id: generateInvoiceDto.order_id },
       relations: ['order_items'],
     });
+
     if (!order) {
       throw new ResponseDto(
         false,
@@ -1164,11 +1173,16 @@ export class OrdersService {
       );
     }
 
-    const invoice = await this.invoiceService.generate(generateInvoiceDto);
+    this.logger.log("proceeding to generate invoice");
 
-    if (!invoice.success) {
-      return new ResponseDto(false, invoice.message, invoice.statusCode);
+    const invoiceResponse: any = await this.invoiceService.generate(generateInvoiceDto);
+
+    if (!invoiceResponse.success) {
+      return new ResponseDto(false, invoiceResponse.message, invoiceResponse.statusCode);
     }
+
+    const savedInvoice = invoiceResponse.data?.invoice;
+    const savedInvoiceItems = invoiceResponse.data?.invoice_items;
 
     const updateOrderStatus = await this.updateOrderStatus(order.id);
 
@@ -1176,8 +1190,13 @@ export class OrdersService {
       throw new Error(`Error updating order status`);
     }
 
+    // Handle items update - either from items array or all order items if cancel_entire_order
+    const itemsToUpdate = generateInvoiceDto.cancel_entire_order && generateInvoiceDto.type === 'cancel'
+      ? order.order_items.map(oi => ({ item_id: oi.id, quantity: oi.quantity }))
+      : generateInvoiceDto.items || [];
+
     await Promise.all(
-      generateInvoiceDto.items.map(async (item) => {
+      itemsToUpdate.map(async (item) => {
         const orderItem = order.order_items.find(
           (detail) => detail.id === item.item_id,
         );
@@ -1202,12 +1221,35 @@ export class OrdersService {
       );
     }
 
-    return new ResponseDto(true, 'Invoice Created Successfully', 200);
+    if (order.order_through === 'tazty') {
+      if (generateInvoiceDto.type === 'bill') {
+        await this.invoiceService.pushOrderStatusToBuyer(order.external_order_id, {
+          status: 'billed',
+          preparation_time: order.preparation_time || undefined,
+          estimated_delivery_time: new Date(new Date().getTime() + 1000 * 60 * 30).toISOString()
+        });
+
+        const deliveryItems = savedInvoiceItems.map(item => ({
+          name: item.order_item.product_name,
+          qty: item.quantity,
+          price: Number(item?.order_item?.total_price) || 0,
+        })) || [];
+
+        await this.invoiceService.pushtoDeliveryPartner(order, savedInvoice, deliveryItems);
+      }
+      else if (generateInvoiceDto.type === 'cancel') {
+        await this.invoiceService.pushOrderStatusToBuyer(order.external_order_id, { status: 'cancelled' });
+      }
+    }
+
+    return new ResponseDto(true, 'Invoice Created Successfully', 200, { invoice: savedInvoice, invoice_items: savedInvoiceItems });
+
   }
 
   async updateOrderStatus(order_id: number) {
     const statusFlow = [
       'billed',
+      'agent-assigned',
       'packed',
       'agent-assigned',
       'picked',
@@ -1501,25 +1543,48 @@ export class OrdersService {
     return shippingAddress;
   }
 
-  async deliveryPartnerStatus(deliveryPartnerStatusDto: DeliveryPartnerStatusDto) {
+  async deliveryPartnerStatus(deliveryPartnerStatusDto: any) {
     try {
       const {
-        id,
+        order_id: delivery_reference_id,
         external_ref,
-        status,
-        preparation_time,
+        old_status,
+        new_status,
+        status_history,
+        rider: agent_details,
+        timestamps,
+        tracking_url,
         estimated_delivery_time,
-        agent_details,
         delay_reason,
-        delivery_reference_id,
         pickup_code,
-        delivery_code
-      } = deliveryPartnerStatusDto;
+        delivery_code,
+        delivery_status: delivery_partner_status
+      } = deliveryPartnerStatusDto.data;
+
+      this.logger.log('Delivery partner status Initiated');
+
+      let status = new_status;
+
+      if (status === 'assigned' && !agent_details) {
+        return new ResponseDto(false, 'Agent details are required for assigned status', 400);
+      }
+      if (status === 'cancelled' && !delay_reason) {
+        return new ResponseDto(false, 'Rider cancelled the order. No need to update the status to buyer side', 400);
+      }
+
+      if(delivery_partner_status === 'reached_restaurant'){
+        status = delivery_partner_status;
+      }
+      else if(delivery_partner_status === 'picked_up'){
+        status = delivery_partner_status;
+      }
+      else if(delivery_partner_status === 'out_for_delivery'){
+        status = delivery_partner_status;
+      }
 
       // Find order by external_order_id
       const order = await this.orderRepository.findOne({
-        where: { external_order_id: external_ref, order_through: 'tazty' },
-        relations: ['invoices', 'store'],
+        where: { id: external_ref, order_through: 'tazty' }
       });
 
       if (!order) {
@@ -1528,20 +1593,141 @@ export class OrdersService {
 
       // Find invoice by id
       const invoice = await this.invoiceRepository.findOne({
-        where: { order: { id: order.id }, type: 'bill', delivery_reference_id: id.toString() },
+        where: {
+          order: { id: order.id },
+          type: 'bill',
+          delivery_reference_id: delivery_reference_id
+            ? String(delivery_reference_id)
+            : undefined,
+        },
       });
 
       if (!invoice) {
-        return new ResponseDto(false, `Invoice with delivery reference id ${id.toString()} not found`, 404);
+        return new ResponseDto(
+          false,
+          `Invoice with delivery reference id ${String(external_ref)} not found`,
+          404,
+        );
       }
 
       // Map delivery partner status to our invoice status
       const statusMapping: Record<string, string> = {
-        'agent-assigned': 'agent-assigned',
+        'assigned': 'agent-assigned', // avail
+        'agent-enroute-restaurant': 'agent-enroute-restaurant',
+        'reached_restaurant': 'agent-arrived-restaurant', // avail
+        'restaurant-delay': 'restaurant-delay',
+        'picked_up': 'picked', // avail
+        'agent-enroute-to-customer': 'agent-enroute-to-customer',
+        'out_for_delivery': 'out-for-delivery',
+        'agent-nearby': 'agent-nearby',
+        'traffic-delay': 'traffic-delay',
+        'weather-delay': 'weather-delay',
+        'customer-delay': 'customer-delay',
+        'operational-delay': 'operational-delay',
+        'delivered': 'delivered', // avail
+        'cancelled': 'cancelled',
+      };
+
+      const mappedStatus = statusMapping[status];
+      this.logger.log('Mapped status : ' + mappedStatus);
+      if (!mappedStatus) {
+        return new ResponseDto(false, `Unknown delivery partner status: ${status}`, 400);
+      }
+
+      if (agent_details) {
+        agent_details.status_history = status_history;
+        agent_details.timestamps = timestamps;
+      }
+
+      const updateInvoice = await this.invoiceRepository.update(invoice.id, {
+        delivery_reference_id: delivery_reference_id.toString(),
+        pickup_code: pickup_code,
+        delivery_code: delivery_code,
+        tracking_id: tracking_url,
+        agent_details: agent_details,
+        status: invoice.status
+      });
+
+      console.log('updateInvoice', updateInvoice);
+
+      const updatedInvoiceResponse = await this.invoiceService.updateInvoiceStatus(invoice.id, { status: mappedStatus });
+      console.log('updatedInvoiceResponse', updatedInvoiceResponse);
+      if (!updatedInvoiceResponse.success) {
+        return new ResponseDto(false, updatedInvoiceResponse.message, updatedInvoiceResponse.statusCode, updatedInvoiceResponse.data);
+      }else{
+        return new ResponseDto(true, 'Delivery partner status updated successfully', 200, {
+          order_id: order.id,
+          invoice_id: invoice.id,
+          status: mappedStatus
+        });
+      }
+    } catch (error) {
+      console.error('Error updating delivery partner status:', error);
+      return new ResponseDto(false, error?.message || 'Failed to update delivery partner status', 500);
+    }
+  }
+
+  async deliveryPartnerRiderStatus(deliveryPartnerRiderStatusDto: any) {
+    try {
+      const {
+        order_id: delivery_reference_id,
+        external_ref,
+        rider: agent_details,
+        timestamps,
+        tracking_url,
+        estimated_pickup_at,
+        estimated_delivery_time,
+        delay_reason,
+        pickup_code,
+        delivery_code
+      } = deliveryPartnerRiderStatusDto.data;
+
+      this.logger.log('Delivery partner rider status Initiated');
+
+      let status: string | null = null;
+
+      if (deliveryPartnerRiderStatusDto.event === 'rider.assigned') {
+        status = 'assigned';
+      }
+
+
+      const order = await this.orderRepository.findOne({
+        where: { id: external_ref, order_through: 'tazty' },
+        relations: ['invoices', 'store'],
+      });
+
+      if (!order) {
+        return new ResponseDto(false, `Order with external_ref ${external_ref} not found`, 404);
+      }
+
+      const invoice = await this.invoiceRepository.findOne({
+        where: {
+          order: { id: order.id },
+          type: 'bill',
+          delivery_reference_id: delivery_reference_id
+            ? String(delivery_reference_id)
+            : undefined,
+        },
+      });
+
+      if (!invoice) {
+        return new ResponseDto(false, `Invoice with delivery reference id ${String(delivery_reference_id)} not found`, 404);
+      }
+
+      agent_details.estimated_pickup_at = estimated_pickup_at;
+
+      invoice.agent_details = agent_details;
+      invoice.tracking_id = tracking_url;
+
+      await this.invoiceRepository.save(invoice);
+
+      // Map delivery partner status to our invoice status
+      const statusMapping: Record<string, string> = {
+        'assigned': 'agent-assigned', // avail
         'agent-enroute-restaurant': 'agent-assigned',
         'agent-arrived-restaurant': 'agent-assigned',
         'restaurant-delay': 'agent-assigned',
-        'picked': 'picked',
+        'picked_up': 'picked', // avail
         'out-for-delivery': 'out-for-delivery',
         'agent-enroute-to-customer': 'out-for-delivery',
         'agent-nearby': 'out-for-delivery',
@@ -1549,41 +1735,33 @@ export class OrdersService {
         'weather-delay': 'out-for-delivery',
         'customer-delay': 'out-for-delivery',
         'operational-delay': 'out-for-delivery',
-        'delivered': 'delivered',
+        'delivered': 'delivered', // avail
         'cancelled': 'cancelled',
       };
 
-      const mappedStatus = statusMapping[status];
+      if (status) {
+        const mappedStatus = statusMapping[status];
 
-      if (!mappedStatus) {
-        return new ResponseDto(false, `Unknown delivery partner status: ${status}`, 400);
+        const updatedInvoice = await this.invoiceService.updateInvoiceStatus(invoice.id, { status: mappedStatus });
+
+        if (updatedInvoice.success) {
+          invoice.status = mappedStatus;
+        } else {
+          return new ResponseDto(false, updatedInvoice.message, updatedInvoice.statusCode);
+        }
+
+        await this.invoiceRepository.save(invoice);
+
+        return new ResponseDto(true, 'Delivery partner rider status updated successfully', 200, {
+          order_id: order.id,
+          invoice_id: invoice.id,
+          status: mappedStatus
+        });
       }
-
-      await this.invoiceService.updateInvoiceStatus(invoice.id, { status: mappedStatus });
-
-      // Update invoice with additional delivery partner data if provided
-      // if (delivery_reference_id && invoice.delivery_reference_id !== delivery_reference_id.toString()) {
-      //   invoice.delivery_reference_id = delivery_reference_id.toString();
-      // }
-      // if (pickup_code && invoice.pickup_code !== pickup_code) {
-      //   invoice.pickup_code = pickup_code;
-      // }
-      // if (delivery_code && invoice.delivery_code !== delivery_code) {
-      //   invoice.delivery_code = delivery_code;
-      // }
-      // if (agent_details && invoice.agent_details !== agent_details) {
-      //   invoice.agent_details = agent_details;
-      // }
-      // await this.invoiceRepository.save(invoice);
-
-      return new ResponseDto(true, 'Delivery partner status updated successfully', 200, {
-        order_id: order.id,
-        invoice_id: invoice.id,
-        status: mappedStatus
-      });
+      return new ResponseDto(false, 'Delivery partner rider status not updated', 400);
     } catch (error) {
-      console.error('Error updating delivery partner status:', error);
-      return new ResponseDto(false, error?.message || 'Failed to update delivery partner status', 500);
+      console.error('Error updating delivery partner rider status:', error);
+      return new ResponseDto(false, error?.message || 'Failed to update delivery partner rider status', 500);
     }
   }
 

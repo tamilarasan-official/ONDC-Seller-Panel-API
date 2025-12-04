@@ -236,6 +236,21 @@ export class StoreConfigDto {
   zones?: StoreZoneDto[];
 
   @IsOptional()
+  @Transform(({ value }) => {
+    if (typeof value === 'string') {
+      try {
+        return JSON.parse(value);
+      } catch (e) {
+        // If parsing fails, return empty array for clearing
+        if (value === '' || value === '[]') {
+          return [];
+        }
+        return value;
+      }
+    }
+    // If already an array/object, return as is
+    return value;
+  })
   @ValidateNested({ each: true })
   @Type(() => ProductTimingDto)
   product_timings?: ProductTimingDto[];
@@ -488,7 +503,8 @@ export class CreateStoreDto {
   categoryId: number;
 
   @IsOptional()
-  @IsUrl()
+  @ValidateIf((o, value) => value !== null && value !== undefined && String(value).trim().length > 0)
+  @IsUrl({}, { message: 'Website must be a valid URL if provided' })
   website?: string;
 
   @IsOptional()
@@ -522,7 +538,6 @@ export class CreateStoreDto {
   aadhar_no?: string;
 
   @IsOptional()
-
   store_type?: string;
 
   @IsOptional()
@@ -600,7 +615,8 @@ export class RegisterStoreDto {
   categoryId: number;
 
   @IsOptional()
-  @IsUrl()
+  @ValidateIf((o, value) => value !== null && value !== undefined && String(value).trim().length > 0)
+  @IsUrl({}, { message: 'Website must be a valid URL if provided' })
   website?: string;
 
   @IsOptional()
