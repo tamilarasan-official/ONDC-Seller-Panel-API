@@ -13,14 +13,20 @@ const BASE_BACKOFF_MS = 2000; // 2 seconds
 @Injectable()
 export class StoreWebhookOutboxWorker {
   private readonly logger = new Logger(StoreWebhookOutboxWorker.name);
-  private readonly batchSize = 50;
+  private readonly batchSize: number;
+  private readonly concurrentBatchSize: number;
   private readonly requestTimeoutMs: number;
+  private isProcessing = false; // Execution lock to prevent overlapping runs
 
   constructor(
     @InjectRepository(StoreWebhookOutbox, 'worker') // Use worker connection pool
     private readonly webhookOutboxRepository: Repository<StoreWebhookOutbox>,
     private readonly configService: ConfigService,
   ) {
+    this.batchSize =
+      this.configService.get<number>('STORE_WEBHOOK_BATCH_SIZE') || 20;
+    this.concurrentBatchSize =
+      this.configService.get<number>('STORE_WEBHOOK_CONCURRENT_BATCH') || 5;
     this.requestTimeoutMs =
       this.configService.get<number>('STORE_WEBHOOK_TIMEOUT_MS') ||
       DEFAULT_TIMEOUT_MS;
@@ -28,8 +34,21 @@ export class StoreWebhookOutboxWorker {
 
   @Cron(CronExpression.EVERY_30_SECONDS)
   async dispatchPending(): Promise<void> {
+    // Prevent overlapping executions
+    if (this.isProcessing) {
+      this.logger.warn(
+        'Previous webhook dispatch still in progress. Skipping this execution to prevent overlap.',
+      );
+      return;
+    }
+
+    this.isProcessing = true;
+    const startTime = Date.now();
+
     try {
-      const buyerApiUrl = this.configService.get<string>('TAZTY_BUYER_API_BASE_URL') ? this.configService.get<string>('TAZTY_BUYER_API_BASE_URL') + '/api' : null;
+      const buyerApiUrl = this.configService.get<string>('TAZTY_BUYER_API_BASE_URL')
+        ? this.configService.get<string>('TAZTY_BUYER_API_BASE_URL') + '/api'
+        : null;
       if (!buyerApiUrl) {
         this.logger.warn(
           'TAZTY_BUYER_API_BASE_URL not configured. Skipping webhook dispatch run.',
@@ -57,16 +76,70 @@ export class StoreWebhookOutboxWorker {
         return;
       }
 
-      this.logger.debug(`Dispatching ${pendingWebhooks.length} store webhooks`);
+      this.logger.debug(
+        `Dispatching ${pendingWebhooks.length} store webhooks (processing ${this.concurrentBatchSize} concurrently)`,
+      );
 
-      for (const webhook of pendingWebhooks) {
-        await this.processWebhook(buyerApiUrl, webhook);
+      // Process webhooks in concurrent batches
+      let successCount = 0;
+      let failureCount = 0;
+
+      for (
+        let i = 0;
+        i < pendingWebhooks.length;
+        i += this.concurrentBatchSize
+      ) {
+        const batch = pendingWebhooks.slice(i, i + this.concurrentBatchSize);
+
+        const batchResults = await Promise.allSettled(
+          batch.map((webhook) => this.processWebhook(buyerApiUrl, webhook)),
+        );
+
+        // Count successes and failures
+        batchResults.forEach((result) => {
+          if (result.status === 'fulfilled') {
+            successCount++;
+          } else {
+            failureCount++;
+          }
+        });
+
+        // Small delay between batches to allow connections to be released
+        if (i + this.concurrentBatchSize < pendingWebhooks.length) {
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+      }
+
+      const duration = Date.now() - startTime;
+      this.logger.log(
+        `Processed ${pendingWebhooks.length} webhooks in ${duration}ms (${successCount} succeeded, ${failureCount} failed)`,
+      );
+
+      // Log warning if execution took too long
+      if (duration > 25000) {
+        this.logger.warn(
+          `Webhook dispatch took ${duration}ms (>25s). Consider reducing batch size or increasing concurrent batch size.`,
+        );
+      }
+
+      // Check backlog size and log warning if high
+      const backlogCount = await this.getBacklogCount();
+      if (backlogCount > 500) {
+        this.logger.error(
+          `Critical webhook backlog: ${backlogCount} pending webhooks. Immediate attention required!`,
+        );
+      } else if (backlogCount > 100) {
+        this.logger.warn(
+          `High webhook backlog detected: ${backlogCount} pending webhooks. Consider scaling up processing.`,
+        );
       }
     } catch (error) {
       this.logger.error(
         `Error while dispatching store webhooks: ${error.message}`,
         error.stack,
       );
+    } finally {
+      this.isProcessing = false;
     }
   }
 
@@ -130,7 +203,7 @@ export class StoreWebhookOutboxWorker {
       await this.webhookOutboxRepository.update(
         { id: webhook.id },
         {
-          status: attemptNumber >= MAX_RETRY_ATTEMPTS ? 'FAILED' : 'FAILED',
+          status: attemptNumber >= MAX_RETRY_ATTEMPTS ? 'FAILED' : 'PENDING',
           scheduledAt: nextSchedule,
           lastError: error instanceof Error ? error.message : 'Unknown error',
         },
@@ -163,6 +236,26 @@ export class StoreWebhookOutboxWorker {
   private calculateBackoff(attempt: number): number {
     const delay = BASE_BACKOFF_MS * Math.pow(2, attempt - 1);
     return Math.min(delay, MAX_BACKOFF_MS);
+  }
+
+  /**
+   * Get the count of pending webhooks in the backlog
+   */
+  private async getBacklogCount(): Promise<number> {
+    try {
+      const now = new Date();
+      return await this.webhookOutboxRepository
+        .createQueryBuilder('webhook')
+        .where('webhook.status = :pending', { pending: 'PENDING' })
+        .orWhere(
+          '(webhook.status = :failed AND webhook.scheduled_at IS NOT NULL AND webhook.scheduled_at <= :now)',
+          { failed: 'FAILED', now },
+        )
+        .getCount();
+    } catch (error) {
+      this.logger.error(`Failed to get backlog count: ${error.message}`);
+      return 0;
+    }
   }
 }
 
