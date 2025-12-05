@@ -1748,6 +1748,7 @@ export class StoresService {
     // Fetch support contact information from organization table
     let support_phone_number: string | null = null;
     let support_email: string | null = null;
+    let support_available_hours: string = "09:00 AM - 06:00 PM";
 
     if (orgCode) {
       try {
@@ -1758,6 +1759,17 @@ export class StoresService {
         if (organization) {
           support_phone_number = organization.contact_number || null;
           support_email = organization.email || null;
+          
+          // Check if support_available_hours exists as a direct column or in subscriber_details
+          if ('support_available_hours' in organization) {
+            support_available_hours = (organization as any).support_available_hours || null;
+          } else if (organization.subscriber_details && typeof organization.subscriber_details === 'object') {
+            // Check in subscriber_details JSONB field
+            const subscriberDetails = organization.subscriber_details as any;
+            if (subscriberDetails.support_available_hours) {
+              support_available_hours = subscriberDetails.support_available_hours;
+            }
+          }
         }
       } catch (error) {
         // If organization fetch fails, continue without support info
@@ -1778,6 +1790,7 @@ export class StoresService {
         average_rating,
         support_phone_number,
         support_email,
+        support_available_hours,
       },
     );
   }
