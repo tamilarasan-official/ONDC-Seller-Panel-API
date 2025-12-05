@@ -55,6 +55,7 @@ import { isURL } from 'class-validator';
 import { StoreStateService } from './store-state.service';
 import { Review } from 'src/reviews/entities/review.entity';
 import { BulkInsertUtil } from './utils/bulk-insert.util';
+import { Organization } from 'src/organization/entities/organization.entity';
 
 @Injectable()
 export class StoresService {
@@ -107,7 +108,9 @@ export class StoresService {
     private readonly productCategoryRepository: Repository<ProductCategory>,
     private readonly storeStateService: StoreStateService,
     @InjectRepository(Review)
-    private readonly reviewRepository: Repository<Review>
+    private readonly reviewRepository: Repository<Review>,
+    @InjectRepository(Organization)
+    private readonly organizationRepository: Repository<Organization>
   ) { }
 
   async create(
@@ -1742,6 +1745,28 @@ export class StoresService {
     const review_count = review ? Number(review.count) : 0;
     const average_rating = review ? Number(review.avg) : null;
 
+    // Fetch support contact information from organization table
+    let support_phone_number: string | null = null;
+    let support_email: string | null = null;
+
+    if (orgCode) {
+      try {
+        const organization = await this.organizationRepository.findOne({
+          where: { organization_code: orgCode },
+        });
+
+        if (organization) {
+          support_phone_number = organization.contact_number || null;
+          support_email = organization.email || null;
+        }
+      } catch (error) {
+        // If organization fetch fails, continue without support info
+        this.logger.warn(
+          `Failed to fetch organization for support contact: ${error.message}`,
+        );
+      }
+    }
+
     return new ResponseDto(
       true,
       'Store retrieved successfully',
@@ -1750,7 +1775,9 @@ export class StoresService {
         ...storeDetails,
         operational_state: operationalState,
         review_count,
-        average_rating
+        average_rating,
+        support_phone_number,
+        support_email,
       },
     );
   }

@@ -38,6 +38,7 @@ import { StoreStateSchedulerWorker } from './schedulers/store-state-scheduler.wo
 import { StoreWebhookOutboxWorker } from './schedulers/store-webhook-outbox.worker';
 import { Review } from 'src/reviews/entities/review.entity';
 import { WorkerDatabaseModule } from './database/worker-database.module';
+import { Organization } from 'src/organization/entities/organization.entity';
 
 @Module({
   imports: [
@@ -68,7 +69,8 @@ import { WorkerDatabaseModule } from './database/worker-database.module';
       StoreOperationalState,
       StoreOutboxEvent,
       StoreWebhookOutbox,
-      Review
+      Review,
+      Organization
     ]),
     // Register worker entities with worker connection
     TypeOrmModule.forFeature(
