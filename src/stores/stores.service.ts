@@ -118,12 +118,12 @@ export class StoresService {
   ) {
     const startTime = Date.now();
     this.logger.log(`[PERF] Store creation started at ${new Date().toISOString()}`);
-    
+
     const queryRunner = this.dataSource.createQueryRunner();
     const connectStart = Date.now();
     await queryRunner.connect();
     this.logger.log(`[PERF] Query runner connected in ${Date.now() - connectStart}ms`);
-    
+
     const transactionStart = Date.now();
     await queryRunner.startTransaction();
     this.logger.log(`[PERF] Transaction started in ${Date.now() - transactionStart}ms`);
@@ -222,10 +222,10 @@ export class StoresService {
       if (existingUser && existingUser.id !== user?.id && user?.roles?.includes(3)) {
         // Only pre-fetch if needed (admin creating store for existing user)
         adminUserData = await queryRunner.manager.findOne(User, { where: { id: user.id } });
-        
+
         if (adminUserData && user?.roles?.[0]?.id) {
-          const userRole = await queryRunner.manager.findOne(Role, { 
-            where: { id: user.roles[0].id } 
+          const userRole = await queryRunner.manager.findOne(Role, {
+            where: { id: user.roles[0].id }
           });
           adminStorePermissions = (userRole?.permissions as any)?.stores?.create || false;
         }
@@ -237,10 +237,10 @@ export class StoresService {
       let storeBankDetail: StoreBankDetail | null = null;
       let mainStoreId: number | null = null;
       let adminStoreUser: User | null = null;
-      
+
       const storeLoopStart = Date.now();
       this.logger.log(`[PERF] Starting store creation loop for ${storeAddresses.length} store(s)`);
-      
+
       for (const [index, address] of storeAddresses.entries()) {
         const storeCreateStart = Date.now();
         this.logger.log(`[PERF] Creating store ${index + 1}/${storeAddresses.length}`);
@@ -290,19 +290,19 @@ export class StoresService {
 
         // Set created_by before initial save
         store.created_by = user.id;
-        
+
         // Track main store ID and set parent_store_id for branch stores before save
         if (address_type === 'main' && index === 0) {
           // Will set mainStoreId after first save
         } else if (address_type === 'branch' && index > 0 && mainStoreId) {
           store.parent_store_id = mainStoreId;
         }
-        
+
         // Save store once initially to get valid ID (needed for foreign keys and file paths)
         const storeSaveStart = Date.now();
         await queryRunner.manager.save(store);
         this.logger.log(`[PERF] Store ${index + 1} initial save completed in ${Date.now() - storeSaveStart}ms`);
-        
+
         // Track main store ID after save
         if (address_type === 'main' && index === 0) {
           mainStoreId = store.id;
@@ -528,12 +528,12 @@ export class StoresService {
                 // Handle zone cities with batch save
                 if (zone.cities && zone.cities.length > 0) {
                   let citiesPincodes: { [cityName: string]: string[] } = {};
-                  
+
                   // Fetch pincodes for cities if not provided - OPTIMIZED: Batch query instead of sequential
                   const citiesWithoutPincodes = zone.cities.filter(
                     (city) => !city.pincodes || city.pincodes.length === 0,
                   );
-                  
+
                   if (citiesWithoutPincodes.length > 0) {
                     // Batch query: fetch all pincodes for all cities in this zone in a single query
                     const locationQueryStart = Date.now();
@@ -547,7 +547,7 @@ export class StoresService {
                       select: ['pincode', 'city'],
                     });
                     this.logger.log(`[PERF] Store ${index + 1} Zone ${zoneIdx + 1}: Location query completed in ${Date.now() - locationQueryStart}ms (found ${allLocations.length} locations)`);
-                    
+
                     // Group pincodes by city
                     const locationsByCity = new Map<string, Set<string>>();
                     for (const loc of allLocations) {
@@ -557,7 +557,7 @@ export class StoresService {
                       }
                       locationsByCity.get(cityKey)!.add(loc.pincode);
                     }
-                    
+
                     // Build citiesPincodes map from batched results
                     for (const city of citiesWithoutPincodes) {
                       const cityKey = city.name.toUpperCase();
@@ -733,9 +733,9 @@ export class StoresService {
           // If the store is created by an admin, also map the admin to the store
           // Use pre-fetched user data and permissions (fetched before loop)
           if (existingUser.id !== user.id && adminUserData && adminStorePermissions) {
-            const adminUserStore = queryRunner.manager.create(UserStore, { 
-              user: adminUserData, 
-              store: store 
+            const adminUserStore = queryRunner.manager.create(UserStore, {
+              user: adminUserData,
+              store: store
             });
             userStoreMappings.push(adminUserStore);
           }
@@ -754,12 +754,34 @@ export class StoresService {
       this.logger.log(`[PERF] Transaction committed in ${Date.now() - commitStart}ms`);
       this.logger.log(`[PERF] Total transaction time: ${Date.now() - storeLoopStart}ms`);
 
+      if (files && files.length > 0) {
+        const logoFile = files.find(f => f.fieldname === 'logo');
+
+        if (logoFile && mainStoreId) {
+
+          const logoPath = await this.saveFile(
+            logoFile,
+            mainStoreId,
+            'logo'
+          );
+
+          await this.storeRepository.update(mainStoreId, {
+            logo: logoPath,
+          });
+
+          await this.storeRepository.update(
+            { parent_store_id: mainStoreId },
+            { logo: logoPath }
+          );
+        }
+      }
+
       // OPTIMIZED: Don't reload stores - use existing entities with relations already set
       // This avoids the expensive reload query that loads unnecessary nested relations
       // The stores already have all necessary relations from the transaction
       const reloadStart = Date.now();
       this.logger.log(`[PERF] Starting store reload/validation for ${createdStores.length} store(s)`);
-      
+
       // Only reload if we need to ensure relations are loaded, but use query builder to control what's loaded
       const validStores = await Promise.all(
         createdStores.map(async (store, idx) => {
@@ -775,14 +797,14 @@ export class StoresService {
             .leftJoinAndSelect('store.deliveryType', 'deliveryType')
             .where('store.id = :id', { id: store.id })
             .getOne();
-          
+
           this.logger.log(`[PERF] Store ${idx + 1} reload completed in ${Date.now() - singleReloadStart}ms`);
           return reloadedStore;
         })
       );
-      
+
       this.logger.log(`[PERF] All stores reloaded in ${Date.now() - reloadStart}ms`);
-      
+
       // Filter out any null stores (shouldn't happen, but safety check)
       const filteredStores = validStores.filter((store): store is Store => store !== null);
 
@@ -840,10 +862,10 @@ export class StoresService {
       const cleanStart = Date.now();
       const cleanedStores = filteredStores.map(store => this.cleanStoreResponse(store));
       this.logger.log(`[PERF] Store response cleaning completed in ${Date.now() - cleanStart}ms`);
-      
+
       const totalTime = Date.now() - startTime;
       this.logger.log(`[PERF] ========== Store creation COMPLETED in ${totalTime}ms (${(totalTime / 1000).toFixed(2)}s) ==========`);
-      
+
       return new ResponseDto(true, 'Stores created successfully', 200, { stores: cleanedStores });
     } catch (error) {
       if (queryRunner.isTransactionActive) {
@@ -1762,6 +1784,7 @@ export class StoresService {
     user?: any,
     orgCode?: string,
   ) {
+    console.log('updateStoreDto: ', updateStoreDto);
     try {
       const store = await this.storeRepository.findOne({
         where: { id: storeId },
@@ -2086,7 +2109,9 @@ export class StoresService {
       }
 
       if (files?.length) {
+        console.log('files?.length: ', files?.length);
         const fileFields = ['logo'];
+        console.log('fileFields: ', fileFields);
         const kycDocumentFields = [
           'pan_card',
           'aadhar_card',
@@ -2191,6 +2216,20 @@ export class StoresService {
 
         await this.storeKYCDocumentRepository.save(kycDocument);
         await this.storeRepository.save(store);
+
+        // After saving all files
+        const logoUpdated = files?.some(f => f.fieldname === 'logo');
+
+        if (logoUpdated && store.store_role === 'main') {
+          const branches = await this.storeRepository.find({
+            where: { parent_store_id: store.id },
+          });
+
+          for (const branch of branches) {
+            branch.logo = store.logo;
+            await this.storeRepository.save(branch);
+          }
+        }
       }
 
       const isKyc =
@@ -2298,27 +2337,44 @@ export class StoresService {
 
     let fileUrl = '';
     if (type === 'logo') {
-      // Get the full store entity
+
       const store = await this.storeRepository.findOne({
         where: { id, organization_code: orgCode },
-        select: ['id', 'logo'],
+        select: ['id', 'logo', 'store_role'],
       });
 
       if (!store) {
         throw new NotFoundException(new ResponseDto(false, `Store with ID ${id} not found`, 404));
       }
 
-      if (!store.logo) {
-        throw new BadRequestException(new ResponseDto(false, 'Store does not have a logo', 400));
+      if (store.store_role === 'branch') {
+        if (store.logo) {
+          await this.storeRepository.update(store.id, { logo: '' });
+        }
+        return new ResponseDto(true, 'Image deleted successfully', 200);
       }
-      fileUrl = store.logo;
-      const deleted = await this.deleteDocument(fileUrl);
-      if (!deleted) {
-        throw new BadRequestException(new ResponseDto(false, 'Failed to delete store logo', 400));
+
+      if (store.store_role === 'main') {
+
+        if (store.logo) {
+          await this.deleteDocument(store.logo);
+          await this.storeRepository.update(store.id, { logo: '' });
+        }
+
+        const branches = await this.storeRepository.find({
+          where: { parent_store_id: id },
+          select: ['id', 'logo'],
+        });
+
+        for (const branch of branches) {
+          if (branch.logo) {
+            await this.storeRepository.update(branch.id, { logo: '' });
+          }
+        }
+
+        return new ResponseDto(true, 'Image deleted successfully', 200);
       }
-      await this.storeRepository.update(id, { logo: '' });
-    }
-    else if (kycDocumentFields.includes(type)) {
+    } else if (kycDocumentFields.includes(type)) {
       const store = await this.storeRepository.findOne({
         where: { id, organization_code: orgCode },
         relations: ['kycDocument'],
@@ -2345,6 +2401,29 @@ export class StoresService {
         throw new BadRequestException(new ResponseDto(false, 'Failed to delete document', 400));
       }
       await this.storeKYCDocumentRepository.update(store.kycDocument.id, { [type]: '' });
+
+      // 🔥 If MAIN store KYC doc deleted → delete same for all branches
+      const isMainStoreForKyc = await this.storeRepository.exist({
+        where: { id, store_role: 'main' }
+      });
+
+      if (isMainStoreForKyc) {
+        const branches = await this.storeRepository.find({
+          where: { parent_store_id: id },
+          relations: ['kycDocument'],
+          select: ['id', 'kycDocument'],
+        });
+
+        for (const branch of branches) {
+          if (branch.kycDocument && branch.kycDocument[type]) {
+            const branchFileUrl = branch.kycDocument[type];
+            await this.deleteDocument(branchFileUrl);
+            await this.storeKYCDocumentRepository.update(branch.kycDocument.id, {
+              [type]: '',
+            });
+          }
+        }
+      }
     }
     else {
       throw new BadRequestException(new ResponseDto(false, 'Invalid image type', 400));
