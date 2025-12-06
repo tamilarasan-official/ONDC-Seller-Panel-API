@@ -1272,43 +1272,43 @@ export class InvoicesService {
           await this.pushOrderStatusToDeliveryPartner(orderDetail?.id.toString(), { status: 'ready', preparation_time: new Date().toISOString() });
           break;
         case 'agent-assigned':
-          status = { status: 'agent-assigned', estimated_delivery_time: new Date(new Date().getTime() + 1000 * 60 * 30).toISOString(), agent_details: invoice?.agent_details}
+          status = { status: 'agent-assigned', estimated_delivery_time: new Date(new Date().getTime() + 1000 * 60 * 30).toISOString(), agent_details: invoice?.agent_details, tracking_url: invoice?.tracking_id}
           break;
         case 'agent-enroute-restaurant':
-          status = { status: 'agent-enroute-restaurant',agent_details: invoice?.agent_details}
+          status = { status: 'agent-enroute-restaurant',agent_details: invoice?.agent_details,tracking_url: invoice?.tracking_id}
           break;
         case 'agent-arrived-restaurant':
-          status = { status: 'agent-arrived-restaurant',agent_details: invoice?.agent_details}
+          status = { status: 'agent-arrived-restaurant',agent_details: invoice?.agent_details,tracking_url: invoice?.tracking_id}
           break;
         case 'restaurant-delay':
-          status = { status: 'restaurant-delay',agent_details: invoice?.agent_details}
+          status = { status: 'restaurant-delay',agent_details: invoice?.agent_details,tracking_url: invoice?.tracking_id}
           break;
         case 'picked':
-          status =  { status: 'picked', agent_details: invoice?.agent_details}
+          status =  { status: 'picked', agent_details: invoice?.agent_details,tracking_url: invoice?.tracking_id}
           break;
         case 'out-for-delivery':
-          status = { status: 'out-for-delivery',agent_details: invoice?.agent_details}
+          status = { status: 'out-for-delivery',agent_details: invoice?.agent_details,tracking_url: invoice?.tracking_id}
           break;
         case 'agent-enroute-to-customer':
-          status = { status: 'agent-enroute-to-customer',agent_details: invoice?.agent_details}
+          status = { status: 'agent-enroute-to-customer',agent_details: invoice?.agent_details,tracking_url: invoice?.tracking_id}
           break;
         case 'agent-nearby':
-          status = { status: 'agent-nearby',agent_details: invoice?.agent_details}
+          status = { status: 'agent-nearby',agent_details: invoice?.agent_details,tracking_url: invoice?.tracking_id}
           break;
         case 'traffic-delay':
-          status = { status: 'traffic-delay',agent_details: invoice?.agent_details}
+          status = { status: 'traffic-delay',agent_details: invoice?.agent_details,tracking_url: invoice?.tracking_id}
           break;
         case 'weather-delay':
-          status = { status: 'weather-delay',agent_details: invoice?.agent_details}
+          status = { status: 'weather-delay',agent_details: invoice?.agent_details,tracking_url: invoice?.tracking_id}
           break;
         case 'customer-delay':
-          status = { status: 'customer-delay',agent_details: invoice?.agent_details}
+          status = { status: 'customer-delay',agent_details: invoice?.agent_details,tracking_url: invoice?.tracking_id}
           break;
         case 'operational-delay':
-          status = { status: 'operational-delay',agent_details: invoice?.agent_details}
+          status = { status: 'operational-delay',agent_details: invoice?.agent_details,tracking_url: invoice?.tracking_id}
           break;
         case 'delivered':
-          status = { status: 'delivered',agent_details: invoice?.agent_details}
+          status = { status: 'delivered',agent_details: invoice?.agent_details,tracking_url: invoice?.tracking_id}
           break;
         case 'cancelled':
           status = { status: 'cancelled'}
