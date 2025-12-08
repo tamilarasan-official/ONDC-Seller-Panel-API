@@ -1113,6 +1113,7 @@ export class InvoicesService {
       where: { id },
       relations: [
         'order',
+        'order.store',
         'invoice_items',
         'invoice_items.order_item',
         'order.order_items',
@@ -1258,21 +1259,12 @@ export class InvoicesService {
       return new ResponseDto(false, 'Current invoice status invalid', 400);
     }
 
-    const updateInvoice = await this.invoiceRepository.update(invoice.id, {status: newStatus});
-
-    const updatedInvoice = await this.invoiceRepository.findOne({
-      where: { id: invoice.id },
-      relations: [
-        'order',
-        'invoice_items',
-        'invoice_items.order_item',
-        'order.order_items',
-        'cancel_reason'
-      ],
-    });
+    // Update invoice status and save to trigger audit log subscriber
+    invoice.status = newStatus;
+    const updatedInvoice = await this.invoiceRepository.save(invoice);
 
     if (!updatedInvoice) {
-      throw new Error(`Error fetching updated invoice`);
+      throw new Error(`Error updating invoice`);
     }
 
     const order = await this.orderService.updateOrderStatus(invoice.order.id);
