@@ -546,6 +546,17 @@ export class OrdersService {
       const tipAmount = createOrderDto.tip_amount || 0;
       summary.total_amount = Math.round((summary.total_amount + shippingCharge + tipAmount) * 100) / 100;
 
+      // Check minimum purchase amount
+      const minimumPurchaseAmount = Number(store.config.minimum_purchase_amount || 0);
+
+      if (summary.total_amount < minimumPurchaseAmount) {
+        throw new ResponseDto(
+          false,
+          `Order total amount must be greater than or equal to minimum purchase amount ₹${minimumPurchaseAmount}`,
+          400,
+        );
+      }
+
       // Update order with calculated totals
       Object.assign(order, {
         sub_total: summary.sub_total,
@@ -1030,6 +1041,24 @@ export class OrdersService {
             name: product.name,
           });
           return null;
+        }
+
+        let maxSaleQty: number;
+
+        if (variant) {
+          maxSaleQty = product.max_sale_quantity;
+        } else if (addon) {
+          maxSaleQty = addon.addon.max_sale_quantity;
+        } else {
+          maxSaleQty = product.max_sale_quantity;
+        }
+
+        if (maxSaleQty > 0 && item.quantity > maxSaleQty) {
+          throw new ResponseDto(
+            false,
+            `You can buy only ${maxSaleQty} units of "${variant ? variant.name : addon ? addon.addon.name : product.name}"`,
+            400,
+          );
         }
 
         let stockQuantity: number;
