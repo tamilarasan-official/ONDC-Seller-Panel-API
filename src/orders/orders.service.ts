@@ -549,13 +549,13 @@ export class OrdersService {
       // Check minimum purchase amount
       const minimumPurchaseAmount = Number(store.config.minimum_purchase_amount || 0);
 
-      if (summary.total_amount < minimumPurchaseAmount) {
-        throw new ResponseDto(
-          false,
-          `Order total amount must be greater than or equal to minimum purchase amount ₹${minimumPurchaseAmount}`,
-          400,
-        );
-      }
+      // if (summary.total_amount < minimumPurchaseAmount) {
+      //   throw new ResponseDto(
+      //     false,
+      //     `Order total amount must be greater than or equal to minimum purchase amount ₹${minimumPurchaseAmount}`,
+      //     400,
+      //   );
+      // }
 
       // Update order with calculated totals
       Object.assign(order, {
