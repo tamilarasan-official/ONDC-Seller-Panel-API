@@ -546,6 +546,17 @@ export class OrdersService {
       const tipAmount = createOrderDto.tip_amount || 0;
       summary.total_amount = Math.round((summary.total_amount + shippingCharge + tipAmount) * 100) / 100;
 
+      // Check minimum purchase amount
+      const minimumPurchaseAmount = Number(store.config.minimum_purchase_amount || 0);
+
+      // if (summary.total_amount < minimumPurchaseAmount) {
+      //   throw new ResponseDto(
+      //     false,
+      //     `Order total amount must be greater than or equal to minimum purchase amount ₹${minimumPurchaseAmount}`,
+      //     400,
+      //   );
+      // }
+
       // Update order with calculated totals
       Object.assign(order, {
         sub_total: summary.sub_total,
@@ -788,7 +799,10 @@ export class OrdersService {
       .leftJoinAndSelect('order.customer', 'customer')
       .leftJoinAndSelect('customer.billing_address', 'billing_address')
       .leftJoinAndSelect('order.order_items', 'order_items')
-      .leftJoinAndSelect('order_items.product', 'order_product');
+      .leftJoinAndSelect('order_items.product', 'order_product')
+      .leftJoinAndSelect('order.store', 'store')
+      .leftJoinAndSelect('store.config', 'store_config')
+
 
     if (storeId) {
       query.andWhere('order.storeId = :storeId', { storeId: storeId });
@@ -838,6 +852,14 @@ export class OrdersService {
     }
 
     const orderList = DtoFactory.orderListDtoArray(orders);
+
+    orderList.forEach((order) => {
+      const deliveryChargeType = order.store?.config?.delivery_charge_type;
+
+      if (deliveryChargeType !== 1) {
+        order.shipping_charge = 0;
+      }
+    });
 
     return new ResponseDto(true, 'Orders retrieved successfully', 200, {
       orders: orderList,
@@ -1019,6 +1041,24 @@ export class OrdersService {
             name: product.name,
           });
           return null;
+        }
+
+        let maxSaleQty: number;
+
+        if (variant) {
+          maxSaleQty = product.max_sale_quantity;
+        } else if (addon) {
+          maxSaleQty = addon.addon.max_sale_quantity;
+        } else {
+          maxSaleQty = product.max_sale_quantity;
+        }
+
+        if (maxSaleQty > 0 && item.quantity > maxSaleQty) {
+          throw new ResponseDto(
+            false,
+            `You can buy only ${maxSaleQty} units of "${variant ? variant.name : addon ? addon.addon.name : product.name}"`,
+            400,
+          );
         }
 
         let stockQuantity: number;
@@ -1238,7 +1278,9 @@ export class OrdersService {
         await this.invoiceService.pushtoDeliveryPartner(order, savedInvoice, deliveryItems);
       }
       else if (generateInvoiceDto.type === 'cancel') {
-        await this.invoiceService.pushOrderStatusToBuyer(order.external_order_id, { status: 'cancelled' });
+        const invoice = invoiceResponse.data.invoice;
+        const cancelReason = invoice.cancel_reason;
+        await this.invoiceService.pushOrderStatusToBuyer(order.external_order_id, { status: 'cancelled', cancel_reason:cancelReason });
       }
     }
 
@@ -1572,13 +1614,13 @@ export class OrdersService {
         return new ResponseDto(false, 'Rider cancelled the order. No need to update the status to buyer side', 400);
       }
 
-      if(delivery_partner_status === 'reached_restaurant'){
+      if (delivery_partner_status === 'reached_restaurant') {
         status = delivery_partner_status;
       }
-      else if(delivery_partner_status === 'picked_up'){
+      else if (delivery_partner_status === 'picked_up') {
         status = delivery_partner_status;
       }
-      else if(delivery_partner_status === 'out_for_delivery'){
+      else if (delivery_partner_status === 'out_for_delivery') {
         status = delivery_partner_status;
       }
 
@@ -1654,7 +1696,7 @@ export class OrdersService {
       console.log('updatedInvoiceResponse', updatedInvoiceResponse);
       if (!updatedInvoiceResponse.success) {
         return new ResponseDto(false, updatedInvoiceResponse.message, updatedInvoiceResponse.statusCode, updatedInvoiceResponse.data);
-      }else{
+      } else {
         return new ResponseDto(true, 'Delivery partner status updated successfully', 200, {
           order_id: order.id,
           invoice_id: invoice.id,
