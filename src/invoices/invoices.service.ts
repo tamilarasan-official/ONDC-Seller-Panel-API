@@ -494,7 +494,7 @@ export class InvoicesService {
     }
   }
 
-  async pushOrderStatusToBuyer(order_id: string, status: { status: string, preparation_time?: string, estimated_delivery_time?: string, agent_details?:{name: string, phone?: string, vehicle_number?: string, eta?: string, photo?: string} }) {  
+  async pushOrderStatusToBuyer(order_id: string, status: { status: string, preparation_time?: string, estimated_delivery_time?: string, agent_details?:{name: string, phone?: string, vehicle_number?: string, eta?: string, photo?: string}, tracking_url?: string, delivery_code?: string, cancel_reason?: { code: string, reason: string, cancelled_by?: string } }) {  
     try {
       const buyer_status = ['billed', 'packed', 'agent-assigned','agent-enroute-restaurant',
         'agent-arrived-restaurant','restaurant-delay', 'picked', 'out-for-delivery',
@@ -509,6 +509,19 @@ export class InvoicesService {
         order_number: order_id,
         status: status.status,
       };
+
+      if(status?.tracking_url){
+        payload.tracking_url=status?.tracking_url
+      }
+
+      if(status?.delivery_code){
+        payload.delivery_code=status?.delivery_code
+      }
+
+      if(status?.cancel_reason){
+        payload.cancel_reason=status?.cancel_reason
+      }
+
 
       let message = '';
       if(buyer_status.includes(status.status)) {
@@ -576,7 +589,9 @@ export class InvoicesService {
             message = `Order delivered. Enjoy your meal.`;
             break;
           case 'cancelled':
-            message = `Your order has been cancelled. Refund will be processed as per policy.`;
+            message = status.cancel_reason 
+              ? `Your order has been cancelled. Reason: ${status.cancel_reason.reason}` 
+              : `Your order has been cancelled. Refund will be processed as per policy.`;
             break;
           default:
             message = `Order ${status.status} status not pushed to buyer`;
@@ -956,7 +971,8 @@ export class InvoicesService {
       .leftJoinAndSelect('order_item.product', 'product')
       .leftJoinAndSelect('order.customer', 'customer')
       .leftJoinAndSelect('invoice.cancel_reason', 'cancel_reason')
-      .leftJoinAndSelect('order.store', 'store');
+      .leftJoinAndSelect('order.store', 'store')
+      .leftJoinAndSelect('store.config', 'store_config')
 
     switch (type) {
       case 'return':
@@ -1097,6 +1113,7 @@ export class InvoicesService {
       where: { id },
       relations: [
         'order',
+        'order.store',
         'invoice_items',
         'invoice_items.order_item',
         'order.order_items',
@@ -1242,17 +1259,13 @@ export class InvoicesService {
       return new ResponseDto(false, 'Current invoice status invalid', 400);
     }
 
-    const updateInvoice = await this.invoiceRepository.update(invoice.id, {status: newStatus});
+    // Update invoice status and save to trigger audit log subscriber
+    invoice.status = newStatus;
+    const updatedInvoice = await this.invoiceRepository.save(invoice);
 
-    const updatedInvoice = await this.invoiceRepository.findOne({
-      where: { id: invoice.id },
-      relations: [
-        'order',
-        'invoice_items',
-        'invoice_items.order_item',
-        'order.order_items'
-      ],
-    });
+    if (!updatedInvoice) {
+      throw new Error(`Error updating invoice`);
+    }
 
     const order = await this.orderService.updateOrderStatus(invoice.order.id);
 
@@ -1271,46 +1284,53 @@ export class InvoicesService {
           await this.pushOrderStatusToDeliveryPartner(orderDetail?.id.toString(), { status: 'ready', preparation_time: new Date().toISOString() });
           break;
         case 'agent-assigned':
-          status = { status: 'agent-assigned', estimated_delivery_time: new Date(new Date().getTime() + 1000 * 60 * 30).toISOString(), agent_details: invoice?.agent_details}
+          status = { status: 'agent-assigned', estimated_delivery_time: new Date(new Date().getTime() + 1000 * 60 * 30).toISOString(), agent_details: invoice?.agent_details, tracking_url: invoice?.tracking_id}
           break;
         case 'agent-enroute-restaurant':
-          status = { status: 'agent-enroute-restaurant',agent_details: invoice?.agent_details}
+          status = { status: 'agent-enroute-restaurant',agent_details: invoice?.agent_details,tracking_url: invoice?.tracking_id}
           break;
         case 'agent-arrived-restaurant':
-          status = { status: 'agent-arrived-restaurant',agent_details: invoice?.agent_details}
+          status = { status: 'agent-arrived-restaurant',agent_details: invoice?.agent_details,tracking_url: invoice?.tracking_id}
           break;
         case 'restaurant-delay':
-          status = { status: 'restaurant-delay',agent_details: invoice?.agent_details}
+          status = { status: 'restaurant-delay',agent_details: invoice?.agent_details,tracking_url: invoice?.tracking_id}
           break;
         case 'picked':
-          status =  { status: 'picked', agent_details: invoice?.agent_details}
+          status =  { status: 'picked', agent_details: invoice?.agent_details,tracking_url: invoice?.tracking_id, delivery_code:invoice?.delivery_code}
           break;
         case 'out-for-delivery':
-          status = { status: 'out-for-delivery',agent_details: invoice?.agent_details}
+          status = { status: 'out-for-delivery',agent_details: invoice?.agent_details,tracking_url: invoice?.tracking_id, delivery_code:invoice?.delivery_code}
           break;
         case 'agent-enroute-to-customer':
-          status = { status: 'agent-enroute-to-customer',agent_details: invoice?.agent_details}
+          status = { status: 'agent-enroute-to-customer',agent_details: invoice?.agent_details,tracking_url: invoice?.tracking_id, delivery_code:invoice?.delivery_code}
           break;
         case 'agent-nearby':
-          status = { status: 'agent-nearby',agent_details: invoice?.agent_details}
+          status = { status: 'agent-nearby',agent_details: invoice?.agent_details,tracking_url: invoice?.tracking_id, delivery_code:invoice?.delivery_code}
           break;
         case 'traffic-delay':
-          status = { status: 'traffic-delay',agent_details: invoice?.agent_details}
+          status = { status: 'traffic-delay',agent_details: invoice?.agent_details,tracking_url: invoice?.tracking_id, delivery_code:invoice?.delivery_code}
           break;
         case 'weather-delay':
-          status = { status: 'weather-delay',agent_details: invoice?.agent_details}
+          status = { status: 'weather-delay',agent_details: invoice?.agent_details,tracking_url: invoice?.tracking_id, delivery_code:invoice?.delivery_code}
           break;
         case 'customer-delay':
-          status = { status: 'customer-delay',agent_details: invoice?.agent_details}
+          status = { status: 'customer-delay',agent_details: invoice?.agent_details,tracking_url: invoice?.tracking_id, delivery_code:invoice?.delivery_code}
           break;
         case 'operational-delay':
-          status = { status: 'operational-delay',agent_details: invoice?.agent_details}
+          status = { status: 'operational-delay',agent_details: invoice?.agent_details,tracking_url: invoice?.tracking_id, delivery_code:invoice?.delivery_code}
           break;
         case 'delivered':
-          status = { status: 'delivered',agent_details: invoice?.agent_details}
+          status = { status: 'delivered',agent_details: invoice?.agent_details,tracking_url: invoice?.tracking_id}
           break;
         case 'cancelled':
-          status = { status: 'cancelled'}
+          status = { 
+            status: 'cancelled',
+            cancel_reason: updatedInvoice.cancel_reason ? {
+              code: updatedInvoice.cancel_reason.code,
+              reason: updatedInvoice.cancel_reason.reason,
+              cancelled_by: updatedInvoice.cancel_reason.cancelled_by
+            } : null
+          };
           break;
         default:
           break;
