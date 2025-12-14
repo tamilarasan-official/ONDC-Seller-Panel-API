@@ -56,6 +56,8 @@ export class InvoiceResponseDto {
       delivery_charge_type: number | null;
     };
   } | null;
+  pickup_code: string;
+  delivery_code: string;
 }
 
 export class InvoiceItemResponseDto {
@@ -111,4 +113,6 @@ export class InvoiceListResponseDto {
       delivery_charge_type: number | null;
     };
   } | null;
+  pickup_code: string;
+  delivery_code: string;
 }

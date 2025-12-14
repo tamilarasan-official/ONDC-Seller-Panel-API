@@ -32,11 +32,12 @@ lerna-debug.log*
 .vscode/*
 !.vscode/settings.json
 !.vscode/tasks.json
-!.vscode/launch.json
 !.vscode/extensions.json
 
 # dotenv environment variable files
 .env
+.env.dev
+.env.prod
 .env.staging
 .env.preprod
 .env.production
