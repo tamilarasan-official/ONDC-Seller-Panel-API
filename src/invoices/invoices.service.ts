@@ -469,7 +469,7 @@ export class InvoicesService {
       logger.log(`Delivery partner API payload: ${JSON.stringify(payload)}`);
       logger.log(`Delivery partner API URL: ${apiUrl}`);
       const response = await fetch(apiUrl, {
-        method: 'PUT',
+        method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'X-API-Key': apiKey,
