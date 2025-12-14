@@ -31,6 +31,7 @@ export class ReviewService {
   ) { }
 
   async create(dto: CreateReviewDto) {
+    console.log('dto: ', dto);
     if (!dto.order_id) {
       throw new BadRequestException(`order_id is required`);
     }
@@ -82,6 +83,7 @@ export class ReviewService {
     }
 
     const review = this.reviewRepository.create(dto);
+    console.log('review: ', review);
     return await this.reviewRepository.save(review);
   }
 

@@ -536,6 +536,8 @@ export class DtoFactory {
       delivery_reference_id: invoice.delivery_reference_id,
       tracking_id: invoice.tracking_id,
       agent_details: invoice.agent_details,
+      pickup_code: invoice.pickup_code,
+      delivery_code: invoice.delivery_code
     };
   }
 
@@ -603,7 +605,7 @@ export class DtoFactory {
       tracking_id: invoice.tracking_id,
       agent_details: invoice.agent_details,
       store: invoice.order.store
-      ? {
+        ? {
           id: invoice.order.store.id,
           name: invoice.order.store.name,
           config: {
@@ -611,7 +613,9 @@ export class DtoFactory {
               invoice.order.store.config?.delivery_charge_type ?? null,
           },
         }
-      : null,
+        : null,
+      pickup_code: invoice.pickup_code,
+      delivery_code: invoice.delivery_code
     };
   }
 
