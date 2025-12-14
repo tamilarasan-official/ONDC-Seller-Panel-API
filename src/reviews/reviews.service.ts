@@ -31,7 +31,7 @@ export class ReviewService {
   ) { }
 
   async create(dto: CreateReviewDto) {
-
+    console.log('dto: ', dto);
     if (!dto.order_id) {
       throw new BadRequestException(`order_id is required`);
     }
@@ -67,14 +67,14 @@ export class ReviewService {
       const productIdsInOrder = order.order_items.map(i => i.product.id);
 
       for (const item of dto.food_quality) {
-
-        if (!productIdsInOrder.includes(item.product_id)) {
+        if (!productIdsInOrder.map(Number).includes(Number(item.product_id))) {
           throw new BadRequestException(
             `Product ${item.product_id} does not belong to this order`
           );
         }
 
         if (item.rating < 1 || item.rating > 5) {
+          console.log('item.rating: ', item.rating);
           throw new BadRequestException(
             `Invalid food_quality rating for product ${item.product_id}. Must be 1–5`
           );
@@ -83,6 +83,7 @@ export class ReviewService {
     }
 
     const review = this.reviewRepository.create(dto);
+    console.log('review: ', review);
     return await this.reviewRepository.save(review);
   }
 
