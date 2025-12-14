@@ -347,26 +347,41 @@ export class OndcService {
       invoiceAmount: order_amount,
     };
 
-    const response = await postToLogistics(
-      'goswift/shipments/calculate-rate',
-      params,
-      false,
-    );
+    try {
+      const response = await postToLogistics(
+        'goswift/shipments/calculate-rate',
+        params,
+        false,
+      );
 
-    if (!response || response.success == false || !response.data) {
-      throw new BadRequestException(
-        'Failed to fetch delivery charges from logistics',
+      if (!response || response.success == false || !response.data) {
+        // Return 30 as default if response is invalid
+        return ResponseDto.successResponse(
+          'Delivery charges fetched successfully',
+          {
+            amount: 30,
+          },
+        );
+      }
+
+      const deliveryCharge = response?.data?.total || 30;
+
+      return ResponseDto.successResponse(
+        'Delivery charges fetched successfully',
+        {
+          amount: deliveryCharge,
+        },
+      );
+    } catch (error) {
+      // Log error but return 30 as default instead of throwing
+      console.error('Error fetching delivery charges:', error);
+      return ResponseDto.successResponse(
+        'Delivery charges fetched successfully',
+        {
+          amount: 30,
+        },
       );
     }
-
-    const deliveryCharge = response?.data?.total || 0;
-
-    return ResponseDto.successResponse(
-      'Delivery charges fetched successfully',
-      {
-        amount: deliveryCharge,
-      },
-    );
   }
 
   async fetchTransactions(transactionSearchDto: TransactionSearchDto, download: boolean = false, req?: Request) {
