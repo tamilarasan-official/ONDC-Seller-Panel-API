@@ -405,7 +405,7 @@ export class UsersService {
     }
   }
 
-  async findAll(page: number = 1, limit: number = 10, user: any, orgCode: string) {
+  async findAll(page: number = 1, limit: number = 10, user: any, orgCode: string, search?: string) {
     const query = this.userRepository
       .createQueryBuilder('user')
       .leftJoinAndSelect('user.roles', 'roles')
@@ -429,6 +429,23 @@ export class UsersService {
         );
       }
     }
+
+    if (search) {
+      const keyword = `%${search.toLowerCase()}%`;
+
+      query.andWhere(
+        `(LOWER(user.name) LIKE :keyword
+        OR LOWER(user.email) LIKE :keyword
+        OR user.phone_number LIKE :keyword
+        OR LOWER(user.status) LIKE :keyword)`,
+        { keyword },
+      );
+    }
+
+    query
+      .orderBy('user.id', 'DESC')
+      .skip((page - 1) * limit)
+      .take(limit);
 
     const [results, total] = await query.getManyAndCount();
 
@@ -720,7 +737,7 @@ export class UsersService {
     // 1. Soft delete user account (anonymize sensitive data)
     await manager.update(User, user.id, {
       status: 'deleted',
-      email: `deleted_${user.id}_${Date.now()}@deleted.local`,
+      email: `deleted_${user.id}_${Date.now()} @deleted.local`,
       phone_number: null,
       password: 'DELETED',
       reset_token: null,
@@ -742,7 +759,7 @@ export class UsersService {
     try {
       // This assumes you have some form of audit logging
       // Adjust based on your actual audit system
-      console.log(`Account deleted: User ID ${user.id}, Email: ${user.email}, Time: ${deletionTimestamp}`);
+      console.log(`Account deleted: User ID ${user.id}, Email: ${user.email}, Time: ${deletionTimestamp} `);
     } catch (error) {
       console.error('Error logging account deletion:', error);
       // Don't fail the deletion process for logging errors
