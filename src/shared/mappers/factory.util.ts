@@ -318,8 +318,22 @@ export class DtoFactory {
           id: order.store.id,
           name: order.store.name,
           config: {
-            delivery_charge_type: order.store.config?.delivery_charge_type,
+            delivery_charge_type:
+              order.store.config?.delivery_charge_type,
           },
+          address: order.store.address
+            ? {
+              id: order.store.address.id,
+              address_line_1: order.store.address.address1,
+              address_line_2: order.store.address.address2,
+              address_line_3: order.store.address.address3,
+              city: order.store.address.city,
+              state: order.store.address.state,
+              pincode: order.store.address.pincode,
+              latitude: order.store.address.latitude,
+              longitude: order.store.address.longitude,
+            }
+            : null,
         }
         : undefined,
     };
