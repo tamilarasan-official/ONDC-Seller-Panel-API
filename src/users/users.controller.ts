@@ -9,6 +9,7 @@ import {
   Query,
   UseGuards,
   Req,
+  Search,
 } from '@nestjs/common';
 import { UsersService } from './users.service';
 import { ChangePasswordDto, CreateUserDto } from './dto/create-user.dto';
@@ -49,10 +50,11 @@ export class UsersController {
   findAll(
     @Query('page') page: number,
     @Query('limit') limit: number,
+    @Query('search') search: string,
     @Req() req: RequestWithUser,
   ) {
     const orgCode = extractOrgCode(req);
-    return this.usersService.findAll(page, limit, req.user, orgCode);
+    return this.usersService.findAll(page, limit, req.user, orgCode, search);
   }
 
   @UseGuards(JwtAuthGuard)
