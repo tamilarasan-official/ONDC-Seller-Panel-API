@@ -1,3 +1,4 @@
+import { Address } from 'aws-sdk/clients/ses';
 import { CustomerResponseDto } from 'src/customers/dto/response/customer-response.dto';
 
 class customer {
@@ -36,6 +37,7 @@ export class OrderListResponseDto {
     config: {
       delivery_charge_type: number;
     };
+    address: StoreAddressDto | null;
   };
 }
 
@@ -109,4 +111,16 @@ export class OrderResponseDto {
   sgst: number;
   igst: number;
   total_amount: number;
+}
+
+export interface StoreAddressDto {
+  id: number;
+  address_line_1: string;
+  address_line_2?: string;
+  address_line_3: string;
+  city: string;
+  state: string;
+  pincode: string;
+  latitude?: number;
+  longitude?: number;
 }
