@@ -1181,6 +1181,7 @@ export class DashboardService {
       .getRawOne();
 
     const gmv = Number(orderStats?.total_gmv || 0);
+    console.log('orderStats: ', orderStats);
     const orders = Number(orderStats?.total_orders || 0);
     const aov = orders > 0 ? gmv / orders : 0;
     const totalTips = Number(orderStats?.total_tips || 0);
