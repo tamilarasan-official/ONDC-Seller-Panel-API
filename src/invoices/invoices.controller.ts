@@ -10,6 +10,8 @@ import {
   StreamableFile,
   NotFoundException,
   Header,
+  UseGuards,
+  Req,
 } from '@nestjs/common';
 import { InvoicesService } from './invoices.service';
 import { GenerateInvoiceDto } from 'src/orders/dto/generate-invoice.dto';
@@ -24,6 +26,7 @@ import { promisify } from 'util';
 import { ResponseDto } from 'src/shared/response.dto';
 import { unlink } from 'fs/promises';
 import * as path from 'path';
+import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 
 const unlinkAsync = promisify(unlink);
 
@@ -100,12 +103,14 @@ export class InvoicesController {
     return this.invoicesService.findOneLightweight(+id);
   }
 
+  @UseGuards(JwtAuthGuard)
   @Patch(':id')
   updateStatus(
     @Param('id') id: number,
     @Body() updateInvoiceStatusDto: UpdateInvoiceStatusDto,
+    @Req() req,
   ) {
-    return this.invoicesService.updateInvoiceStatus(+id, updateInvoiceStatusDto);
+    return this.invoicesService.updateInvoiceStatus(+id, updateInvoiceStatusDto, req.user);
   }
 
   @Get('order/:orderid')
