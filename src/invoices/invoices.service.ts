@@ -36,7 +36,7 @@ import { postToLogistics } from 'src/shared/utils/util';
 import { ProductVariant } from 'src/products/entities/product-variants.entity';
 import { ProductAddon } from 'src/products/entities/product-addon.entity';
 import { FilterDto } from 'src/filters/dto/create-filter.dto';
-import { PdfService,InvoiceData } from 'src/shared/utils/pdf.service';
+import { PdfService, InvoiceData } from 'src/shared/utils/pdf.service';
 import { AppLoggerService } from 'src/shared/services/logger.service';
 const logger = new AppLoggerService();
 
@@ -111,7 +111,7 @@ export class InvoicesService {
         // pg_advisory_xact_lock waits for the lock (with timeout) instead of failing immediately
         // Set lock timeout to 5 seconds to prevent indefinite waiting
         await manager.query('SET LOCAL lock_timeout = 5000');
-        
+
         try {
           await manager.query('SELECT pg_advisory_xact_lock($1)', [order_id]);
         } catch (error) {
@@ -177,10 +177,10 @@ export class InvoicesService {
             allocatedTipAmount = Number(order.tip_amount) || 0;
           } else if (type === 'bill') {
             // BILL invoices: Include tip/shipping only if no other invoices (bill or cancel) exist
-            const otherInvoices = existingInvoices.filter(inv => 
+            const otherInvoices = existingInvoices.filter(inv =>
               inv.type === 'bill' || inv.type === 'cancel'
             );
-            
+
             // If no other invoices exist, this is the first invoice - allocate full tip/shipping
             if (otherInvoices.length === 0) {
               allocatedShippingCharge = Number(order.shipping_charge) || 0;
@@ -189,7 +189,7 @@ export class InvoicesService {
           }
         }
 
-        if(preparation_time) {
+        if (preparation_time) {
           order.preparation_time = preparation_time;
         }
 
@@ -275,13 +275,13 @@ export class InvoicesService {
           invoice.status = 'billed';
         }
 
-        if(order.preparation_time) {
+        if (order.preparation_time) {
           invoice.preparation_time = order.preparation_time;
         }
 
         savedInvoice = await invoiceRepo.save(invoice);
         savedInvoiceId = savedInvoice.id; // Store invoice ID to avoid re-fetching
-        
+
         // Handle items - either from items array or all order items if cancel_entire_order
         const itemsToProcess = cancel_entire_order && type === 'cancel'
           ? order.order_items.map(oi => ({ item_id: oi.id, product_id: oi.product?.id || oi.fid, quantity: oi.quantity }))
@@ -289,7 +289,7 @@ export class InvoicesService {
 
         // Batch create all invoice items (optimization: use already loaded order items, batch save)
         const invoiceItemsToSave: any[] = [];
-        
+
         for (const item of itemsToProcess) {
           // Use already loaded order item from Map instead of fetching from DB (optimization)
           const orderItem = orderItemsMap.get(item.item_id);
@@ -310,7 +310,7 @@ export class InvoicesService {
 
           invoiceItemsToSave.push(invoiceItem);
 
-          if(type === 'bill') {
+          if (type === 'bill') {
             deliveryItems.push({
               name: orderItem.product_name,
               qty: item.quantity,
@@ -325,7 +325,7 @@ export class InvoicesService {
         }
 
         // Save order preparation_time if updated
-        if(preparation_time && order.preparation_time !== preparation_time) {
+        if (preparation_time && order.preparation_time !== preparation_time) {
           order.preparation_time = preparation_time;
           await orderRepo.save(order);
         }
@@ -334,15 +334,15 @@ export class InvoicesService {
 
       this.logger.log("invoice generated successfully");
 
-      return new ResponseDto(true, 'Invoice generated successfully', 201, {invoice:savedInvoice, invoice_items:savedInvoiceItems});
+      return new ResponseDto(true, 'Invoice generated successfully', 201, { invoice: savedInvoice, invoice_items: savedInvoiceItems });
     } catch (err) {
       this.logger.error("invoice generation failed", err);
-      
+
       // If it's a ResponseDto, re-throw it to preserve the original error
       if (err instanceof ResponseDto) {
         throw err;
       }
-      
+
       return new ResponseDto(
         false,
         err.message || 'Invoice generation failed',
@@ -354,7 +354,7 @@ export class InvoicesService {
 
   async pushtoDeliveryPartner(order: Order, invoice: Invoice, items: { name: string, qty: number, price: number }[]) {
     try {
-      const apiUrl = process.env.TAZTY_DELIVERY_PARTNER_API_BASE_URL+'/partner/orders';
+      const apiUrl = process.env.TAZTY_DELIVERY_PARTNER_API_BASE_URL + '/partner/orders';
       const apiKey = process.env.TAZTY_DELIVERY_PARTNER_API_KEY;
       if (!apiUrl || !apiKey) {
         return new ResponseDto(false, 'Delivery partner credentials missing', 500);
@@ -398,12 +398,12 @@ export class InvoicesService {
         pickup_address,
         delivery_address,
         priority: 'normal',
-        pickup:{
+        pickup: {
           lat: Number((order.store_data as any)?.address?.latitude || 0) || 0,
           lng: Number((order.store_data as any)?.address?.longitude || 0) || 0,
           pickup_code: pickup_code,
         },
-        dropoff:{
+        dropoff: {
           lat: Number(order.shipping_address_snapshot?.gps?.split(',')[0] || 0) || 0,
           lng: Number(order.shipping_address_snapshot?.gps?.split(',')[1] || 0) || 0,
           delivery_code: delivery_code,
@@ -440,7 +440,7 @@ export class InvoicesService {
       }
 
       // Store delivery partner response data in invoice
-      const delivery_order : any= data?.data?.order;
+      const delivery_order: any = data?.data?.order;
       if (delivery_order) {
         invoice.delivery_reference_id = delivery_order.id.toString();
         invoice.pickup_code = pickup_code;
@@ -454,9 +454,9 @@ export class InvoicesService {
     }
   }
 
-  async pushOrderStatusToDeliveryPartner(order_id: string, status: { status:string, preparation_time:string}){
+  async pushOrderStatusToDeliveryPartner(order_id: string, status: { status: string, preparation_time: string }) {
     try {
-      const apiUrl = process.env.TAZTY_DELIVERY_PARTNER_API_BASE_URL+'/partner/orders/'+order_id+'/status';
+      const apiUrl = process.env.TAZTY_DELIVERY_PARTNER_API_BASE_URL + '/partner/orders/' + order_id + '/status';
       const apiKey = process.env.TAZTY_DELIVERY_PARTNER_API_KEY;
       if (!apiUrl || !apiKey) {
         return new ResponseDto(false, 'Delivery partner credentials missing', 500);
@@ -494,14 +494,14 @@ export class InvoicesService {
     }
   }
 
-  async pushOrderStatusToBuyer(order_id: string, status: { status: string, preparation_time?: string, estimated_delivery_time?: string, agent_details?:{name: string, phone?: string, vehicle_number?: string, eta?: string, photo?: string}, tracking_url?: string, delivery_code?: string, cancel_reason?: { code: string, reason: string, cancelled_by?: string } }) {  
+  async pushOrderStatusToBuyer(order_id: string, status: { status: string, preparation_time?: string, estimated_delivery_time?: string, agent_details?: { name: string, phone?: string, vehicle_number?: string, eta?: string, photo?: string }, tracking_url?: string, delivery_code?: string, cancel_reason?: { code: string, reason: string, cancelled_by?: string } }) {
     try {
-      const buyer_status = ['billed', 'packed', 'agent-assigned','agent-enroute-restaurant',
-        'agent-arrived-restaurant','restaurant-delay', 'picked', 'out-for-delivery',
-        'agent-enroute-to-customer','agent-nearby','traffic-delay','weather-delay',
-        'customer-delay','operational-delay', 'delivered', 'cancelled'];
-      
-      const apiUrl = process.env.TAZTY_BUYER_API_BASE_URL+'/api/buyer/webhook/seller-status';
+      const buyer_status = ['billed', 'packed', 'agent-assigned', 'agent-enroute-restaurant',
+        'agent-arrived-restaurant', 'restaurant-delay', 'picked', 'out-for-delivery',
+        'agent-enroute-to-customer', 'agent-nearby', 'traffic-delay', 'weather-delay',
+        'customer-delay', 'operational-delay', 'delivered', 'cancelled'];
+
+      const apiUrl = process.env.TAZTY_BUYER_API_BASE_URL + '/api/buyer/webhook/seller-status';
       if (!apiUrl) {
         return new ResponseDto(false, 'Buyer API credentials missing', 500);
       }
@@ -510,28 +510,28 @@ export class InvoicesService {
         status: status.status,
       };
 
-      if(status?.tracking_url){
-        payload.tracking_url=status?.tracking_url
+      if (status?.tracking_url) {
+        payload.tracking_url = status?.tracking_url
       }
 
-      if(status?.delivery_code){
-        payload.delivery_code=status?.delivery_code
+      if (status?.delivery_code) {
+        payload.delivery_code = status?.delivery_code
       }
 
-      if(status?.cancel_reason){
-        payload.cancel_reason=status?.cancel_reason
+      if (status?.cancel_reason) {
+        payload.cancel_reason = status?.cancel_reason
       }
 
 
       let message = '';
-      if(buyer_status.includes(status.status)) {
-        switch(status.status) {
+      if (buyer_status.includes(status.status)) {
+        switch (status.status) {
           case 'billed':
             message = `Your order has been confirmed and is getting ready.`;
-            if(status.preparation_time) {
+            if (status.preparation_time) {
               payload.preparation_time = status.preparation_time;
             }
-            if(status.estimated_delivery_time) {
+            if (status.estimated_delivery_time) {
               payload.estimated_delivery_time = status.estimated_delivery_time;
             }
             break;
@@ -540,9 +540,9 @@ export class InvoicesService {
             break;
           case 'agent-assigned':
             message = `A delivery partner has been assigned. They will pick up your order soon.`;
-            if(status.agent_details) {
+            if (status.agent_details) {
               payload.agent_details = status.agent_details;
-            }else{
+            } else {
               // Default agent details without photo (photo should be a URL if provided)
               payload.agent_details = {
                 name: 'Tazty Delivery Partner',
@@ -589,8 +589,8 @@ export class InvoicesService {
             message = `Order delivered. Enjoy your meal.`;
             break;
           case 'cancelled':
-            message = status.cancel_reason 
-              ? `Your order has been cancelled. Reason: ${status.cancel_reason.reason}` 
+            message = status.cancel_reason
+              ? `Your order has been cancelled. Reason: ${status.cancel_reason.reason}`
               : `Your order has been cancelled. Refund will be processed as per policy.`;
             break;
           default:
@@ -602,7 +602,7 @@ export class InvoicesService {
         message = `Order ${status.status} status not pushed to buyer`;
       }
       logger.log(`Pushing order status to buyer: ${JSON.stringify(payload)}`);
-      
+
       const response = await fetch(apiUrl, {
         method: 'POST',
         headers: {
@@ -1125,6 +1125,7 @@ export class InvoicesService {
   async updateInvoiceStatus(
     id: number,
     updateInvoiceStatusDto: UpdateInvoiceStatusDto,
+    user?: any
   ) {
     const invoice = await this.invoiceRepository.findOne({
       where: { id },
@@ -1184,6 +1185,23 @@ export class InvoicesService {
     const currentStatus = invoice.status;
     const newStatus = updateInvoiceStatusDto.status;
 
+    // 🔐 Allow cancel only for role 1 and 2
+    if (newStatus === 'cancelled') {
+      const allowedRoles = [1, 2];
+
+      const userRoles = user?.roles || [];
+
+      const isAllowed = userRoles.some(role => allowedRoles.includes(role));
+
+      if (!isAllowed) {
+        return new ResponseDto(
+          false,
+          'You are not authorized to cancel this invoice',
+          403,
+        );
+      }
+    }
+
     if (normalStatusFlow.includes(currentStatus)) {
       if (!normalStatusFlow.includes(newStatus)) {
         return new ResponseDto(
@@ -1195,11 +1213,11 @@ export class InvoicesService {
 
       // Define allowed transitions for each normal status
       const allowedTransitions = {
-        'billed': ['packed','agent-assigned','agent-arrived-restaurant','picked', 'out-for-delivery', 'delivered'],
-        'packed': ['agent-assigned','agent-arrived-restaurant', 'picked', 'out-for-delivery', 'delivered'],
-        'agent-assigned': ['packed','agent-arrived-restaurant','picked', 'out-for-delivery', 'delivered'],
-        'agent-arrived-restaurant': ['packed','agent-assigned','picked', 'out-for-delivery', 'delivered'],
-        'picked': ['out-for-delivery', 'delivered'],
+        'billed': ['packed', 'agent-assigned', 'agent-arrived-restaurant', 'picked', 'out-for-delivery', 'delivered', 'cancelled'],
+        'packed': ['agent-assigned', 'agent-arrived-restaurant', 'picked', 'out-for-delivery', 'delivered', 'cancelled'],
+        'agent-assigned': ['packed', 'agent-arrived-restaurant', 'picked', 'out-for-delivery', 'delivered', 'cancelled'],
+        'agent-arrived-restaurant': ['packed', 'agent-assigned', 'picked', 'out-for-delivery', 'delivered', 'cancelled'],
+        'picked': ['out-for-delivery', 'delivered', 'cancelled'],
         'out-for-delivery': ['delivered'],
         'delivered': [], // No transitions allowed from delivered
         'cancelled': [] // No transitions allowed from cancelled
@@ -1243,21 +1261,21 @@ export class InvoicesService {
           400,
         );
       }
-    } 
-    else if(deliveryStatusFlow.includes(currentStatus)) {
-      if(!deliveryStatusFlow.includes(newStatus)) {
+    }
+    else if (deliveryStatusFlow.includes(currentStatus)) {
+      if (!deliveryStatusFlow.includes(newStatus)) {
         return new ResponseDto(false, 'Provided status invalid for delivery invoice', 400);
       }
 
       // Define allowed transitions for each delivery status
       const allowedTransitions = {
-        'agent-assigned': ['agent-enroute-restaurant', 'agent-arrived-restaurant', 'restaurant-delay', 'packed','picked'],
-        'agent-enroute-restaurant': ['agent-arrived-restaurant', 'restaurant-delay', 'packed','picked', 'out-for-delivery'],
-        'agent-arrived-restaurant': ['restaurant-delay', 'packed','picked', 'out-for-delivery'],
-        'reached-restaurant': ['restaurant-delay', 'packed','picked', 'out-for-delivery'],
-        'restaurant-delay': ['packed','picked', 'out-for-delivery'],
-        'packed': ['agent-arrived-restaurant','picked', 'out-for-delivery'],
-        'picked': ['out-for-delivery'],
+        'agent-assigned': ['agent-enroute-restaurant', 'agent-arrived-restaurant', 'restaurant-delay', 'packed', 'picked', 'cancelled'],
+        'agent-enroute-restaurant': ['agent-arrived-restaurant', 'restaurant-delay', 'packed', 'picked', 'out-for-delivery', 'cancelled'],
+        'agent-arrived-restaurant': ['restaurant-delay', 'packed', 'picked', 'out-for-delivery', 'cancelled'],
+        'reached-restaurant': ['restaurant-delay', 'packed', 'picked', 'out-for-delivery'],
+        'restaurant-delay': ['packed', 'picked', 'out-for-delivery', 'cancelled'],
+        'packed': ['agent-arrived-restaurant', 'picked', 'out-for-delivery', 'cancelled'],
+        'picked': ['out-for-delivery', 'cancelled'],
         'out-for-delivery': ['delivered'],
         'agent-enroute-to-customer': ['agent-nearby', 'traffic-delay', 'weather-delay', 'customer-delay', 'operational-delay', 'delivered'],
         'agent-nearby': ['traffic-delay', 'weather-delay', 'customer-delay', 'operational-delay', 'delivered'],
@@ -1269,10 +1287,10 @@ export class InvoicesService {
         'cancelled': [],
       };
       const allowedNextStatuses = allowedTransitions[currentStatus] || [];
-      if(!allowedNextStatuses.includes(newStatus)) {
+      if (!allowedNextStatuses.includes(newStatus)) {
         return new ResponseDto(false, `Cannot transition from '${currentStatus}' to '${newStatus}'. Allowed transitions: ${allowedNextStatuses.join(', ') || 'none'}`, 400);
       }
-    }else {
+    } else {
       return new ResponseDto(false, 'Current invoice status invalid', 400);
     }
 
@@ -1292,55 +1310,55 @@ export class InvoicesService {
 
     const orderDetail = await this.orderService.findOneLightweight(invoice.order.id)
 
-    let status : any= {status:newStatus}
-    if(orderDetail?.order_through === 'tazty') {
+    let status: any = { status: newStatus }
+    if (orderDetail?.order_through === 'tazty') {
 
-      switch(newStatus) {
+      switch (newStatus) {
         case 'packed':
-          status = { status: 'packed', preparation_time: orderDetail?.preparation_time, estimated_delivery_time: new Date(new Date().getTime() + 1000 * 60 * 30).toISOString()};
+          status = { status: 'packed', preparation_time: orderDetail?.preparation_time, estimated_delivery_time: new Date(new Date().getTime() + 1000 * 60 * 30).toISOString() };
           await this.pushOrderStatusToDeliveryPartner(orderDetail?.id.toString(), { status: 'ready', preparation_time: new Date().toISOString() });
           break;
         case 'agent-assigned':
-          status = { status: 'agent-assigned', estimated_delivery_time: new Date(new Date().getTime() + 1000 * 60 * 30).toISOString(), agent_details: invoice?.agent_details, tracking_url: invoice?.tracking_id}
+          status = { status: 'agent-assigned', estimated_delivery_time: new Date(new Date().getTime() + 1000 * 60 * 30).toISOString(), agent_details: invoice?.agent_details, tracking_url: invoice?.tracking_id }
           break;
         case 'agent-enroute-restaurant':
-          status = { status: 'agent-enroute-restaurant',agent_details: invoice?.agent_details,tracking_url: invoice?.tracking_id}
+          status = { status: 'agent-enroute-restaurant', agent_details: invoice?.agent_details, tracking_url: invoice?.tracking_id }
           break;
         case 'agent-arrived-restaurant':
-          status = { status: 'agent-arrived-restaurant',agent_details: invoice?.agent_details,tracking_url: invoice?.tracking_id}
+          status = { status: 'agent-arrived-restaurant', agent_details: invoice?.agent_details, tracking_url: invoice?.tracking_id }
           break;
         case 'restaurant-delay':
-          status = { status: 'restaurant-delay',agent_details: invoice?.agent_details,tracking_url: invoice?.tracking_id}
+          status = { status: 'restaurant-delay', agent_details: invoice?.agent_details, tracking_url: invoice?.tracking_id }
           break;
         case 'picked':
-          status =  { status: 'picked', agent_details: invoice?.agent_details,tracking_url: invoice?.tracking_id, delivery_code:invoice?.delivery_code}
+          status = { status: 'picked', agent_details: invoice?.agent_details, tracking_url: invoice?.tracking_id, delivery_code: invoice?.delivery_code }
           break;
         case 'out-for-delivery':
-          status = { status: 'out-for-delivery',agent_details: invoice?.agent_details,tracking_url: invoice?.tracking_id, delivery_code:invoice?.delivery_code}
+          status = { status: 'out-for-delivery', agent_details: invoice?.agent_details, tracking_url: invoice?.tracking_id, delivery_code: invoice?.delivery_code }
           break;
         case 'agent-enroute-to-customer':
-          status = { status: 'agent-enroute-to-customer',agent_details: invoice?.agent_details,tracking_url: invoice?.tracking_id, delivery_code:invoice?.delivery_code}
+          status = { status: 'agent-enroute-to-customer', agent_details: invoice?.agent_details, tracking_url: invoice?.tracking_id, delivery_code: invoice?.delivery_code }
           break;
         case 'agent-nearby':
-          status = { status: 'agent-nearby',agent_details: invoice?.agent_details,tracking_url: invoice?.tracking_id, delivery_code:invoice?.delivery_code}
+          status = { status: 'agent-nearby', agent_details: invoice?.agent_details, tracking_url: invoice?.tracking_id, delivery_code: invoice?.delivery_code }
           break;
         case 'traffic-delay':
-          status = { status: 'traffic-delay',agent_details: invoice?.agent_details,tracking_url: invoice?.tracking_id, delivery_code:invoice?.delivery_code}
+          status = { status: 'traffic-delay', agent_details: invoice?.agent_details, tracking_url: invoice?.tracking_id, delivery_code: invoice?.delivery_code }
           break;
         case 'weather-delay':
-          status = { status: 'weather-delay',agent_details: invoice?.agent_details,tracking_url: invoice?.tracking_id, delivery_code:invoice?.delivery_code}
+          status = { status: 'weather-delay', agent_details: invoice?.agent_details, tracking_url: invoice?.tracking_id, delivery_code: invoice?.delivery_code }
           break;
         case 'customer-delay':
-          status = { status: 'customer-delay',agent_details: invoice?.agent_details,tracking_url: invoice?.tracking_id, delivery_code:invoice?.delivery_code}
+          status = { status: 'customer-delay', agent_details: invoice?.agent_details, tracking_url: invoice?.tracking_id, delivery_code: invoice?.delivery_code }
           break;
         case 'operational-delay':
-          status = { status: 'operational-delay',agent_details: invoice?.agent_details,tracking_url: invoice?.tracking_id, delivery_code:invoice?.delivery_code}
+          status = { status: 'operational-delay', agent_details: invoice?.agent_details, tracking_url: invoice?.tracking_id, delivery_code: invoice?.delivery_code }
           break;
         case 'delivered':
-          status = { status: 'delivered',agent_details: invoice?.agent_details,tracking_url: invoice?.tracking_id}
+          status = { status: 'delivered', agent_details: invoice?.agent_details, tracking_url: invoice?.tracking_id }
           break;
         case 'cancelled':
-          status = { 
+          status = {
             status: 'cancelled',
             cancel_reason: updatedInvoice.cancel_reason ? {
               code: updatedInvoice.cancel_reason.code,
@@ -1355,7 +1373,7 @@ export class InvoicesService {
       await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, status);
     }
 
-    return new ResponseDto(true, 'Invoice Status updated successfully', 200, {updatedInvoice});
+    return new ResponseDto(true, 'Invoice Status updated successfully', 200, { updatedInvoice });
   }
 
   async returnInvoice(returnInvoiceDto: ReturnInvoiceDto) {
@@ -1734,11 +1752,11 @@ export class InvoicesService {
       shippingCharge = orderLevelCharges.shippingCharge;
       tipAmount = orderLevelCharges.tipAmount;
     }
-    
+
     // Calculate total: sub_total + tax + shipping + tip
     const invoiceTotal = Math.round(
-      (Number(order.sub_total) + Number(order.cgst) + Number(order.sgst) + 
-       shippingCharge + tipAmount) * 100
+      (Number(order.sub_total) + Number(order.cgst) + Number(order.sgst) +
+        shippingCharge + tipAmount) * 100
     ) / 100;
 
     // Update data object with calculated values

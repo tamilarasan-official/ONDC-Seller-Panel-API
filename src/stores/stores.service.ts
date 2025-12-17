@@ -56,6 +56,7 @@ import { StoreStateService } from './store-state.service';
 import { Review } from 'src/reviews/entities/review.entity';
 import { BulkInsertUtil } from './utils/bulk-insert.util';
 import { Organization } from 'src/organization/entities/organization.entity';
+import { OndcService } from 'src/ondc/ondc.service';
 
 @Injectable()
 export class StoresService {
@@ -110,7 +111,8 @@ export class StoresService {
     @InjectRepository(Review)
     private readonly reviewRepository: Repository<Review>,
     @InjectRepository(Organization)
-    private readonly organizationRepository: Repository<Organization>
+    private readonly organizationRepository: Repository<Organization>,
+    private readonly ondcService: OndcService,
   ) { }
 
   async create(
@@ -1781,7 +1783,7 @@ export class StoresService {
         if (organization) {
           support_phone_number = organization.contact_number || null;
           support_email = organization.email || null;
-          
+
           // Check if support_available_hours exists as a direct column or in subscriber_details
           if ('support_available_hours' in organization) {
             support_available_hours = (organization as any).support_available_hours || null;
@@ -2322,6 +2324,26 @@ export class StoresService {
       if (updatedStore?.config?.is_ondc_enabled === true && Object.prototype.hasOwnProperty.call(updateStoreDto, 'status')) {
         const activeStatus = updateStoreDto.status === 'active' ? true : false;
         this.storeStateService.pushStoreStatusToBuyer(updatedStore.id, activeStatus)
+      }
+
+      try {
+        const shouldSync =
+          updatedStore?.status === 'active' &&
+          updatedStore?.config?.is_ondc_enabled === true 
+          // &&
+          // Object.prototype.hasOwnProperty.call(updateStoreDto, 'status');
+          
+          console.log('updatedStore?.status: ', updatedStore?.status);
+        if (shouldSync) {
+          console.log('shouldSync: ', shouldSync);
+          const resposne = await this.ondcService.syncStoreToTazty(updatedStore.id);
+          console.log('resposne: ', resposne);
+        }
+      } catch (syncError) {
+        console.error(
+          `Failed to sync store ${updatedStore?.id} to buyer:`,
+          syncError.message,
+        );
       }
 
       // Add operational state to store response
