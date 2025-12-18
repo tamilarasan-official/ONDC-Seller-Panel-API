@@ -990,6 +990,7 @@ export class InvoicesService {
       .leftJoinAndSelect('invoice.cancel_reason', 'cancel_reason')
       .leftJoinAndSelect('order.store', 'store')
       .leftJoinAndSelect('store.config', 'store_config')
+      .leftJoinAndSelect('store.address', 'store_address')
 
     switch (type) {
       case 'return':

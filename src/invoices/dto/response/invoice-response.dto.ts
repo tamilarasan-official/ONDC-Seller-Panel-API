@@ -129,4 +129,5 @@ export interface StoreAddressDto {
   pincode: string;
   latitude?: number;
   longitude?: number;
+  phone_number: string;
 }
