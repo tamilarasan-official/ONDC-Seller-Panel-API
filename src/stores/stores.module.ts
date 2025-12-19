@@ -39,10 +39,12 @@ import { StoreWebhookOutboxWorker } from './schedulers/store-webhook-outbox.work
 import { Review } from 'src/reviews/entities/review.entity';
 import { WorkerDatabaseModule } from './database/worker-database.module';
 import { Organization } from 'src/organization/entities/organization.entity';
+import { SettlementsModule } from 'src/settlements/settlements.module';
 
 @Module({
   imports: [
     WorkerDatabaseModule, // Import worker database module for separate connection pool
+    SettlementsModule,
     TypeOrmModule.forFeature([
       Category,
       Store,

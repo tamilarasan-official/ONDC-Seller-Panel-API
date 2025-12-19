@@ -12,6 +12,7 @@ import {
   UseGuards,
   Req,
   Logger,
+  ParseIntPipe,
 } from '@nestjs/common';
 import { SettlementsService } from './settlements.service';
 import { CreateSettlementDto, CreateStoreSettlementDto, UpdateSettlementStatusDto } from './dto/create-settlement.dto';
@@ -28,33 +29,22 @@ export class SettlementsController {
   
   constructor(private readonly settlementsService: SettlementsService) { }
 
-  @Post()
-  create(@Body() createSettlementDto: CreateSettlementDto) {
-    return this.settlementsService.create(createSettlementDto);
-  }
-
-  @Get()
-  findAll(@Query('page') page: number = 1, @Query('limit') limit: number = 10) {
-    return this.settlementsService.findAll(page, limit);
-  }
-
+  // Specific routes should come before generic routes
   @Get('eligible-order-settlement')
   getEligibleOrders(@Query('store_id') store_id?: string) {
     const parsedStoreId = store_id ? Number(store_id) : undefined;
     return this.settlementsService.getEligibleOrdersForSettlement(parsedStoreId);
   }
 
-  @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.settlementsService.findOne(+id);
-  }
-
-  @Patch(':id')
-  update(
-    @Param('id') id: string,
-    @Body() updateSettlementDto: UpdateSettlementDto,
+  @Get('store-settlement')
+  getStoreSettlements(
+    @Query('store_id') store_id?: string,
+    @Query('status') status?: string,
+    @Query('page') page: number = 1,
+    @Query('limit') limit: number = 10
   ) {
-    return this.settlementsService.update(+id, updateSettlementDto);
+    const parsedStoreId = store_id ? Number(store_id) : undefined;
+    return this.settlementsService.getStoreSettlements(parsedStoreId, status, page, limit);
   }
 
   @UseGuards(JwtAuthGuard)
@@ -67,7 +57,7 @@ export class SettlementsController {
   @UseGuards(JwtAuthGuard)
   @Patch('store-settlement/:id')
   updateStoreSettlement(
-    @Param('id') id: number,
+    @Param('id', ParseIntPipe) id: number,
     @Body() dto: CreateStoreSettlementDto,
     @Req() req
   ) {
@@ -77,7 +67,7 @@ export class SettlementsController {
   @UseGuards(JwtAuthGuard)
   @Patch('store-settlement-status/:id')
   updateSettlementStatus(
-    @Param('id') id: number,
+    @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdateSettlementStatusDto,
     @Req() req
   ) {
@@ -86,7 +76,7 @@ export class SettlementsController {
 
   @Post('store-settlement-invoice/:id')
   async generateInvoice(
-    @Param('id') id: number,
+    @Param('id', ParseIntPipe) id: number,
   ) {
     const filePath = await this.settlementsService.generateSettlementInvoice(id);
 
@@ -113,6 +103,30 @@ export class SettlementsController {
       type: 'application/pdf',
       disposition: `attachment; filename="invoice-${path.basename(filePath)}"`,
     });
+  }
+
+  // Generic routes come after specific routes
+  @Post()
+  create(@Body() createSettlementDto: CreateSettlementDto) {
+    return this.settlementsService.create(createSettlementDto);
+  }
+
+  @Get()
+  findAll(@Query('page') page: number = 1, @Query('limit') limit: number = 10) {
+    return this.settlementsService.findAll(page, limit);
+  }
+
+  @Get(':id')
+  findOne(@Param('id') id: string) {
+    return this.settlementsService.findOne(+id);
+  }
+
+  @Patch(':id')
+  update(
+    @Param('id') id: string,
+    @Body() updateSettlementDto: UpdateSettlementDto,
+  ) {
+    return this.settlementsService.update(+id, updateSettlementDto);
   }
 
 }

@@ -236,12 +236,26 @@
             <td>₹ {{grossAmount}}</td>
           </tr>
           <tr class="deduction">
-            <td>Total Charges</td>
-            <td>- ₹ {{totalCharges}}</td>
+            <td>Platform Commission</td>
+            <td>- ₹ {{totalPlatformCommission}}</td>
           </tr>
+          <tr class="deduction">
+            <td>Commission GST</td>
+            <td>- ₹ {{totalCommissionGst}}</td>
+          </tr>
+          <tr class="deduction">
+            <td>TCS</td>
+            <td>- ₹ {{totalTcsAmount}}</td>
+          </tr>
+          {{#if showOtherCharges}}
+          <tr class="deduction">
+            <td>Other Taxes &amp; Charges</td>
+            <td>- ₹ {{otherCharges}}</td>
+          </tr>
+          {{/if}}
           <tr>
-            <td>Net Settlement Amount</td>
-            <td>₹ {{settlementAmount}}</td>
+            <td><strong>Net Settlement Amount</strong></td>
+            <td><strong>₹ {{settlementAmount}}</strong></td>
           </tr>
         </table>
       </div>

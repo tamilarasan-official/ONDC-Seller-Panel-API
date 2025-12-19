@@ -18,10 +18,15 @@ import { CreateStoreDto, RegisterStoreDto } from './dto/create-store.dto';
 import { UpdateStoreDto } from './dto/update-store.dto';
 import { AnyFilesInterceptor } from '@nestjs/platform-express';
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
+import { SettlementsService } from 'src/settlements/settlements.service';
+import { CreateStoreSettlementDto } from 'src/settlements/dto/create-settlement.dto';
 
 @Controller('stores')
 export class StoresController {
-  constructor(private readonly storesService: StoresService) { }
+  constructor(
+    private readonly storesService: StoresService,
+    private readonly settlementsService: SettlementsService,
+  ) { }
 
   @UseGuards(JwtAuthGuard)
   @Post()
@@ -62,6 +67,32 @@ export class StoresController {
   ) {
     const orgCode = req.headers['org-code'] || '';
     return this.storesService.findAll(page, limit, filters, group, req.user, orgCode);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get(':id/settlements')
+  getStoreSettlements(
+    @Param('id', ParseIntPipe) id: number,
+    @Query('status') status?: string,
+    @Query('page') page: number = 1,
+    @Query('limit') limit: number = 10
+  ) {
+    return this.settlementsService.getStoreSettlements(id, status, page, limit);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post(':id/settlements')
+  createStoreSettlement(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() createStoreSettlementDto: CreateStoreSettlementDto,
+    @Req() req,
+  ) {
+    // Ensure the storeId in the body matches the URL parameter
+    const payload = {
+      ...createStoreSettlementDto,
+      storeId: id,
+    };
+    return this.settlementsService.storeSettlementCreate(payload, req.user);
   }
 
   @Get(':id')
