@@ -318,8 +318,23 @@ export class DtoFactory {
           id: order.store.id,
           name: order.store.name,
           config: {
-            delivery_charge_type: order.store.config?.delivery_charge_type,
+            delivery_charge_type:
+              order.store.config?.delivery_charge_type,
           },
+          address: order.store.address
+            ? {
+              id: order.store.address.id,
+              address_line_1: order.store.address.address1,
+              address_line_2: order.store.address.address2,
+              address_line_3: order.store.address.address3,
+              city: order.store.address.city,
+              state: order.store.address.state,
+              pincode: order.store.address.pincode,
+              latitude: order.store.address.latitude,
+              longitude: order.store.address.longitude,
+              phone_number: order.store.address.phone_number
+            }
+            : null,
         }
         : undefined,
     };
@@ -574,9 +589,11 @@ export class DtoFactory {
       (summary.total + shippingCharge + tipAmount) * 100
     ) / 100;
 
+    console.log('invoice.order.store.address: ', invoice.order.store.address);
     return {
       id: invoice.id,
       order_id: invoice.order.id,
+      external_order_id: invoice.order.external_order_id,
       payment_method: invoice.order.payment_method,
       invoice_date: invoice.created_at,
       status: invoice.status,
@@ -612,11 +629,26 @@ export class DtoFactory {
             delivery_charge_type:
               invoice.order.store.config?.delivery_charge_type ?? null,
           },
+          address: invoice.order.store.address
+          ? {
+            id: invoice.order.store.address.id,
+            address_line_1: invoice.order.store.address.address1,
+            address_line_2: invoice.order.store.address.address2,
+            address_line_3: invoice.order.store.address.address3,
+            city: invoice.order.store.address.city,
+            state: invoice.order.store.address.state,
+            pincode: invoice.order.store.address.pincode,
+            latitude: invoice.order.store.address.latitude,
+            longitude: invoice.order.store.address.longitude,
+            phone_number: invoice.order.store.address.phone_number
+          }
+          : null,
+          
         }
-        : null,
-      pickup_code: invoice.pickup_code,
-      delivery_code: invoice.delivery_code
-    };
+        : undefined,
+        pickup_code: invoice.pickup_code,
+        delivery_code: invoice.delivery_code
+      };
   }
 
   static async invoiceListDtoArray(

@@ -802,6 +802,7 @@ export class OrdersService {
       .leftJoinAndSelect('order_items.product', 'order_product')
       .leftJoinAndSelect('order.store', 'store')
       .leftJoinAndSelect('store.config', 'store_config')
+      .leftJoinAndSelect('store.address', 'store_address')
 
 
     if (storeId) {

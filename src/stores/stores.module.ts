@@ -40,6 +40,14 @@ import { Review } from 'src/reviews/entities/review.entity';
 import { WorkerDatabaseModule } from './database/worker-database.module';
 import { Organization } from 'src/organization/entities/organization.entity';
 import { SettlementsModule } from 'src/settlements/settlements.module';
+import { OndcService } from 'src/ondc/ondc.service';
+import { Product } from 'src/products/entities/product.entity';
+import { Order } from 'src/orders/entities/order.entity';
+import { Invoice } from 'src/invoices/entities/invoice.entity';
+import { AuditLog } from 'src/audit-logs/entities/audit-log.entity';
+import { OndcTransactionLog, OndcTransactionLogSchema } from 'src/ondc/schemas/ondc-transaction-log.schema';
+import { City, CitySchema } from 'src/ondc/schemas/city.schema';
+import { MongooseModule } from '@nestjs/mongoose';
 
 @Module({
   imports: [
@@ -72,13 +80,22 @@ import { SettlementsModule } from 'src/settlements/settlements.module';
       StoreOutboxEvent,
       StoreWebhookOutbox,
       Review,
-      Organization
+      Organization,
+      Product,
+      Order,
+      Invoice,
+      AuditLog
     ]),
     // Register worker entities with worker connection
     TypeOrmModule.forFeature(
       [StoreOperationalState, StoreWebhookOutbox],
       'worker', // Use worker connection for these entities
     ),
+
+    MongooseModule.forFeature([
+      { name: OndcTransactionLog.name, schema: OndcTransactionLogSchema },
+      { name: City.name, schema: CitySchema },
+    ]),
     UsersModule,
   ],
   controllers: [StoresController, StoreStateController],
@@ -90,9 +107,10 @@ import { SettlementsModule } from 'src/settlements/settlements.module';
     StoreStateService,
     StoreEventsPublisher,
     StoreOutboxService,
+    OndcService,
     StoreStateSchedulerWorker,
     StoreWebhookOutboxWorker,
   ],
   exports: [StoresService, StoreStateService],
 })
-export class StoresModule {}
+export class StoresModule { }
