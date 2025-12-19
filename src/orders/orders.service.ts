@@ -577,7 +577,7 @@ export class OrdersService {
         where: { store: { id: store.id } },
       });
 
-      const haveSettlements = false; // not fully implemented yet
+      const haveSettlements = true; // Settlement feature enabled
       if (haveSettlements) {
 
         // Total customer payment (gross amount to be split)

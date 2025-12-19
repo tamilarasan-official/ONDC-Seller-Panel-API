@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+  <meta charset="UTF-8">
+  <title>Settlement Completed</title>
+</head>
+
+<body style="font-family: Arial, sans-serif; background-color: #f2f4f6; margin: 0; padding: 0;">
+  <table width="100%" cellpadding="0" cellspacing="0">
+    <tr>
+      <td align="center" style="padding: 40px 0;">
+        <table width="600" cellpadding="0" cellspacing="0"
+          style="background-color: #ffffff; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1);">
+
+          <!-- Header with Logo -->
+          <tr>
+            <td align="center" style="padding: 30px;">
+              {{#if (eq orgCode 'valar')}}
+                <img src="https://sqc-bucket.in-maa-1.linodeobjects.com/Valar%20Logo.png" alt="Valar Commerce Logo" 
+                  style="width: 120px; height: auto; max-width: 120px; margin-bottom: 15px; display: block; margin-left: auto; margin-right: auto;"
+                  width="120" height="auto">
+                <h2 style="color: #2c3e50;">✅ Settlement Completed - Valar Commerce</h2>
+              {{else if (eq orgCode 'tazty')}}
+                <img src="https://sqc-bucket.in-maa-1.linodeobjects.com/tazty.png" alt="Tazty Restaurant Logo" 
+                  style="width: 120px; height: auto; max-width: 120px; margin-bottom: 15px; display: block; margin-left: auto; margin-right: auto;"
+                  width="120" height="auto">
+                <h2 style="color: #2c3e50;">✅ Settlement Completed - Tazty Restaurant</h2>
+              {{else}}
+                <h2 style="color: #2c3e50;">✅ Settlement Completed</h2>
+              {{/if}}
+              
+              <p style="font-size: 16px; color: #333;">Your settlement has been successfully processed and completed.</p>
+            </td>
+          </tr>
+
+          <!-- Settlement Details -->
+          <tr>
+            <td style="padding: 0 30px 20px 30px;">
+              <h4 style="margin-bottom: 8px; color: #2c3e50;">📋 Settlement Details</h4>
+              <table width="100%" style="font-size: 15px; color: #333;">
+                <tr>
+                  <td style="vertical-align: middle; white-space: nowrap;"><strong>Store Name:</strong></td>
+                  <td style="vertical-align: middle;">{{storeName}}</td>
+                </tr>
+                <tr>
+                  <td><strong>Settlement ID:</strong></td>
+                  <td>{{settlementId}}</td>
+                </tr>
+                <tr>
+                  <td><strong>Settlement Reference ID:</strong></td>
+                  <td>{{settlementReferenceId}}</td>
+                </tr>
+                <tr>
+                  <td><strong>Settlement Date:</strong></td>
+                  <td>{{settlementDate}}</td>
+                </tr>
+                <tr>
+                  <td><strong>Payment Mode:</strong></td>
+                  <td>{{paymentMode}}</td>
+                </tr>
+                <tr>
+                  <td><strong>Total Orders:</strong></td>
+                  <td>{{orderCount}}</td>
+                </tr>
+                <tr>
+                  <td><strong>Gross Amount:</strong></td>
+                  <td>₹ {{grossAmount}}</td>
+                </tr>
+                <tr>
+                  <td><strong>Net Settlement Amount:</strong></td>
+                  <td><strong style="color: #27ae60; font-size: 16px;">₹ {{settlementAmount}}</strong></td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Attachments Info -->
+          <tr>
+            <td style="padding: 0 30px 20px 30px;">
+              <h4 style="margin-bottom: 8px; color: #2c3e50;">📎 Attachments</h4>
+              <p style="font-size: 15px; color: #333;">
+                Please find attached the following documents:
+              </p>
+              <ul style="margin: 10px 0; padding-left: 20px; font-size: 15px; color: #333;">
+                <li><strong>Settlement Invoice (PDF)</strong> - Detailed invoice with breakdown</li>
+                <li><strong>Settlement Report (Excel)</strong> - Complete settlement report with per-order details</li>
+              </ul>
+            </td>
+          </tr>
+
+          <!-- Message Block -->
+          <tr>
+            <td style="padding: 10px 30px 20px 30px;">
+              <p style="font-size: 15px; color: #333;">
+                The settlement amount has been processed according to your payment details. Please review the attached documents for detailed breakdown of charges and deductions.
+              </p>
+              <p style="font-size: 15px; color: #333;">
+                If you have any questions or need clarification about the settlement, please feel free to reach out to our support team at 
+                <a href="mailto:support@valardigital.in" style="color: #1a73e8;">support@valardigital.in</a>.
+              </p>
+              <p style="font-size: 15px; color: #333;">
+                Best regards,<br>
+                <strong>
+                  {{#if (eq orgCode 'valar')}}
+                    The Valar Commerce Team
+                  {{else if (eq orgCode 'tazty')}}
+                    The Tazty Restaurant Team
+                  {{else}}
+                    The Team
+                  {{/if}}
+                </strong>
+              </p>
+            </td>
+          </tr>
+
+          <!-- Footer -->
+          <tr>
+            <td style="background-color: #f9f9f9; padding: 20px 30px; text-align: center; border-top: 1px solid #eee;">
+              <p style="font-size: 13px; color: #999;">
+                Need help? Contact us at <a href="mailto:support@valardigital.in"
+                  style="color: #1a73e8;">support@valardigital.in</a>
+              </p>
+             
+              <p style="font-size: 12px; color: #ccc; margin-top: 10px;">
+                &copy; 2025 Valar Digital Commerce Private Limited. All rights reserved.
+              </p>
+            </td>
+          </tr>
+
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+
+</html>

@@ -39,6 +39,17 @@ export class StoreSettlement {
   @Column({ type: 'varchar', length: 100, nullable: true })
   updated_by: string;
   
+  // Settlement payment details - populated when marking as settled
+  // Bank details are accessed via store.bankDetail relationship
+  @Column({ type: 'varchar', length: 100, nullable: true })
+  settlement_reference_id: string;
+
+  @Column({ type: 'varchar', length: 20, nullable: true })
+  payment_mode: string; // NEFT, RTGS, IMPS, UPI
+
+  @Column({ type: 'timestamp', nullable: true })
+  settled_at: Date;
+  
   @CreateDateColumn()
   created_at: Date;
 

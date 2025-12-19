@@ -17,6 +17,16 @@ export enum SettlementStatus {
 export class UpdateSettlementStatusDto {
   @IsEnum(SettlementStatus)
   status: SettlementStatus;
+
+  // Payment details - required when marking as settled
+  // Bank details are accessed via store.bankDetail relationship
+  @IsOptional()
+  @IsString()
+  settlement_reference_id?: string;
+
+  @IsOptional()
+  @IsString()
+  payment_mode?: string; // NEFT, RTGS, IMPS, UPI
 }
 
 export class CreateSettlementDto {

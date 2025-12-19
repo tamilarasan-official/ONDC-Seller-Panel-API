@@ -39,6 +39,7 @@ import { StoreWebhookOutboxWorker } from './schedulers/store-webhook-outbox.work
 import { Review } from 'src/reviews/entities/review.entity';
 import { WorkerDatabaseModule } from './database/worker-database.module';
 import { Organization } from 'src/organization/entities/organization.entity';
+import { SettlementsModule } from 'src/settlements/settlements.module';
 import { OndcService } from 'src/ondc/ondc.service';
 import { Product } from 'src/products/entities/product.entity';
 import { Order } from 'src/orders/entities/order.entity';
@@ -51,6 +52,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 @Module({
   imports: [
     WorkerDatabaseModule, // Import worker database module for separate connection pool
+    SettlementsModule,
     TypeOrmModule.forFeature([
       Category,
       Store,
@@ -111,4 +113,5 @@ import { MongooseModule } from '@nestjs/mongoose';
   ],
   exports: [StoresService, StoreStateService],
 })
+
 export class StoresModule { }
