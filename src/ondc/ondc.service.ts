@@ -529,6 +529,7 @@ export class OndcService {
   }
 
   async syncStoreToTazty(storeId: number) {
+    console.log('storeId: ', storeId);
 
     if (!storeId) {
       throw new BadRequestException('Store ID is required');
@@ -544,6 +545,7 @@ export class OndcService {
     }
 
     const url = `${process.env.TAZTY_BUYER_API_BASE_URL}/ondc-search/catalog-refresh`;
+    console.log('url: ', url);
     const response = await axios.post(url, {
       storeId: storeId.toString()
     }, {
@@ -551,6 +553,7 @@ export class OndcService {
         'Content-Type': 'application/json'
       }
     });
+    console.log('response: ', response);
 
     if (response.status !== 201 || response.data.success !== true) {
       throw new BadRequestException('Failed to push store to Tazty');
