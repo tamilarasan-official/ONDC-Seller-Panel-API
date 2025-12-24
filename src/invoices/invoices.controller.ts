@@ -15,7 +15,7 @@ import {
 } from '@nestjs/common';
 import { InvoicesService } from './invoices.service';
 import { GenerateInvoiceDto } from 'src/orders/dto/generate-invoice.dto';
-import { UpdateInvoiceStatusDto } from './dto/update-invoice-status.dto';
+import { UpdateInvoiceCancelDto, UpdateInvoiceStatusDto } from './dto/update-invoice-status.dto';
 import {
   CreateLogisticDto,
   CreateShipmentDimensionsDto,
@@ -150,5 +150,12 @@ export class InvoicesController {
       type: 'application/pdf',
       disposition: `attachment; filename="invoice-${path.basename(filePath)}"`,
     });
+  }
+
+  @Post('cancel-by-order')
+  async cancelInvoiceByOrder(
+    @Body() dto: UpdateInvoiceCancelDto,
+  ) {
+    return this.invoicesService.cancelInvoiceByOrder(dto);
   }
 }

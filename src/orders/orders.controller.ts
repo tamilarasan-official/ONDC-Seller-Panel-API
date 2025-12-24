@@ -83,8 +83,8 @@ export class OrdersController {
 
   @Post('webhook/delivery-partner/status')
   deliveryPartnerStatus(@Body() deliveryPartnerStatusDto: any) {
-    logger.log('Delivery partner Order status : '+ JSON.stringify(deliveryPartnerStatusDto));
-    if(deliveryPartnerStatusDto.event === 'order.status_updated'){
+    logger.log('Delivery partner Order status : ' + JSON.stringify(deliveryPartnerStatusDto));
+    if (deliveryPartnerStatusDto.event === 'order.status_updated') {
       return this.ordersService.deliveryPartnerStatus(deliveryPartnerStatusDto);
     }
     return new ResponseDto(true, 'Delivery partner status updated successfully', 200);
@@ -92,17 +92,23 @@ export class OrdersController {
 
   @Post('webhook/delivery-partner/rider-status')
   deliveryPartnerRiderStatus(@Body() deliveryPartnerStatusDto: any) {
-    logger.log('Tazty Rider status : '+JSON.stringify(deliveryPartnerStatusDto));
-    if(deliveryPartnerStatusDto.event != 'rider.assigned'){
-    return this.ordersService.deliveryPartnerRiderStatus(deliveryPartnerStatusDto);
+    logger.log('Tazty Rider status : ' + JSON.stringify(deliveryPartnerStatusDto));
+    if (deliveryPartnerStatusDto.event != 'rider.assigned') {
+      return this.ordersService.deliveryPartnerRiderStatus(deliveryPartnerStatusDto);
     }
     return new ResponseDto(true, 'Delivery partner status updated successfully', 200);
   }
 
   @Post('webhook/delivery-partner/location-status')
   deliveryPartnerRiderLocationStatus(@Body() deliveryPartnerStatusDto: any) {
-    logger.log('Tazty Rider location status : '+JSON.stringify(deliveryPartnerStatusDto));
+    logger.log('Tazty Rider location status : ' + JSON.stringify(deliveryPartnerStatusDto));
     return new ResponseDto(true, 'Delivery partner status updated successfully', 200);
   }
 
+  @Get('list/by-external-order-id')
+  async listByExternalOrderId(
+    @Query('external_order_id') external_order_id: string,
+  ) {
+    return this.ordersService.listByExternalOrderId(external_order_id);
+  }
 }

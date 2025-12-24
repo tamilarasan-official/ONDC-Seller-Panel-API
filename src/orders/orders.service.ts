@@ -1281,7 +1281,7 @@ export class OrdersService {
       else if (generateInvoiceDto.type === 'cancel') {
         const invoice = invoiceResponse.data.invoice;
         const cancelReason = invoice.cancel_reason;
-        await this.invoiceService.pushOrderStatusToBuyer(order.external_order_id, { status: 'cancelled', cancel_reason:cancelReason });
+        await this.invoiceService.pushOrderStatusToBuyer(order.external_order_id, { status: 'cancelled', cancel_reason: cancelReason });
       }
     }
 
@@ -1808,4 +1808,35 @@ export class OrdersService {
     }
   }
 
+  async listByExternalOrderId(externalOrderId: string) {
+    const orders = await this.orderRepository.find({
+      where: { external_order_id: externalOrderId },
+      relations: [
+        'store',
+        'customer',
+        'order_items',
+        'invoices',
+        'timeline',
+      ],
+      order: {
+        created_at: 'DESC',
+      },
+    });
+
+    if (!orders.length) {
+      return new ResponseDto(
+        false,
+        'No orders found for given external_order_id',
+        404,
+        [],
+      );
+    }
+
+    return new ResponseDto(
+      true,
+      'Orders fetched successfully',
+      200,
+      orders,
+    );
+  }
 }
