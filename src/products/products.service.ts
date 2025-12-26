@@ -3753,7 +3753,8 @@ export class ProductsService {
 
       const shouldSync =
         store.status === 'active' &&
-        store.config?.is_ondc_enabled === true;
+        store.config?.is_ondc_enabled === true &&
+        store.organization_code === 'tazty';
 
       if (!shouldSync) return;
 
