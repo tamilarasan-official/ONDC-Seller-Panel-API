@@ -258,6 +258,7 @@ export class SettlementsService {
         'o.created_at AS order_created_at',
         'o."storeId" AS store_id',
         'o.shipping_charge AS shipping_charge',
+        'o.tip_amount AS tip_amount',
         'o.order_through AS order_through',
         'o.buyer_app_settlement_config AS buyer_app_settlement_config',
         'oi.total_price AS item_amount',
@@ -295,6 +296,7 @@ export class SettlementsService {
         'o.payment_method AS payment_method',
         'o."storeId" AS store_id',
         'o.shipping_charge AS shipping_charge',
+        'o.tip_amount AS tip_amount',
         'o.order_through AS order_through',
         'o.buyer_app_settlement_config AS buyer_app_settlement_config',
       ]);
@@ -337,13 +339,34 @@ export class SettlementsService {
     const calculateBreakdown = (orderData: any) => {
       console.log('📊 calculateBreakdown called for order:', orderData.order_id, orderData);
 
+      // Check if order is cancelled - if so, return all zeros
+      const isCancelled = orderData.order_status === 'cancelled' || orderData.status === 'cancelled';
+      if (isCancelled) {
+        console.log('🚫 Order is cancelled - returning all zero amounts');
+        return {
+          productValue: 0,
+          deliveryCharge: 0,
+          deliveryGst: 0,
+          tipAmount: 0,
+          platformCommission: 0,
+          commissionGst: 0,
+          tcs: 0,
+          paymentGateway: 0,
+          paymentGatewayGst: 0,
+          buyerAppFee: 0,
+          settlementAmount: 0,
+        };
+      }
+
       const totalCustomerPayment = parseFloat(orderData.total_amount || '0');
       const deliveryChargesInclusive = parseFloat(orderData.shipping_charge || '0');
+      const tipAmount = parseFloat(orderData.tip_amount || '0');
       const isCODPayment = orderData.payment_method === 'cash' || orderData.payment_method === 'cod';
 
       console.log('💰 Calculation inputs:', {
         totalCustomerPayment,
         deliveryChargesInclusive,
+        tipAmount,
         isCODPayment
       });
 
@@ -351,8 +374,8 @@ export class SettlementsService {
       const deliveryCharges = deliveryChargesInclusive / 1.18;
       const deliveryGst = deliveryChargesInclusive - deliveryCharges;
 
-      // Product value (excluding delivery charges)
-      const productValue = totalCustomerPayment - deliveryChargesInclusive;
+      // Product value (excluding delivery charges and tip amount)
+      const productValue = totalCustomerPayment - deliveryChargesInclusive - tipAmount;
 
       // Platform commission from store config (default 8% if no store config)
       const commissionRate = storeConfigMap.get(orderData.store_id) ?? 8;
@@ -384,6 +407,7 @@ export class SettlementsService {
         productValue: parseFloat(productValue.toFixed(2)),
         deliveryCharge: parseFloat(deliveryCharges.toFixed(2)),
         deliveryGst: parseFloat(deliveryGst.toFixed(2)),
+        tipAmount: parseFloat(tipAmount.toFixed(2)),
         platformCommission: parseFloat(platformCommission.toFixed(2)),
         commissionGst: parseFloat(commissionGst.toFixed(2)),
         tcs: parseFloat(tcs.toFixed(2)),
@@ -432,7 +456,8 @@ export class SettlementsService {
       if (orderItem.order_status === 'completed') {
         entry.gross_amount = amount;
       } else if (orderItem.order_status === 'cancelled') {
-        entry.gross_amount = (orderItem.total_amount - amount) || 0;
+        // For cancelled orders, gross amount should be zero (no amount added to settlement)
+        entry.gross_amount = 0;
       }
     }
 
@@ -610,11 +635,20 @@ export class SettlementsService {
       }
 
       const orderAmount = Number(order.total_amount) || 0;
+      const tipAmount = Number(order.tip_amount) || 0;
       // Calculate actual settlement amount using the breakdown logic
       const settleAmount = this.calculateSettlementAmount(order);
       
-      totalGross += orderAmount;
-      totalSettlement += settleAmount;
+      // If order is cancelled, no amount should be added to settlement (gross and settlement both zero)
+      if (order.status === 'cancelled') {
+        // Don't add anything to totals for cancelled orders
+        totalGross += 0;
+        totalSettlement += 0;
+      } else {
+        // Gross amount should exclude tip amount
+        totalGross += (orderAmount - tipAmount);
+        totalSettlement += settleAmount;
+      }
 
       return this.storeSettlementDetailRepository.create({
         settlement: { id: 0 } as any, // assign later
@@ -759,11 +793,20 @@ export class SettlementsService {
       }
 
       const orderAmount = Number(order.total_amount) || 0;
+      const tipAmount = Number(order.tip_amount) || 0;
       // Calculate actual settlement amount using the breakdown logic
       const settleAmount = this.calculateSettlementAmount(order, commissionRate);
       
-      totalGross += orderAmount;
-      totalSettlement += settleAmount;
+      // If order is cancelled, no amount should be added to settlement (gross and settlement both zero)
+      if (order.status === 'cancelled') {
+        // Don't add anything to totals for cancelled orders
+        totalGross += 0;
+        totalSettlement += 0;
+      } else {
+        // Gross amount should exclude tip amount
+        totalGross += (orderAmount - tipAmount);
+        totalSettlement += settleAmount;
+      }
 
       return this.storeSettlementDetailRepository.create({
         settlement: { id } as any,
@@ -991,7 +1034,7 @@ export class SettlementsService {
   async generateSettlementInvoice(id: number) {
     const settlement = await this.storeSettlementRepository.findOne({
       where: { id: id },
-      relations: ['store', 'store.bankDetail', 'details', 'details.order'],
+      relations: ['store', 'store.bankDetail', 'store.address', 'store.config', 'details', 'details.order'],
     });
 
     if (!settlement) throw new NotFoundException(`Settlement with id ${id} not found`);
@@ -1044,18 +1087,54 @@ export class SettlementsService {
     return pdfPath;
   }
 
+  /**
+   * Safely convert TypeORM decimal/string/number to number for formatting
+   */
+  private toNumber(value: any): number {
+    if (value == null) return 0;
+    if (typeof value === 'number') return value;
+    if (typeof value === 'string') return parseFloat(value) || 0;
+    // Handle TypeORM Decimal type or other objects
+    const num = Number(value);
+    return isNaN(num) ? 0 : num;
+  }
+
   private async generateInvoiceForSettlement(settlement: StoreSettlement) {
     const invoiceNumber = `INV-${settlement.id}-${Date.now()}`;
     const invoiceDate = new Date().toLocaleDateString();
 
-    const store = await this.storeRepository.findOne({
-      where: { id: settlement.store.id },
-      relations: ['address', 'kycDocument', 'config'],
-    });
+    // Always fetch store with all necessary relations to ensure data is available
+    const storeId = settlement.store?.id;
+    if (!storeId) {
+      throw new NotFoundException(`Store ID not found for settlement ID ${settlement.id}`);
+    }
+
+    // Use query builder to ensure all relations are loaded
+    const store = await this.storeRepository
+      .createQueryBuilder('store')
+      .leftJoinAndSelect('store.address', 'address')
+      .leftJoinAndSelect('store.kycDocument', 'kycDocument')
+      .leftJoinAndSelect('store.config', 'config')
+      .leftJoinAndSelect('store.bankDetail', 'bankDetail')
+      .where('store.id = :storeId', { storeId })
+      .getOne();
 
     if (!store) {
       throw new NotFoundException(`Store not found for settlement ID ${settlement.id}`);
     }
+
+    // Debug logging - comprehensive check
+    console.log('📄 Invoice Generation - Store Data:', {
+      storeId: store.id,
+      hasAddress: !!store.address,
+      addressPhone: store.address?.phone_number,
+      ownerPhone: store.owner_phone_number,
+      hasBankDetail: !!store.bankDetail,
+      bankDetailPan: store.bankDetail?.pan_number,
+      hasKycDocument: !!store.kycDocument,
+      kycPanCard: store.kycDocument?.pan_card, // Should NOT be used - this is a URL
+      kycOwnerPanCard: store.kycDocument?.owner_pan_card, // Should NOT be used - this is a URL
+    });
 
     // Get commission rate from store config, default to 8% if not set
     const commissionRate = Number(store.config?.order_commission_percentage ?? 8);
@@ -1066,22 +1145,37 @@ export class SettlementsService {
       relations: ['order'],
     });
 
-    // Calculate total delivery charges across all orders
+    // Calculate total delivery charges and tip amounts across all orders (excluding cancelled)
     let totalDeliveryCharges = 0;
+    let totalTipAmount = 0;
     settlement.details.forEach((d) => {
-      if (d.order) {
-        const deliveryCharges = parseFloat(d.order.shipping_charge?.toString() || '0');
-        totalDeliveryCharges += deliveryCharges;
+      const order = d.order;
+      // Exclude cancelled orders from delivery charges and tip amount calculations
+      if (!order || order.status === 'cancelled') {
+        return;
       }
+      const deliveryCharges = parseFloat(order.shipping_charge?.toString() || '0');
+      const tipAmount = parseFloat(order.tip_amount?.toString() || '0');
+      totalDeliveryCharges += deliveryCharges;
+      totalTipAmount += tipAmount;
     });
 
     // Use the actual settlement totals from database
-    // gross_amount includes delivery, settlement_amount excludes delivery
-    const totalGrossWithDelivery = parseFloat(settlement.gross_amount?.toString() || '0');
+    // gross_amount in DB already excludes tip amount (after our update)
+    // But for invoice, we need to calculate from order totals (excluding cancelled orders)
+    const totalGrossWithDeliveryAndTip = settlement.details.reduce((sum, d) => {
+      const order = d.order;
+      // Exclude cancelled orders from gross amount calculation
+      if (!order || order.status === 'cancelled') {
+        return sum;
+      }
+      return sum + parseFloat(order.total_amount?.toString() || '0');
+    }, 0);
     const totalNetPayout = parseFloat(settlement.settlement_amount?.toString() || '0');
     
-    // Product value (gross excluding delivery) - this is what deductions are calculated on
-    const totalGross = totalGrossWithDelivery - totalDeliveryCharges;
+    // Product value (gross excluding delivery and tip) - this is what deductions are calculated on
+    // Exclude cancelled orders from calculations
+    const totalGross = totalGrossWithDeliveryAndTip - totalDeliveryCharges - totalTipAmount;
     
     // Calculate breakdown for each order for display in table
     const orders = settlement.details.map((d) => {
@@ -1091,20 +1185,39 @@ export class SettlementsService {
       if (!order) {
         return {
           orderId: d.order.id,
-          orderAmount: d.settle_amount,
-          gross: os?.gross ?? 0,
-          charges: os?.charges ?? 0,
-          tcsAmount: os?.tcs_amount ?? 0,
-          netPayout: os?.net_payout ?? 0,
+          orderAmount: this.toNumber(d.settle_amount).toFixed(2), // Convert to number and format
+          gross: this.toNumber(os?.gross).toFixed(2),
+          charges: this.toNumber(os?.charges).toFixed(2),
+          tcsAmount: this.toNumber(os?.tcs_amount).toFixed(2),
+          netPayout: this.toNumber(os?.net_payout).toFixed(2),
           settledBy: os?.settled_by ?? '-',
           paymentType: os?.payment_type ?? '-',
+        };
+      }
+
+      // If order is cancelled, return all zeros but still include the order
+      if (order.status === 'cancelled') {
+        return {
+          orderId: d.order.id,
+          orderAmount: '0.00', // Order Amount should be 0 for cancelled orders - format with 2 decimals
+          gross: '0.00', // Gross should be 0 - format with 2 decimals
+          charges: '0.00', // Charges should be 0 - format with 2 decimals
+          tcsAmount: '0.00', // TCS should be 0 - format with 2 decimals
+          netPayout: '0.00', // Net Payout should be 0 - format with 2 decimals
+          settledBy: os?.settled_by ?? '-',
+          paymentType: os?.payment_type ?? '-',
+          // raw values for accurate aggregation (all zeros)
+          rawPlatformCommission: 0,
+          rawCommissionGst: 0,
+          rawTcs: 0,
         };
       }
 
       // Calculate breakdown for display
       const totalCustomerPayment = parseFloat(order.total_amount?.toString() || '0');
       const deliveryChargesInclusive = parseFloat(order.shipping_charge?.toString() || '0');
-      const productValue = totalCustomerPayment - deliveryChargesInclusive;
+      const tipAmount = parseFloat(order.tip_amount?.toString() || '0');
+      const productValue = totalCustomerPayment - deliveryChargesInclusive - tipAmount;
       
       // Calculate actual deductions
       const platformCommission = (productValue * commissionRate) / 100;
@@ -1122,11 +1235,11 @@ export class SettlementsService {
 
       return {
         orderId: d.order.id,
-        orderAmount: d.settle_amount,
-        gross: roundedGross, // Product value (excluding delivery)
-        charges: roundedCharges,      // Total charges (Commission + GST + TCS)
-        tcsAmount: roundedTcs,        // Keep TCS separately for summary breakdown
-        netPayout: roundedNet,
+        orderAmount: this.toNumber(d.settle_amount).toFixed(2), // Format with 2 decimals
+        gross: roundedGross.toFixed(2), // Product value (excluding delivery) - format with 2 decimals
+        charges: roundedCharges.toFixed(2),      // Total charges (Commission + GST + TCS) - format with 2 decimals
+        tcsAmount: roundedTcs.toFixed(2),        // Keep TCS separately for summary breakdown - format with 2 decimals
+        netPayout: roundedNet.toFixed(2), // Format with 2 decimals
         settledBy: os?.settled_by ?? '-',
         paymentType: os?.payment_type ?? '-',
         // raw values for accurate aggregation
@@ -1168,6 +1281,67 @@ export class SettlementsService {
 
     const address = store.address;
     const kyc = store.kycDocument;
+    const bankDetail = store.bankDetail;
+
+    // Get phone number from store.owner_phone_number (primary source)
+    let phoneNumber = '-';
+    if (store.owner_phone_number) {
+      const ownerPhone = String(store.owner_phone_number).trim();
+      // Only use if it's a valid phone number (not a URL, not empty, looks like a phone number)
+      if (ownerPhone && !ownerPhone.startsWith('http') && !ownerPhone.includes('/') && ownerPhone.length >= 10) {
+        phoneNumber = ownerPhone;
+      }
+    }
+    
+    // Get PAN number from store_bank_details.pan_number (primary source)
+    // CRITICAL: Do NOT use kycDocument.pan_card or kycDocument.owner_pan_card (those are URLs)
+    // Only use bankDetail.pan_number which should contain the actual PAN number
+    let panNumber = '-';
+    if (bankDetail?.pan_number) {
+      const pan = String(bankDetail.pan_number).trim();
+      // Validate: PAN should be alphanumeric, 10 characters, and NOT a URL/path
+      // Check if it's a URL/path first (reject immediately)
+      const isUrl = pan.startsWith('http') || 
+                    pan.includes('/') || 
+                    pan.includes('\\') || 
+                    pan.includes('.jpeg') || 
+                    pan.includes('.jpg') || 
+                    pan.includes('.png') ||
+                    pan.includes('linodeobjects.com') ||
+                    pan.includes('sqc-bucket');
+      
+      if (!isUrl && pan.length === 10) {
+        // PAN format: 5 letters + 4 digits + 1 letter (case-insensitive)
+        const panRegex = /^[A-Za-z]{5}[0-9]{4}[A-Za-z]{1}$/;
+        if (panRegex.test(pan)) {
+          panNumber = pan.toUpperCase();
+        } else {
+          console.warn(`⚠️ PAN format invalid: "${pan}" - should be 5 letters + 4 digits + 1 letter`);
+        }
+      } else if (isUrl) {
+        console.warn(`⚠️ PAN appears to be a URL/path: "${pan.substring(0, 50)}..." - rejecting`);
+      } else {
+        console.warn(`⚠️ PAN length invalid: "${pan}" - should be 10 characters, got ${pan.length}`);
+      }
+    } else {
+      console.warn('⚠️ bankDetail.pan_number is missing or null');
+    }
+    
+    // If bankDetail pan_number is not valid, do NOT fallback to kycDocument fields (they are URLs)
+    if (panNumber === '-') {
+      console.error('❌ PAN number not found or invalid in bankDetail.pan_number. kycDocument fields contain URLs and should NOT be used.');
+    }
+
+    console.log('📄 Invoice Data - Contact Info:', {
+      phoneNumber,
+      panNumber,
+      email: address?.email,
+      ownerPhone: store.owner_phone_number, // Primary source for phone
+      hasBankDetail: !!bankDetail,
+      bankDetailPan: bankDetail?.pan_number, // Primary source for PAN
+      kycPanCard: kyc?.pan_card, // This should NOT be used (contains URL)
+      kycOwnerPanCard: kyc?.owner_pan_card, // This should NOT be used (contains URL)
+    });
 
     const invoiceData: any = {
       invoiceNumber,
@@ -1177,9 +1351,10 @@ export class SettlementsService {
       merchant_id: store.organization_code,
       restaurant_id: store.id,
       gstin: store.gst_no ?? '-',
-      pan: kyc?.owner_pan_card ?? kyc?.pan_card ?? '-',
+      pan: panNumber, // Use PAN number from bankDetail, not document path
       cin: store.udhayam_id ?? '-',
       email: address?.email ?? '-',
+      phone_number: phoneNumber, // Add phone number from address or owner
       address: `${address?.address1 ?? ''}, ${address?.address2 ?? ''}, ${address?.city ?? ''} - ${address?.pincode ?? ''}`,
       state: address?.state ?? '-',
       state_code: this.getStateCode(address?.state),
@@ -1208,8 +1383,15 @@ export class SettlementsService {
   /**
    * Calculate the actual settlement amount for a store based on order details
    * Applies commission, GST, and TCS deductions
+   * Returns 0 if order is cancelled
    */
   private calculateSettlementAmount(order: Order, commissionRate: number = 8): number {
+    // If order is cancelled, store payout should be zero
+    if (order.status === 'cancelled') {
+      console.log(`🚫 Order ${order.id} is cancelled - returning settlement amount 0`);
+      return 0;
+    }
+
     const totalCustomerPayment = parseFloat(order.total_amount?.toString() || '0');
     const deliveryChargesInclusive = parseFloat(order.shipping_charge?.toString() || '0');
 
@@ -1281,12 +1463,15 @@ export class SettlementsService {
     // Calculate settlement breakup (summary)
     const details = settlement.details || [];
     let totalDeliveryCharges = 0;
+    let totalTipAmount = 0;
     const orderIds: string[] = [];
     
     details.forEach((d) => {
       if (d.order) {
         const deliveryCharges = parseFloat(d.order.shipping_charge?.toString() || '0');
+        const tipAmount = parseFloat(d.order.tip_amount?.toString() || '0');
         totalDeliveryCharges += deliveryCharges;
+        totalTipAmount += tipAmount;
         if (d.order.id !== undefined && d.order.id !== null) {
           orderIds.push(String(d.order.id));
         }
@@ -1294,9 +1479,12 @@ export class SettlementsService {
     });
 
     const orderCount = details.length;
-    const totalGrossWithDelivery = parseFloat(settlement.gross_amount?.toString() || '0');
+    // Calculate total from order amounts (gross_amount in DB already excludes tip after our update)
+    const totalGrossWithDeliveryAndTip = details.reduce((sum, d) => {
+      return sum + parseFloat(d.order?.total_amount?.toString() || '0');
+    }, 0);
     const totalNetPayout = parseFloat(settlement.settlement_amount?.toString() || '0');
-    const totalGross = totalGrossWithDelivery - totalDeliveryCharges;
+    const totalGross = totalGrossWithDeliveryAndTip - totalDeliveryCharges - totalTipAmount;
 
     // Calculate breakdown for each order
     const orders = details.map((d) => {
@@ -1311,7 +1499,8 @@ export class SettlementsService {
 
       const totalCustomerPayment = parseFloat(order.total_amount?.toString() || '0');
       const deliveryChargesInclusive = parseFloat(order.shipping_charge?.toString() || '0');
-      const productValue = totalCustomerPayment - deliveryChargesInclusive;
+      const tipAmount = parseFloat(order.tip_amount?.toString() || '0');
+      const productValue = totalCustomerPayment - deliveryChargesInclusive - tipAmount;
 
       const platformCommission = (productValue * commissionRate) / 100;
       const commissionGst = (platformCommission * 18) / 100;
@@ -1357,9 +1546,10 @@ export class SettlementsService {
     const breakupData: Array<{ key: string; value: string }> = [
       { key: 'Total Orders', value: String(orderCount) },
       { key: 'Order IDs', value: orderIds.join(', ') || '-' },
-      { key: 'Total Gross Amount (Incl. Delivery)', value: totalGrossWithDelivery.toFixed(2) },
+      { key: 'Total Gross Amount (Incl. Delivery & Tips)', value: totalGrossWithDeliveryAndTip.toFixed(2) },
       { key: 'Total Delivery Charges', value: totalDeliveryCharges.toFixed(2) },
-      { key: 'Total Product Value (Excl. Delivery)', value: totalGross.toFixed(2) },
+      { key: 'Total Tips Amount', value: totalTipAmount.toFixed(2) },
+      { key: 'Total Product Value (Excl. Delivery & Tips)', value: totalGross.toFixed(2) },
       { key: 'Platform Commission', value: roundedPlatformCommission.toFixed(2) },
       { key: 'Commission GST', value: roundedCommissionGst.toFixed(2) },
       { key: 'TCS', value: roundedTcs.toFixed(2) },
@@ -1389,7 +1579,8 @@ export class SettlementsService {
 
       const totalCustomerPayment = parseFloat(order.total_amount?.toString() || '0');
       const deliveryChargesInclusive = parseFloat(order.shipping_charge?.toString() || '0');
-      const productValue = totalCustomerPayment - deliveryChargesInclusive;
+      const tipAmount = parseFloat(order.tip_amount?.toString() || '0');
+      const productValue = totalCustomerPayment - deliveryChargesInclusive - tipAmount;
 
       const platformCommission = (productValue * commissionRate) / 100;
       const commissionGst = (platformCommission * 18) / 100;
@@ -1408,9 +1599,10 @@ export class SettlementsService {
 
       perOrderData.push({
         'Order ID': order.id,
-        'Order Amount (Incl. Delivery)': totalCustomerPayment.toFixed(2),
+        'Order Amount (Incl. Delivery & Tips)': totalCustomerPayment.toFixed(2),
         'Delivery Charges': deliveryChargesInclusive.toFixed(2),
-        'Product Value (Excl. Delivery)': roundedGross.toFixed(2),
+        'Tips Amount': tipAmount.toFixed(2),
+        'Product Value (Excl. Delivery & Tips)': roundedGross.toFixed(2),
         'Platform Commission': roundedPlatformCommission.toFixed(2),
         'Commission GST': roundedCommissionGst.toFixed(2),
         'TCS': roundedTcs.toFixed(2),
