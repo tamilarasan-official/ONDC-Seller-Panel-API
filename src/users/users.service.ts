@@ -405,34 +405,35 @@ export class UsersService {
     }
   }
 
-  async findAll(page: number = 1, limit: number = 10, user: any, orgCode: string, search?: string) {
+  async findAll(
+    page: number,
+    limit: number,
+    user: any,
+    orgCode: string,
+    search?: string,
+    roleId?: number,
+  ) {
     const query = this.userRepository
       .createQueryBuilder('user')
+      .leftJoinAndSelect(
+        'user.stores',
+        'stores'
+      )
+      .leftJoinAndSelect(
+        'stores.store',
+        'store',
+        'store.organization_code = :orgCode', // << filter only inside join
+        { orgCode },
+      )
       .leftJoinAndSelect('user.roles', 'roles')
-      .leftJoinAndSelect('user.stores', 'stores')
-      .leftJoinAndSelect('stores.store', 'store')
-      .where('store.organization_code = :orgCode', { orgCode })
-      .orderBy('user.id', 'DESC')
-      .skip((page - 1) * limit)
-      .take(limit);
+      .orderBy('user.id', 'DESC');
 
-    if ([3, 4].some((roleId) => user.roles.includes(roleId))) {
-      if (user.stores && user.stores.length > 0) {
-        query.andWhere('store.id IN (:...storeIds)', { storeIds: user.stores });
-      } else {
-        throw new BadRequestException(
-          new ResponseDto(
-            false,
-            'No stores mapped for the logged in user',
-            400,
-          ),
-        );
-      }
+    if (roleId) {
+      query.andWhere('roles.id = :roleId', { roleId });
     }
 
     if (search) {
       const keyword = `%${search.toLowerCase()}%`;
-
       query.andWhere(
         `(LOWER(user.name) LIKE :keyword
         OR LOWER(user.email) LIKE :keyword
@@ -442,10 +443,7 @@ export class UsersService {
       );
     }
 
-    query
-      .orderBy('user.id', 'DESC')
-      .skip((page - 1) * limit)
-      .take(limit);
+    query.skip((page - 1) * limit).take(limit);
 
     const [results, total] = await query.getManyAndCount();
 

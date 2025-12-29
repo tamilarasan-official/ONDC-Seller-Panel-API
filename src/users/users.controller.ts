@@ -51,10 +51,24 @@ export class UsersController {
     @Query('page') page: number,
     @Query('limit') limit: number,
     @Query('search') search: string,
+    @Query('role_id') role_id: number,
     @Req() req: RequestWithUser,
   ) {
+
+    const pageNum = page ? Number(page) : 0;
+    const limitNum = limit ? Number(limit) : 0;
+    const roleIdNum = role_id ? Number(role_id) : undefined;
+
     const orgCode = extractOrgCode(req);
-    return this.usersService.findAll(page, limit, req.user, orgCode, search);
+
+    return this.usersService.findAll(
+      pageNum,
+      limitNum,
+      req.user,
+      orgCode,
+      search,
+      roleIdNum,
+    );
   }
 
   @UseGuards(JwtAuthGuard)
