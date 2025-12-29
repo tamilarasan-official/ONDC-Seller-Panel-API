@@ -25,7 +25,7 @@ import {
   ReturnInvoiceDto,
 } from 'src/orders/dto/generate-invoice.dto';
 import { DtoFactory } from 'src/shared/mappers/factory.util';
-import { UpdateInvoiceCancelDto, UpdateInvoiceStatusDto } from './dto/update-invoice-status.dto';
+import { UpdateInvoiceStatusDto } from './dto/update-invoice-status.dto';
 import { OrdersService } from 'src/orders/orders.service';
 import { Product } from 'src/products/entities/product.entity';
 import {
@@ -1773,89 +1773,91 @@ export class InvoicesService {
     return outputPath;
   }
 
-  async cancelInvoiceByOrder(
-    dto: UpdateInvoiceCancelDto,
-  ) {
-    const { order_id, status, cancel_code, is_from_buyer } = dto;
+  // async cancelInvoiceByOrder(
+  //   dto: UpdateInvoiceCancelDto,
+  // ) {
+  //   const { order_id, status, cancel_code, is_from_buyer } = dto;
 
-    const invoice = await this.invoiceRepository.findOne({
-      where: { order: { id: order_id } },
-      relations: ['order', 'order.order_items', 'cancel_reason'],
-      order: { created_at: 'DESC' },
-    });
+  //   const invoice = await this.invoiceRepository.findOne({
+  //     where: { order: { id: order_id } },
+  //     relations: ['order', 'order.order_items', 'cancel_reason'],
+  //     order: { created_at: 'DESC' },
+  //   });
 
-    if (!invoice) {
-      return new ResponseDto(false, 'Invoice not found for order', 404);
-    }
+  //   if (!invoice) {
+  //     return new ResponseDto(false, 'Invoice not found for order', 404);
+  //   }
 
-    if (invoice.status === 'cancelled') {
-      return new ResponseDto(
-        false,
-        'Invoice already cancelled',
-        400,
-      );
-    }
+  //   if (invoice.status === 'cancelled') {
+  //     return new ResponseDto(
+  //       false,
+  //       'Invoice already cancelled',
+  //       400,
+  //     );
+  //   }
 
-    if (invoice.order.status !== 'billed') {
-      return new ResponseDto(
-        false,
-        `Order cannot be cancelled in ${invoice.order.status} state`,
-        400,
-      );
-    }
+  //   if (invoice.order.status !== 'billed') {
+  //     return new ResponseDto(
+  //       false,
+  //       `Order cannot be cancelled in ${invoice.order.status} state`,
+  //       400,
+  //     );
+  //   }
 
-    if (invoice.status !== 'billed') {
-      return new ResponseDto(
-        false,
-        `Invoice cannot be cancelled in ${invoice.status} state`,
-        400,
-      );
-    }
+  //   if (invoice.status !== 'billed') {
+  //     return new ResponseDto(
+  //       false,
+  //       `Invoice cannot be cancelled in ${invoice.status} state`,
+  //       400,
+  //     );
+  //   }
 
-    let cancelReasonId: number | undefined;
+  //   let cancelReasonId: number | undefined;
 
-    if (cancel_code) {
-      const cancelReason = await this.orderCancelReasonRepository.findOne({
-        where: { code: cancel_code },
-      });
+  //   if (cancel_code) {
+  //     const cancelReason = await this.orderCancelReasonRepository.findOne({
+  //       where: { code: cancel_code },
+  //     });
 
-      if (!cancelReason) {
-        return new ResponseDto(false, 'Invalid cancel reason', 400);
-      }
+  //     if (!cancelReason) {
+  //       return new ResponseDto(false, 'Invalid cancel reason', 400);
+  //     }
 
-      invoice.cancel_reason = cancelReason;
-      cancelReasonId = cancelReason.id;
-    }
+  //     invoice.cancel_reason = cancelReason;
+  //     cancelReasonId = cancelReason.id;
+  //   }
 
-    const invoiceGen = await this.generate({
-      order_id,
-      type: 'cancel',
-      cancel_reason_id: cancelReasonId,
-      cancel_entire_order: true,
-      items: [],
-      preparation_time: invoice.order.preparation_time,
-    });
+  //   const invoiceGen = await this.generate({
+  //     order_id,
+  //     type: 'cancel',
+  //     cancel_reason_id: cancelReasonId,
+  //     cancel_entire_order: true,
+  //     items: [],
+  //     preparation_time: invoice.order.preparation_time,
+  //   });
 
-    invoice.order.status = 'cancelled';
+  //   invoice.order.status = 'cancelled';
 
-    for (const item of invoice.order.order_items) {
-      item.cancelled_quantity = item.quantity;
-    }
+  //   for (const item of invoice.order.order_items) {
+  //     item.cancelled_quantity = item.quantity;
+  //   }
 
-    await this.orderRepository.save(invoice.order);
+  //   await this.orderRepository.save(invoice.order);
 
-    invoice.status = status;
-    invoice.type = 'cancel';
-    invoice.is_from_buyer = is_from_buyer ?? invoice.is_from_buyer;
+  //   invoice.status = status;
+  //   invoice.type = 'cancel';
+  //   invoice.is_from_buyer = is_from_buyer ?? invoice.is_from_buyer;
 
-    await this.invoiceRepository.save(invoice);
+  //   await this.invoiceRepository.save(invoice);
 
-    return new ResponseDto(
-      true,
-      'Invoice cancelled successfully',
-      200,
-      invoice,
-    );
-  }
+  //   return new ResponseDto(
+  //     true,
+  //     'Invoice cancelled successfully',
+  //     200,
+  //     invoice,
+  //   );
+  // }
+
+ 
 }
 

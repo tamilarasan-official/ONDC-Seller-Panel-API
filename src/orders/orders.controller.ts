@@ -11,7 +11,7 @@ import {
 } from '@nestjs/common';
 import { OrdersService } from './orders.service';
 import { CreateOrderDto } from './dto/create-order.dto';
-import { PreparationTimeDto, UpdateOrderDto } from './dto/update-order.dto';
+import { PreparationTimeDto, UpdateOrderCancelDto, UpdateOrderDto } from './dto/update-order.dto';
 import { CartDto } from './dto/cart.dto';
 import {
   GenerateInvoiceDto,
@@ -105,10 +105,10 @@ export class OrdersController {
     return new ResponseDto(true, 'Delivery partner status updated successfully', 200);
   }
 
-  @Get('list/by-external-order-id')
-  async listByExternalOrderId(
-    @Query('external_order_id') external_order_id: string,
+  @Post('cancel-by-order')
+  async cancelInvoiceByOrder(
+    @Body() dto: UpdateOrderCancelDto,
   ) {
-    return this.ordersService.listByExternalOrderId(external_order_id);
+    return this.ordersService.cancelByOrder(dto);
   }
 }

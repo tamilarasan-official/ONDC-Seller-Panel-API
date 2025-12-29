@@ -5,18 +5,4 @@ export class UpdateInvoiceStatusDto {
   @IsNotEmpty()
   status: string;
 }
-export class UpdateInvoiceCancelDto {
-  @IsNumber()
-  order_id: number;
 
-  @IsString()
-  status: string;
-
-  @IsOptional()
-  @IsString()
-  cancel_code?: string;
-
-  @IsOptional()
-  @IsBoolean()
-  is_from_buyer?: boolean;
-}
