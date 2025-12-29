@@ -8,7 +8,7 @@ export class PreparationTimeDto {
   @Type(() => Number)
   @IsNotEmpty()
   order_id: number;
-  
+
   @IsString()
   @IsNotEmpty()
   @Matches(/^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?$/, {
@@ -17,4 +17,9 @@ export class PreparationTimeDto {
   preparation_time: string;
 }
 
-export class UpdateOrderDto extends PartialType(CreateOrderDto) {}
+export class UpdateOrderDto extends PartialType(CreateOrderDto) { }
+
+export class UpdateOrderCancelDto {
+  external_order_id: string;
+  cancel_code?: string;
+}

@@ -5,13 +5,16 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { OrderCancelReason } from './entities/order-cancel-reason.entity';
 import { Repository } from 'typeorm';
 import { ResponseDto } from 'src/shared/response.dto';
+import { firstValueFrom } from 'rxjs';
+import { HttpService } from '@nestjs/axios';
 
 @Injectable()
 export class OrderCancelReasonsService {
   constructor(
     @InjectRepository(OrderCancelReason)
     private readonly orderCancelReasonRepository: Repository<OrderCancelReason>,
-  ) {}
+    private readonly httpService: HttpService,
+  ) { }
 
   async create(createOrderCancelReasonDto: CreateOrderCancelReasonDto) {
     const orderCancelReason = this.orderCancelReasonRepository.create(
@@ -20,6 +23,21 @@ export class OrderCancelReasonsService {
 
     const storedReason =
       this.orderCancelReasonRepository.save(orderCancelReason);
+
+    const buyerApiUrl =
+      process.env.TAZTY_BUYER_API_BASE_URL || "http://localhost:3008";
+    const endpoint = `${buyerApiUrl}/cancel-reason`;
+    console.log('sellerApiUrl: ', buyerApiUrl);
+
+    await firstValueFrom(
+      this.httpService.post(endpoint, createOrderCancelReasonDto, {
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        timeout: 10000, // 10 second timeout
+      }),
+    );
 
     return new ResponseDto(
       true,
@@ -68,6 +86,21 @@ export class OrderCancelReasonsService {
     Object.assign(reason, updateOrderCancelReasonDto);
     const updatedReason = await this.orderCancelReasonRepository.save(reason);
 
+    const buyerApiUrl =
+      process.env.TAZTY_BUYER_API_BASE_URL || "http://localhost:3008";
+    const endpoint = `${buyerApiUrl}/cancel-reason/${id}`;
+    console.log('sellerApiUrl: ', buyerApiUrl);
+
+    await firstValueFrom(
+      this.httpService.patch(endpoint, updateOrderCancelReasonDto, {
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        timeout: 10000, // 10 second timeout
+      }),
+    );
+
     return new ResponseDto(
       true,
       'Order cancel reason updated successfully',
@@ -85,6 +118,12 @@ export class OrderCancelReasonsService {
     }
 
     this.orderCancelReasonRepository.delete(id);
+
+    const buyerApiUrl =
+      process.env.TAZTY_BUYER_API_BASE_URL || "http://localhost:3008";
+    const endpoint = `${buyerApiUrl}/cancel-reason/${id}`;
+
+    await firstValueFrom(this.httpService.delete(endpoint));
 
     return new ResponseDto(
       true,

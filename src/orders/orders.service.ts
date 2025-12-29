@@ -7,7 +7,7 @@ import {
   forwardRef,
 } from '@nestjs/common';
 import { CreateOrderDto } from './dto/create-order.dto';
-import { PreparationTimeDto, UpdateOrderDto } from './dto/update-order.dto';
+import { PreparationTimeDto, UpdateOrderCancelDto, UpdateOrderDto } from './dto/update-order.dto';
 import { CartDto } from './dto/cart.dto';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Product } from 'src/products/entities/product.entity';
@@ -1281,7 +1281,7 @@ export class OrdersService {
       else if (generateInvoiceDto.type === 'cancel') {
         const invoice = invoiceResponse.data.invoice;
         const cancelReason = invoice.cancel_reason;
-        await this.invoiceService.pushOrderStatusToBuyer(order.external_order_id, { status: 'cancelled', cancel_reason:cancelReason });
+        await this.invoiceService.pushOrderStatusToBuyer(order.external_order_id, { status: 'cancelled', cancel_reason: cancelReason });
       }
     }
 
@@ -1808,4 +1808,65 @@ export class OrdersService {
     }
   }
 
+  async cancelByOrder(dto: UpdateOrderCancelDto) {
+    const { external_order_id, cancel_code } = dto;
+
+    const order = await this.orderRepository.findOne({
+      where: { external_order_id },
+      relations: ['order_items', 'invoices'],
+    });
+
+    if (!order) {
+      return new ResponseDto(false, 'Order not found', 404);
+    }
+
+    if (order.status !== 'billed') {
+      return new ResponseDto(
+        false,
+        `Order cannot be cancelled in ${order.status} state`,
+        400,
+      );
+    }
+
+    let cancelReasonId: number | undefined;
+
+    if (cancel_code) {
+      const cancelReason = await this.orderCancelReasonRepository.findOne({
+        where: { code: cancel_code },
+      });
+
+      if (!cancelReason) {
+        return new ResponseDto(false, 'Invalid cancel reason', 400);
+      }
+
+      cancelReasonId = cancelReason.id;
+    }
+
+    const generatedCancelInvoice = await this.invoiceService.generate({
+      order_id: order.id,
+      type: 'cancel',
+      cancel_reason_id: cancelReasonId,
+      cancel_entire_order: true,
+      items: [],
+      preparation_time: order.preparation_time,
+    });
+
+    order.status = 'cancelled';
+
+    for (const item of order.order_items) {
+      item.cancelled_quantity = item.quantity;
+    }
+
+    await this.orderRepository.save(order);
+
+    return new ResponseDto(
+      true,
+      'Invoice cancelled successfully',
+      200,
+      {
+        order,
+        generated_cancel_invoice: generatedCancelInvoice,
+      },
+    );
+  }
 }
