@@ -1896,14 +1896,35 @@ export class StoresService {
 
       // Update Address (single address relationship)
       if (updateStoreDto.address) {
+        // Check if address components changed before updating (save current state for comparison)
+        const currentAddressState = store.address 
+          ? { ...store.address } 
+          : null;
+        const addressComponentsChanged = currentAddressState
+          ? this.hasAddressComponentsChanged(currentAddressState, updateStoreDto.address)
+          : true;
+        
         if (!store.address) {
-          store.address = this.storeAddressRepository.create({
+          // Create new address - generate formatted_address if not provided
+          const newAddress = {
             ...updateStoreDto.address,
             store,
-          });
+          };
+          if (!newAddress.formatted_address) {
+            newAddress.formatted_address = this.generateFormattedAddress(newAddress);
+          }
+          store.address = this.storeAddressRepository.create(newAddress);
         } else {
+          // Update existing address
           Object.assign(store.address, updateStoreDto.address);
+          
+          // Auto-generate formatted_address if address components changed
+          // Use provided formatted_address if explicitly provided, otherwise regenerate
+          if (!updateStoreDto.address.formatted_address || addressComponentsChanged) {
+            store.address.formatted_address = this.generateFormattedAddress(store.address);
+          }
         }
+        
         await this.storeAddressRepository.save(store.address);
       }
 
@@ -2586,6 +2607,48 @@ export class StoresService {
     }
 
     return cleaned;
+  }
+
+  /**
+   * Generate formatted address from address components
+   * Format: address1, address2, address3, city, state, pincode, country
+   */
+  private generateFormattedAddress(address: StoreAddress | any): string {
+    const addressParts = [
+      address.address1,
+      address.address2,
+      address.address3,
+      address.city,
+      address.state,
+      address.pincode,
+      address.country,
+    ].filter(Boolean); // Remove empty/null values
+
+    return addressParts.join(', ');
+  }
+
+  /**
+   * Check if any address component that affects formatted_address has changed
+   */
+  private hasAddressComponentsChanged(
+    currentAddress: StoreAddress,
+    updatedAddress: any,
+  ): boolean {
+    const addressFields = [
+      'address1',
+      'address2',
+      'address3',
+      'city',
+      'state',
+      'pincode',
+      'country',
+    ];
+
+    return addressFields.some(
+      (field) =>
+        updatedAddress[field] !== undefined &&
+        updatedAddress[field] !== currentAddress[field],
+    );
   }
 
 }
