@@ -63,7 +63,7 @@ export class GetZoneBasedStoresDto {
   @IsOptional()
   @IsBoolean()
   @Type(() => Boolean)
-  is_ondc_enabled?: boolean; // Filter by ONDC enabled status
+  buyer_app_enabled?: boolean; // Filter by buyer app enabled status
 
   @IsOptional()
   @IsNumber()

@@ -2694,7 +2694,7 @@ export class StoresService {
     sortBy: string = 'distance',
     status?: string,
     foodType?: string,
-    isOndcEnabled?: boolean,
+    buyerAppEnabled?: boolean,
     maxDistance?: number,
     minDistance?: number,
   ): Promise<ResponseDto<any>> {
@@ -2795,7 +2795,7 @@ export class StoresService {
             if (foodType && storeData.food_type !== foodType) {
               return null;
             }
-            if (isOndcEnabled !== undefined && storeData.is_ondc_enabled !== isOndcEnabled) {
+            if (buyerAppEnabled !== undefined && storeData.is_ondc_enabled !== buyerAppEnabled) {
               return null;
             }
             if (maxDistance !== undefined && storeData.distance > maxDistance) {
@@ -2920,7 +2920,7 @@ export class StoresService {
       if (filteredZoneIds) filtersApplied.zone_ids = filteredZoneIds;
       if (status) filtersApplied.status = status;
       if (foodType) filtersApplied.food_type = foodType;
-      if (isOndcEnabled !== undefined) filtersApplied.is_ondc_enabled = isOndcEnabled;
+      if (buyerAppEnabled !== undefined) filtersApplied.buyer_app_enabled = buyerAppEnabled;
       if (maxDistance !== undefined) filtersApplied.max_distance = maxDistance;
       if (minDistance !== undefined) filtersApplied.min_distance = minDistance;
 

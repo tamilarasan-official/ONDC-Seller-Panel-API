@@ -130,7 +130,7 @@ export class StoresController {
       sort_by = 'distance',
       status,
       food_type,
-      is_ondc_enabled,
+      buyer_app_enabled,
       max_distance,
       min_distance,
     } = getZoneBasedStoresDto;
@@ -142,7 +142,7 @@ export class StoresController {
       sort_by,
       status,
       food_type,
-      is_ondc_enabled,
+      buyer_app_enabled,
       max_distance,
       min_distance,
     );
