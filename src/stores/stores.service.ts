@@ -2651,4 +2651,324 @@ export class StoresService {
     );
   }
 
+  /**
+   * Calculate distance between two coordinates using Haversine formula
+   * Returns distance in kilometers
+   */
+  private calculateDistance(
+    lat1: number,
+    lon1: number,
+    lat2: number,
+    lon2: number,
+  ): number {
+    const R = 6371; // Earth's radius in kilometers
+    const dLat = this.degreesToRadians(lat2 - lat1);
+    const dLon = this.degreesToRadians(lon2 - lon1);
+    const a =
+      Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos(this.degreesToRadians(lat1)) *
+        Math.cos(this.degreesToRadians(lat2)) *
+        Math.sin(dLon / 2) *
+        Math.sin(dLon / 2);
+    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    return R * c;
+  }
+
+  /**
+   * Convert degrees to radians
+   */
+  private degreesToRadians(degrees: number): number {
+    return degrees * (Math.PI / 180);
+  }
+
+  /**
+   * Get zone-based store list filtered by zones (array with zone_id, latitude, longitude, radius)
+   * Returns stores within any of the specified zones
+   * Each store will have the minimum distance from all zones
+   * Supports sorting, filtering, and comprehensive statistics
+   */
+  async getZoneBasedStores(
+    zones: Array<{ zone_id: number; latitude: number; longitude: number; radius: number }>,
+    organizationCode: string = 'tazty',
+    zoneIds?: number[],
+    sortBy: string = 'distance',
+    status?: string,
+    foodType?: string,
+    isOndcEnabled?: boolean,
+    maxDistance?: number,
+    minDistance?: number,
+  ): Promise<ResponseDto<any>> {
+    const startTime = Date.now(); // Start performance timer
+    try {
+      // First, get all stores for the organization
+      const stores = await this.storeRepository
+        .createQueryBuilder('a')
+        .select([
+          'a.id',
+          'a.display_name',
+          'a.logo',
+          'a.food_type',
+          'a.status',
+        ])
+        .addSelect([
+          'b.delivery_tat',
+          'b.is_ondc_enabled',
+        ])
+        .addSelect([
+          'c.latitude',
+          'c.longitude',
+          'c.formatted_address',
+        ])
+        .leftJoin('a.config', 'b')
+        .leftJoin('a.address', 'c')
+        .where('a.organization_code = :orgCode', { orgCode: organizationCode })
+        .andWhere('c.latitude IS NOT NULL')
+        .andWhere('c.longitude IS NOT NULL')
+        .orderBy('a.id', 'ASC')
+        .getRawMany();
+
+      // Filter stores by zones and calculate minimum distance
+      const storesInZones = stores
+        .map((store) => {
+          const storeLat = store.c_latitude ? parseFloat(store.c_latitude) : null;
+          const storeLon = store.c_longitude ? parseFloat(store.c_longitude) : null;
+
+          if (!storeLat || !storeLon) {
+            return null;
+          }
+
+          // Check if store is within any of the zones
+          let minDistance: number | null = null;
+          let closestZoneId: number | null = null;
+          let isInZone = false;
+
+          for (const zone of zones) {
+            const distance = this.calculateDistance(
+              zone.latitude,
+              zone.longitude,
+              storeLat,
+              storeLon,
+            );
+
+            // Track minimum distance and closest zone
+            if (minDistance === null || distance < minDistance) {
+              minDistance = distance;
+              closestZoneId = zone.zone_id;
+            }
+
+            // Check if store is within this zone's radius
+            if (distance <= zone.radius) {
+              isInZone = true;
+              // If store is in this zone, use this zone's zone_id (prioritize first matching zone)
+              if (closestZoneId === null || closestZoneId === zone.zone_id) {
+                closestZoneId = zone.zone_id;
+              }
+            }
+          }
+
+          // Only include stores that are within at least one zone
+          if (isInZone && minDistance !== null && closestZoneId !== null) {
+            // Filter by zone_ids if provided
+            if (zoneIds && zoneIds.length > 0 && !zoneIds.includes(closestZoneId)) {
+              return null;
+            }
+
+            const storeData = {
+              id: store.a_id,
+              display_name: store.a_display_name,
+              logo: store.a_logo,
+              food_type: store.a_food_type,
+              delivery_tat: store.b_delivery_tat,
+              latitude: storeLat,
+              longitude: storeLon,
+              formatted_address: store.c_formatted_address,
+              is_ondc_enabled: store.b_is_ondc_enabled || false,
+              status: store.a_status,
+              distance: Math.round(minDistance * 100) / 100, // Round to 2 decimal places
+              zone_id: closestZoneId, // Zone ID from request
+            };
+
+            // Apply additional filters
+            if (status && storeData.status !== status) {
+              return null;
+            }
+            if (foodType && storeData.food_type !== foodType) {
+              return null;
+            }
+            if (isOndcEnabled !== undefined && storeData.is_ondc_enabled !== isOndcEnabled) {
+              return null;
+            }
+            if (maxDistance !== undefined && storeData.distance > maxDistance) {
+              return null;
+            }
+            if (minDistance !== undefined && storeData.distance < minDistance) {
+              return null;
+            }
+
+            return storeData;
+          }
+          return null;
+        })
+        .filter((store) => store !== null);
+
+      // Apply sorting
+      storesInZones.sort((a, b) => {
+        let comparison = 0;
+        
+        switch (sortBy) {
+          case 'distance':
+            comparison = (a.distance || 0) - (b.distance || 0);
+            break;
+          case 'name':
+            comparison = (a.display_name || '').localeCompare(b.display_name || '');
+            break;
+          case 'status':
+            comparison = (a.status || '').localeCompare(b.status || '');
+            break;
+          case 'zone_id':
+            comparison = (a.zone_id || 0) - (b.zone_id || 0);
+            break;
+          default:
+            comparison = (a.distance || 0) - (b.distance || 0);
+        }
+
+        return comparison;
+      });
+
+      // Total count of stores
+      const totalItems = storesInZones.length;
+
+      // Calculate summary statistics
+      const totalStores = totalItems;
+      const totalZones = zones.length;
+      const filteredZoneIds = zoneIds && zoneIds.length > 0 ? zoneIds : null;
+
+      // Count stores per zone
+      const storesPerZone: Record<number, number> = {};
+      storesInZones.forEach((store) => {
+        const zoneId = store.zone_id;
+        storesPerZone[zoneId] = (storesPerZone[zoneId] || 0) + 1;
+      });
+
+      // Build zone details with store counts
+      const zoneDetails = zones.map((zone) => ({
+        zone_id: zone.zone_id,
+        latitude: zone.latitude,
+        longitude: zone.longitude,
+        radius: zone.radius,
+        store_count: storesPerZone[zone.zone_id] || 0,
+      }));
+
+      // Calculate coverage statistics
+      const zonesWithStores = Object.keys(storesPerZone).length;
+      const coveragePercentage = totalZones > 0 
+        ? Math.round((zonesWithStores / totalZones) * 100 * 100) / 100 
+        : 0;
+
+      // Calculate distance statistics
+      const distances = storesInZones
+        .map((store) => store.distance)
+        .filter((d) => d !== null && d !== undefined) as number[];
+      
+      const averageDistance =
+        distances.length > 0
+          ? Math.round((distances.reduce((a, b) => a + b, 0) / distances.length) * 100) / 100
+          : null;
+      const closestStoreDistance =
+        distances.length > 0 ? Math.min(...distances) : null;
+      const farthestStoreDistance =
+        distances.length > 0 ? Math.max(...distances) : null;
+
+      // Count stores by status
+      const storesByStatus: Record<string, number> = {};
+      storesInZones.forEach((store) => {
+        const status = store.status || 'unknown';
+        storesByStatus[status] = (storesByStatus[status] || 0) + 1;
+      });
+
+      // Count stores by food type
+      const storesByFoodType: Record<string, number> = {};
+      storesInZones.forEach((store) => {
+        const foodType = store.food_type || 'unknown';
+        storesByFoodType[foodType] = (storesByFoodType[foodType] || 0) + 1;
+      });
+
+      // Count ONDC enabled/disabled stores
+      const ondcEnabledCount = storesInZones.filter(
+        (store) => store.is_ondc_enabled === true,
+      ).length;
+      const ondcDisabledCount = totalStores - ondcEnabledCount;
+
+      // Calculate distance ranges
+      const distanceRanges = [
+        { range: '0-5', min: 0, max: 5 },
+        { range: '5-10', min: 5, max: 10 },
+        { range: '10-15', min: 10, max: 15 },
+        { range: '15-20', min: 15, max: 20 },
+        { range: '20+', min: 20, max: Infinity },
+      ];
+
+      const distanceRangeCounts = distanceRanges.map((range) => ({
+        range: range.range,
+        count: distances.filter(
+          (d) => d >= range.min && d < range.max,
+        ).length,
+      }));
+
+      // Build filters applied object
+      const filtersApplied: any = {};
+      if (filteredZoneIds) filtersApplied.zone_ids = filteredZoneIds;
+      if (status) filtersApplied.status = status;
+      if (foodType) filtersApplied.food_type = foodType;
+      if (isOndcEnabled !== undefined) filtersApplied.is_ondc_enabled = isOndcEnabled;
+      if (maxDistance !== undefined) filtersApplied.max_distance = maxDistance;
+      if (minDistance !== undefined) filtersApplied.min_distance = minDistance;
+
+      // Calculate performance metrics
+      const queryTime = Date.now() - startTime;
+
+      // Build summary object
+      const summary = {
+        total_stores: totalStores,
+        total_zones_searched: totalZones,
+        zones_with_stores: zonesWithStores,
+        coverage_percentage: coveragePercentage,
+        zones_filtered: filteredZoneIds,
+        stores_per_zone: storesPerZone,
+        zone_details: zoneDetails,
+        stores_by_status: storesByStatus,
+        stores_by_food_type: storesByFoodType,
+        ondc_enabled_count: ondcEnabledCount,
+        ondc_disabled_count: ondcDisabledCount,
+        distance_statistics: {
+          average: averageDistance,
+          closest: closestStoreDistance,
+          farthest: farthestStoreDistance,
+        },
+        distance_ranges: distanceRangeCounts,
+        performance: {
+          query_time_ms: queryTime,
+        },
+        filters_applied: filtersApplied,
+      };
+
+      return new ResponseDto(
+        true,
+        `Found ${totalStores} stores within ${totalZones} zone(s)`,
+        200,
+        {
+          stores: storesInZones,
+          summary,
+        },
+      );
+    } catch (error) {
+      this.logger.error('Error fetching public store list:', error);
+      return new ResponseDto(
+        false,
+        error?.message || 'Failed to retrieve store list',
+        500,
+      );
+    }
+  }
+
 }

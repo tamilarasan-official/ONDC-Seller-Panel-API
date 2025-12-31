@@ -35,6 +35,7 @@ export class JwtAuthGuard implements CanActivate {
       { method: 'POST', pattern: /^\/reviews(\/|$)/ },
       { method: 'POST', pattern: /^\/ondc\/sync-store-to-buyer(\/|$)/ },
       { method: 'POST', pattern: /^\/orders\/cancel-by-order(\/|$)/ },
+      { method: 'POST', pattern: /^\/stores\/zone-based(\/|$)/ },
     ];
     if (
       openRoutes.some((route) => {
