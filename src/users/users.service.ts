@@ -1,4 +1,4 @@
-import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Inject, Injectable } from '@nestjs/common';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -999,5 +999,33 @@ export class UsersService {
       success: true,
       message: 'Password resent successfully',
     };
+  }
+
+  async listUsersForStoreAdmin(storeInput: any) {
+    const isStoreAdmin =
+      Array.isArray(storeInput?.roles) &&
+      storeInput.roles.includes(3);
+
+    if (!isStoreAdmin) {
+      throw new ForbiddenException("Only Store Admins are allowed to access this resource");
+    }
+
+    const storeIds = Array.isArray(storeInput?.stores)
+      ? storeInput.stores
+      : [storeInput?.stores];
+
+    return this.userRepository
+      .createQueryBuilder("u")
+      .innerJoin("u.stores", "us")
+      .where(`us."storeId" IN (:...storeIds)`, { storeIds })
+      .select([
+        "u.id",
+        "u.name",
+        "u.email",
+        "u.phone_number",
+        "u.status",
+      ])
+      .distinct(true)
+      .getMany();
   }
 }
