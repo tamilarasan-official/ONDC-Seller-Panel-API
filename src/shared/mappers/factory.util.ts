@@ -286,6 +286,7 @@ export class DtoFactory {
   static orderListDto(order: Order): OrderListResponseDto {
     return {
       id: order.id,
+      order_code: order.order_code,
       order_date: order.created_at,
       total_amount: order.total_amount,
       status: order.status,

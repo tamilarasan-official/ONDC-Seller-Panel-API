@@ -208,9 +208,18 @@ export class OrdersService {
         createOrderDto.shipping
       );
 
+      const lastOrder = await queryRunner.manager
+        .createQueryBuilder(Order, "o")
+        .orderBy("o.id", "DESC")
+        .getOne();
+
+      const nextSerial = lastOrder ? lastOrder.id + 1 : 1;
+      const order_code = `ORD-${store.id}-${nextSerial}`;
+
       // Create order
       const order = queryRunner.manager.create(Order, {
         ...createOrderDto,
+        order_code,
         store,
         customer,
         shipping_address: shippingAddress,
@@ -834,6 +843,15 @@ export class OrdersService {
       LOWER(order.status) LIKE :search)`,
         { search },
       );
+    }
+
+    if (filters?.date_range) {
+      const { start, end } = this.getDateRange(filters.date_range);
+
+      query.andWhere("order.created_at BETWEEN :start AND :end", {
+        start,
+        end,
+      });
     }
 
     query.skip((page - 1) * limit).take(limit);
@@ -1868,5 +1886,39 @@ export class OrdersService {
         generated_cancel_invoice: generatedCancelInvoice,
       },
     );
+  }
+
+  private getDateRange(range: string) {
+    const now = new Date();
+    const start = new Date();
+    const end = new Date();
+
+    switch (range) {
+
+      case "today":
+        start.setHours(0, 0, 0, 0);
+        end.setHours(23, 59, 59, 999);
+        break;
+
+      case "this_week":
+        const day = now.getDay(); // 0 = Sun
+        const diff = now.getDate() - day + (day === 0 ? -6 : 1); // Monday start
+        start.setDate(diff);
+        start.setHours(0, 0, 0, 0);
+
+        end.setDate(diff + 6);
+        end.setHours(23, 59, 59, 999);
+        break;
+
+      case "this_month":
+        start.setDate(1);
+        start.setHours(0, 0, 0, 0);
+
+        end.setMonth(end.getMonth() + 1, 0); // last day of month
+        end.setHours(23, 59, 59, 999);
+        break;
+    }
+
+    return { start, end };
   }
 }

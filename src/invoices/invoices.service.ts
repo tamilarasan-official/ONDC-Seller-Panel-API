@@ -1037,6 +1037,15 @@ export class InvoicesService {
       );
     }
 
+    if (filters?.date_range) {
+      const { start, end } = this.getDateRange(filters.date_range);
+
+      query.andWhere('invoice.created_at BETWEEN :start AND :end', {
+        start,
+        end,
+      });
+    }
+
     if (shouldPaginate && (!group || group !== 'all')) {
       query.skip((page - 1) * limit).take(limit);
     }
@@ -1858,6 +1867,39 @@ export class InvoicesService {
   //   );
   // }
 
- 
+  private getDateRange(range: string) {
+    const now = new Date();
+    const start = new Date();
+    const end = new Date();
+
+    switch (range) {
+
+      case "today":
+        start.setHours(0, 0, 0, 0);
+        end.setHours(23, 59, 59, 999);
+        break;
+
+      case "this_week":
+        const day = now.getDay(); // 0 = Sun
+        const diff = now.getDate() - day + (day === 0 ? -6 : 1); // Monday start
+        start.setDate(diff);
+        start.setHours(0, 0, 0, 0);
+
+        end.setDate(diff + 6);
+        end.setHours(23, 59, 59, 999);
+        break;
+
+      case "this_month":
+        start.setDate(1);
+        start.setHours(0, 0, 0, 0);
+
+        end.setMonth(end.getMonth() + 1, 0); // last day of month
+        end.setHours(23, 59, 59, 999);
+        break;
+    }
+
+    return { start, end };
+  }
+
 }
 
