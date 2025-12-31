@@ -49,4 +49,6 @@ export class FilterDto {
   @IsOptional()
   @IsString()
   search?: string;
+
+  date_range?: "today" | "this_week" | "this_month";
 }

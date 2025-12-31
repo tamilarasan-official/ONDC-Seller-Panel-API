@@ -9,6 +9,7 @@ class customer {
 }
 export class OrderListResponseDto {
   id: number;
+  order_code: string;
   order_date: Date;
   total_amount: number;
   status: string;

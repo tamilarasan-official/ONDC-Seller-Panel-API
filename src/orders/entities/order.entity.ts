@@ -22,8 +22,7 @@ export class Order {
   @PrimaryGeneratedColumn()
   id: number;
 
-  @Column({ type: 'varchar' })
-  @Generated('uuid')
+  @Column({ type: 'varchar', unique: true })
   order_code: string;
 
   @ManyToOne(() => Store, (store) => store.orders, {
@@ -173,7 +172,7 @@ export class Order {
     settlement_window: string;
     withholding_amount?: string;
   };
-  
+
   @CreateDateColumn({ type: 'timestamp' })
   created_at: Date;
 
