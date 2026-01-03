@@ -590,10 +590,10 @@ export class DtoFactory {
       (summary.total + shippingCharge + tipAmount) * 100
     ) / 100;
 
-    console.log('invoice.order.store.address: ', invoice.order.store.address);
     return {
       id: invoice.id,
       order_id: invoice.order.id,
+      order_code: invoice.order.order_code,
       external_order_id: invoice.order.external_order_id,
       payment_method: invoice.order.payment_method,
       invoice_date: invoice.created_at,

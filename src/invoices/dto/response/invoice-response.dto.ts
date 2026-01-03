@@ -84,6 +84,7 @@ export class InvoiceItemResponseDto {
 export class InvoiceListResponseDto {
   id: number;
   order_id: number;
+  order_code: string;
   external_order_id: string;
   customer: customer;
   billing_address: AddressResponseDto;
