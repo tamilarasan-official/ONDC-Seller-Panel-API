@@ -591,24 +591,26 @@ export class OrdersService {
         const deliveryCharges = deliveryChargesInclusive / (1 + deliveryGstRate / 100);
         const deliveryGst = deliveryChargesInclusive - deliveryCharges;
 
-        // Product value (excluding delivery charges)
-        const productValue = totalCustomerPayment - deliveryChargesInclusive;
+        // Product subtotal (tax-free product value) - this is the base for commission calculation
+        const productSubtotal = Number(savedOrder.sub_total || 0);
+        // Product GST (CGST + SGST) - stored separately
+        const productGst = Number(savedOrder.tax_amount || 0);
 
         const commissionRate = Number(storeConfig?.order_commission_percentage ?? 0);
 
-        // Calculate platform commission (8% of product value)
-        const platformCommission = (productValue * commissionRate) / 100;
+        // Calculate platform commission on tax-free product subtotal (8% of subtotal)
+        const platformCommission = (productSubtotal * commissionRate) / 100;
 
         // Calculate GST on commission (18% tax on commission)
         const commissionGst = (platformCommission * 18) / 100;
 
-        // Calculate TCS (1% Tax Collected at Source on product value)
-        const tcs = (productValue * 1) / 100;
+        // Calculate TCS (1% Tax Collected at Source on tax-free product subtotal)
+        const tcs = (productSubtotal * 1) / 100;
 
-        // Calculate ONDC Buyer App Finder Fee (if applicable)
+        // Calculate ONDC Buyer App Finder Fee (if applicable) - on tax-free subtotal
         let buyerAppFinderFee = 0;
         if (savedOrder.buyer_app_settlement_config && savedOrder.buyer_app_settlement_config.buyer_app_finder_fee_type === 'percent') {
-          buyerAppFinderFee = (productValue * parseFloat(savedOrder.buyer_app_settlement_config.buyer_app_finder_fee_amount)) / 100;
+          buyerAppFinderFee = (productSubtotal * parseFloat(savedOrder.buyer_app_settlement_config.buyer_app_finder_fee_amount)) / 100;
         }
 
         // Payment gateway charges (1.5% of total customer payment) if payment method is not cash or cod
@@ -620,14 +622,14 @@ export class OrdersService {
         const storeCharges = 0; // Can be configured per store
 
         // Government dues calculation
-        const productGst = Number(savedOrder.tax_amount || 0); // Fetch from order.tax_amount
         const totalGst = productGst + commissionGst + deliveryGst + paymentGatewayGst;
         const totalTcs = tcs;
         const totalGovernmentDues = totalGst + totalTcs;
 
         // Seller net settlement calculation
+        // Store payout = Product Subtotal (tax-free) - Platform Commission - Commission GST (18%) - TCS (1%)
         const sellerTotalDeductions = platformCommission + commissionGst + tcs;
-        const sellerNetSettlement = productValue - sellerTotalDeductions;
+        const sellerNetSettlement = productSubtotal - platformCommission - commissionGst - tcs;
 
         // Platform net earnings calculation (excluding delivery charges - handled by logistics)
         const platformNetEarnings = platformCommission - paymentGatewayCharges - totalGovernmentDues;
