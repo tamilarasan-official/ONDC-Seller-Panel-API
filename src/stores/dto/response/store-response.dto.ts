@@ -8,6 +8,8 @@ export class StoreListResponseDto {
   address1: string;
   address2: string;
   address3: string;
+  latitude: number;
+  longitude: number;
   city: string;
   phone_number: string;
   email: string;

@@ -67,6 +67,8 @@ export class DtoFactory {
     dto.address1 = store.address?.address1;
     dto.address2 = store.address?.address2;
     dto.address3 = store.address?.address3;
+    dto.latitude = store.address.latitude;
+    dto.longitude = store.address.longitude;
     dto.city = store.address?.city;
     dto.phone_number = store.address?.phone_number;
     dto.email = store.address?.email;
