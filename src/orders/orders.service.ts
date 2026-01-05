@@ -836,15 +836,26 @@ export class OrdersService {
       });
     }
 
-    if (filters?.search) {
-      const search = `%${filters.search.toLowerCase()}%`;
-      query.andWhere(
-        `(LOWER(CAST(order.order_code AS TEXT)) LIKE :search OR
-      LOWER(customer.name) LIKE :search OR
-      LOWER(order.payment_method) LIKE :search OR
-      LOWER(order.status) LIKE :search)`,
-        { search },
-      );
+    if (filters?.search && filters.search.length) {
+      const terms = Array.isArray(filters.search)
+        ? filters.search
+        : [filters.search];
+
+      terms.forEach((term, index) => {
+        const search = `%${term.toLowerCase()}%`;
+
+        query.andWhere(
+          `(
+        LOWER(CAST(order.order_code AS TEXT)) LIKE :search${index}
+        OR LOWER(customer.name) LIKE :search${index}
+        OR LOWER(COALESCE(customer.phone, '')) LIKE :search${index}
+        OR LOWER(store.name) LIKE :search${index}
+        OR LOWER(order.payment_method) LIKE :search${index}
+        OR LOWER(order.status) LIKE :search${index}
+      )`,
+          { [`search${index}`]: search },
+        );
+      });
     }
 
     if (filters?.date_range) {
