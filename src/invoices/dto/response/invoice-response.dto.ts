@@ -54,6 +54,7 @@ export class InvoiceResponseDto {
     name: string;
     config: {
       delivery_charge_type: number | null;
+      platform_fee: number;
     };
   } | null;
   pickup_code: string;

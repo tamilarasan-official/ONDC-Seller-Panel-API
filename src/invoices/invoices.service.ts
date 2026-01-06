@@ -1041,6 +1041,7 @@ export class InvoicesService {
         OR LOWER(COALESCE(customer.phone, '')) LIKE :search${index}
         OR LOWER(store.name) LIKE :search${index}
         OR LOWER(order.payment_method) LIKE :search${index}
+        OR LOWER(order.external_order_id) LIKE :search${index}
         OR LOWER(invoice.status) LIKE :search${index}
       )`,
           { [`search${index}`]: search },
@@ -1655,6 +1656,8 @@ export class InvoicesService {
       .leftJoinAndSelect('order.shipping_address', 'shipping_address')
       .leftJoinAndSelect('order.timeline', 'timeline')
       .leftJoinAndSelect('timeline.store', 'store')
+      .leftJoinAndSelect('order.store', 'store')
+      .leftJoinAndSelect('store.config', 'store_config')
       .where('order.id = :orderId', { orderId })
       .orderBy('invoice.created_at', 'DESC')
       .getMany();
