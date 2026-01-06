@@ -25,7 +25,7 @@ async function bootstrap() {
       },
     }),
   );
-  app.useGlobalGuards(new JwtAuthGuard());
+  // app.useGlobalGuards(new JwtAuthGuard());
 
   const allowedOrigins = [
     'https://admindemo.valardigital.in',

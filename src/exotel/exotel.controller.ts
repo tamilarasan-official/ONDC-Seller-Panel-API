@@ -5,7 +5,7 @@ import { ExotelService } from './exotel.service';
 export class ExotelController {
   constructor(private exotel: ExotelService) {}
 
-  @Post('call')
+  @Post()
   call(@Body('to') to: string) {
     return this.exotel.makeCall(to);
   }
