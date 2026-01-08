@@ -87,6 +87,12 @@ export class Order {
   shipping_charge: number;
 
   @Column({ type: 'decimal', precision: 10, scale: 2, nullable: false, default: 0 })
+  delivery_fee_tax: number;
+
+  @Column({ type: 'decimal', precision: 10, scale: 2, nullable: false, default: 0 })
+  platform_fee_tax: number;
+
+  @Column({ type: 'decimal', precision: 10, scale: 2, nullable: false, default: 0 })
   tip_amount: number;
 
   @Column({ type: 'decimal', precision: 10, scale: 2, nullable: false })

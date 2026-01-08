@@ -228,7 +228,7 @@ export class CreateOrderDto {
 
   @IsString()
   @IsOptional()
-  currency?: string='INR';
+  currency?: string = 'INR';
 
   @IsEnum(['buyer', 'seller'], { message: 'collected_by must be either buyer or seller' })
   @IsOptional()
@@ -240,4 +240,16 @@ export class CreateOrderDto {
   @Type(() => BuyerAppSettlementConfigDto)
   @IsOptional()
   buyer_app_settlement_config?: BuyerAppSettlementConfigDto;
+
+  @IsNumber()
+  @Type(() => Number)
+  @IsOptional()
+  @Min(0, { message: 'delivery_fee_tax must be zero or positive' })
+  delivery_fee_tax?: number;
+
+  @IsNumber()
+  @Type(() => Number)
+  @IsOptional()
+  @Min(0, { message: 'platform_fee_tax must be zero or positive' })
+  platform_fee_tax?: number;
 }
