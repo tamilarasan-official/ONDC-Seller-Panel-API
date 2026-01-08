@@ -58,6 +58,8 @@ export class InvoiceResponseDto {
   } | null;
   pickup_code: string;
   delivery_code: string;
+  platform_fee_tax: number;
+  delivery_fee_tax: number;
 }
 
 export class InvoiceItemResponseDto {

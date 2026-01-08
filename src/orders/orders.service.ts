@@ -853,6 +853,7 @@ export class OrdersService {
         OR LOWER(COALESCE(customer.phone, '')) LIKE :search${index}
         OR LOWER(store.name) LIKE :search${index}
         OR LOWER(order.payment_method) LIKE :search${index}
+        OR LOWER(order.external_order_id) LIKE :search${index}
         OR LOWER(order.status) LIKE :search${index}
       )`,
           { [`search${index}`]: search },
