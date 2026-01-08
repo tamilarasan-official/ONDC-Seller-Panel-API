@@ -54,11 +54,12 @@ export class InvoiceResponseDto {
     name: string;
     config: {
       delivery_charge_type: number | null;
-      platform_fee: number;
     };
   } | null;
   pickup_code: string;
   delivery_code: string;
+  platform_fee_tax: number;
+  delivery_fee_tax: number;
 }
 
 export class InvoiceItemResponseDto {

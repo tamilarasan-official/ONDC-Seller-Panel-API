@@ -1656,8 +1656,6 @@ export class InvoicesService {
       .leftJoinAndSelect('order.shipping_address', 'shipping_address')
       .leftJoinAndSelect('order.timeline', 'timeline')
       .leftJoinAndSelect('timeline.store', 'store')
-      .leftJoinAndSelect('order.store', 'store')
-      .leftJoinAndSelect('store.config', 'store_config')
       .where('order.id = :orderId', { orderId })
       .orderBy('invoice.created_at', 'DESC')
       .getMany();

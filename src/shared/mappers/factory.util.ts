@@ -556,16 +556,17 @@ export class DtoFactory {
       tracking_id: invoice.tracking_id,
       agent_details: invoice.agent_details,
       store_config: invoice.order.store
-      ? {
-        id: invoice.order.store.id,
-        name: invoice.order.store.name,
-        config: {
-          delivery_charge_type: invoice.order.store.config.delivery_charge_type,
-          platform_fee: invoice.order.store.config.order_commission_percentage
-        }
-      } : null,
+        ? {
+          id: invoice.order.store.id,
+          name: invoice.order.store.name,
+          config: {
+            delivery_charge_type: invoice.order.store.config.delivery_charge_type,
+          }
+        } : null,
       pickup_code: invoice.pickup_code,
       delivery_code: invoice.delivery_code,
+      platform_fee_tax: invoice.order.platform_fee_tax,
+      delivery_fee_tax: invoice.order.delivery_fee_tax
     };
   }
 
