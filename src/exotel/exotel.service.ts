@@ -24,30 +24,17 @@ export class ExotelService {
     };
   }
 
-  async makeCall(to: string) {
+  async makeCall(from: string, to: string, orderId: string) {
+    console.log('orderId: ', orderId);
     const url = `${this.baseUrl}/Calls/connect`;
 
     const form = new URLSearchParams({
-      From: to,
-      To: process.env.EXOTEL_CALLER_ID!,
+      From: from,
+      To: to,
       CallerId: process.env.EXOTEL_CALLER_ID!,
       CallType: 'trans',
-    });
-
-    const res = await firstValueFrom(
-      this.http.post(url, form, { headers: this.headers() }),
-    );
-
-    return res.data;
-  }
-
-  async sendSms(to: string, message: string) {
-    const url = `${this.baseUrl}/Sms/send`;
-
-    const form = new URLSearchParams({
-      From: process.env.EXOTEL_CALLER_ID!,
-      To: to,
-      Body: message,
+      Record: 'true',
+      CustomField1: orderId,
     });
 
     const res = await firstValueFrom(

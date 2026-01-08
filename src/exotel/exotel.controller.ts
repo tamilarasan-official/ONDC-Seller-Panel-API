@@ -3,15 +3,10 @@ import { ExotelService } from './exotel.service';
 
 @Controller('exotel')
 export class ExotelController {
-  constructor(private exotel: ExotelService) {}
+  constructor(private exotel: ExotelService) { }
 
   @Post()
-  call(@Body('to') to: string) {
-    return this.exotel.makeCall(to);
-  }
-
-  @Post('sms')
-  sms(@Body() dto: { to: string; message: string }) {
-    return this.exotel.sendSms(dto.to, dto.message);
+  call(@Body('from') from: string, @Body('to') to: string, @Body('order_id') order_id: string) {
+    return this.exotel.makeCall(from, to, order_id);
   }
 }
