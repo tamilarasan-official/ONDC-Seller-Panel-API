@@ -389,7 +389,7 @@ export class InvoicesService {
       const delivery_code = Math.floor(1000 + Math.random() * 9000).toString();
 
       const payload: any = {
-        external_ref: order.id.toString(),
+        external_ref: order.order_code.toString(),
         restaurant_name: (order.store_data as any)?.name,
         restaurant_phone: (order.store_data as any)?.address?.phone_number,
         customer_name: customerName,
