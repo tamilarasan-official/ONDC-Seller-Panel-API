@@ -42,7 +42,7 @@ async function bootstrap() {
 
   if(process.env.NODE_ENV === 'local' || process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'staging') {
     allowedOrigins.push('http://localhost:3000');
-    // allowedOrigins.push('http://localhost:3001');
+    allowedOrigins.push('http://localhost:3001');
   }
 
   app.enableCors({
