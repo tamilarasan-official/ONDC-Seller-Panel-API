@@ -20,6 +20,7 @@ import { AnyFilesInterceptor } from '@nestjs/platform-express';
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 import { SettlementsService } from 'src/settlements/settlements.service';
 import { CreateStoreSettlementDto } from 'src/settlements/dto/create-settlement.dto';
+import { GetZoneBasedStoresDto } from './dto/public-store-list.dto';
 
 @Controller('stores')
 export class StoresController {
@@ -118,5 +119,32 @@ export class StoresController {
   async deleteImage(@Param('id') id: number, @Param('type') type: string, @Req() req) {
     const orgCode = req.headers['org-code'] || '';
     return this.storesService.deleteImage(id, type, orgCode);
+  }
+
+  @Post('zone-based')
+  getZoneBasedStores(@Body() getZoneBasedStoresDto: GetZoneBasedStoresDto) {
+    const {
+      zones,
+      zone_ids,
+      org,
+      sort_by = 'distance',
+      status,
+      food_type,
+      buyer_app_enabled,
+      max_distance,
+      min_distance,
+    } = getZoneBasedStoresDto;
+
+    return this.storesService.getZoneBasedStores(
+      zones,
+      org || 'tazty',
+      zone_ids,
+      sort_by,
+      status,
+      food_type,
+      buyer_app_enabled,
+      max_distance,
+      min_distance,
+    );
   }
 }

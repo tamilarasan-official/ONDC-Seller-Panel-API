@@ -175,4 +175,10 @@ export class UsersController {
     const orgCode = extractOrgCode(req);
     return await this.usersService.passwordResend(userId, orgCode);
   }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('list/store-users')
+  async getStoreUsers(@Req() req: RequestWithUser) {
+    return this.usersService.listUsersForStoreAdmin(req.user);
+  }
 }
