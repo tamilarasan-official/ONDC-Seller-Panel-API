@@ -17,6 +17,7 @@ import {
   Min,
   IsDefined,
   IsNumberString,
+  Max,
 } from 'class-validator';
 
 class ItemsDto {
@@ -252,4 +253,24 @@ export class CreateOrderDto {
   @IsOptional()
   @Min(0, { message: 'platform_fee_tax must be zero or positive' })
   platform_fee_tax?: number;
+
+  @IsNumber()
+  @Type(() => Number)
+  @IsOptional()
+  @Min(0)
+  platform_charge?: number;
+
+  @IsNumber()
+  @Type(() => Number)
+  @IsOptional()
+  @Min(0)
+  @Max(100)
+  delivery_percent?: number;
+
+  @IsNumber()
+  @Type(() => Number)
+  @IsOptional()
+  @Min(0)
+  @Max(100)
+  platform_percent?: number;
 }
