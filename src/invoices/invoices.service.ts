@@ -1149,6 +1149,7 @@ export class InvoicesService {
     updateInvoiceStatusDto: UpdateInvoiceStatusDto,
     user?: any
   ) {
+    console.log('updateInvoiceStatusDto: ', updateInvoiceStatusDto);
     const invoice = await this.invoiceRepository.findOne({
       where: { id },
       relations: [
@@ -1341,6 +1342,7 @@ export class InvoicesService {
           await this.pushOrderStatusToDeliveryPartner(orderDetail?.id.toString(), { status: 'ready', preparation_time: new Date().toISOString() });
           break;
         case 'agent-assigned':
+          console.log('status: ', status);
           status = { status: 'agent-assigned', estimated_delivery_time: new Date(new Date().getTime() + 1000 * 60 * 30).toISOString(), agent_details: invoice?.agent_details, tracking_url: invoice?.tracking_id }
           break;
         case 'agent-enroute-restaurant':
