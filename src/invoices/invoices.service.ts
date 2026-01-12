@@ -1339,7 +1339,7 @@ export class InvoicesService {
       switch (newStatus) {
         case 'packed':
           status = { status: 'packed', preparation_time: orderDetail?.preparation_time, estimated_delivery_time: new Date(new Date().getTime() + 1000 * 60 * 30).toISOString() };
-          await this.pushOrderStatusToDeliveryPartner(orderDetail?.id.toString(), { status: 'ready', preparation_time: new Date().toISOString() });
+          await this.pushOrderStatusToDeliveryPartner(orderDetail?.order_code.toString(), { status: 'ready', preparation_time: new Date().toISOString() });
           break;
         case 'agent-assigned':
           console.log('status: ', status);
