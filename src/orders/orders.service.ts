@@ -1661,7 +1661,7 @@ export class OrdersService {
 
       // Find order by external_order_id
       const order = await this.orderRepository.findOne({
-        where: { id: external_ref, order_through: 'tazty' }
+        where: { order_code: external_ref, order_through: 'tazty' }
       });
 
       if (!order) {
