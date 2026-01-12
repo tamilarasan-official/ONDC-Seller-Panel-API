@@ -93,7 +93,7 @@ export class OrdersController {
   @Post('webhook/delivery-partner/rider-status')
   deliveryPartnerRiderStatus(@Body() deliveryPartnerStatusDto: any) {
     logger.log('Tazty Rider status : ' + JSON.stringify(deliveryPartnerStatusDto));
-    if (deliveryPartnerStatusDto.event != 'rider.assigned') {
+    if (deliveryPartnerStatusDto.event !== 'rider.assigned') {
       return this.ordersService.deliveryPartnerRiderStatus(deliveryPartnerStatusDto);
     }
     return new ResponseDto(true, 'Delivery partner status updated successfully', 200);
