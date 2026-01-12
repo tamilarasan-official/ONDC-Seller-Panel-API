@@ -1771,7 +1771,7 @@ export class OrdersService {
 
 
       const order = await this.orderRepository.findOne({
-        where: { id: external_ref, order_through: 'tazty' },
+        where: { order_code: external_ref, order_through: 'tazty' },
         relations: ['invoices', 'store'],
       });
 
