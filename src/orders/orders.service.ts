@@ -1745,6 +1745,7 @@ export class OrdersService {
   }
 
   async deliveryPartnerRiderStatus(deliveryPartnerRiderStatusDto: any) {
+    console.log('deliveryPartnerRiderStatusDto: ', deliveryPartnerRiderStatusDto);
     try {
       const {
         order_id: delivery_reference_id,
@@ -1758,6 +1759,7 @@ export class OrdersService {
         pickup_code,
         delivery_code
       } = deliveryPartnerRiderStatusDto.data;
+      console.log('deliveryPartnerRiderStatusDto.data: ', deliveryPartnerRiderStatusDto.data);
 
       this.logger.log('Delivery partner rider status Initiated');
 
@@ -1818,6 +1820,7 @@ export class OrdersService {
 
       if (status) {
         const mappedStatus = statusMapping[status];
+        console.log('mappedStatus: ', mappedStatus);
 
         const updatedInvoice = await this.invoiceService.updateInvoiceStatus(invoice.id, { status: mappedStatus });
 
