@@ -243,6 +243,7 @@ export class OrdersService {
         discount_amount: 0,
         sub_total: 0,
         shipping_charge: createOrderDto.delivery_charge || 0,
+        platform_fee: createOrderDto.platform_charge || 0,
         delivery_fee_tax: createOrderDto.delivery_fee_tax ?? 0,
         platform_fee_tax: createOrderDto.platform_fee_tax ?? 0,
         tip_amount: createOrderDto.tip_amount || 0,
