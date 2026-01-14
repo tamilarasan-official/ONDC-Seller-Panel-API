@@ -637,20 +637,15 @@ export class OrdersService {
         const storeNetPayout = parseFloat((productSubtotal - platformCommission - commissionGst - tcs).toFixed(2));
 
         // Platform Settlement Calculation
-        // Platform charges = Product GST + Commission GST + Delivery Fee Tax + Payment Gateway GST + Platform Fee Tax + Payment Gateway Charges + TCS
+        // Platform charges = Payment Gateway Fee + Payment Gateway GST (only)
         const platformCharges = parseFloat((
-          productGst +
-          commissionGst +
-          deliveryFeeTax +
-          paymentGatewayGst +
-          platformFeeTax +
           paymentGatewayCharges +
-          tcs
+          paymentGatewayGst
         ).toFixed(2));
         
         // Platform earnings base = Platform Commission + Platform Fee
         const platformEarningsBase = parseFloat((platformCommission + platformFee).toFixed(2));
-        // Platform net payout = Platform Earnings Base - All Platform Charges
+        // Platform net payout = Platform Earnings Base - Payment Gateway Charges
         const platformNetEarnings = parseFloat((platformEarningsBase - platformCharges).toFixed(2));
         
         // TCS amount (used in settlements)
@@ -705,14 +700,14 @@ export class OrdersService {
         });
         await queryRunner.manager.save(logisticsSettlement);
 
-        // 4. Platform Settlement (Tazty/Valar earnings - handles all charges including GST)
+        // 4. Platform Settlement (Tazty/Valar earnings - only payment gateway charges deducted)
         const platformSettlement = queryRunner.manager.create(OrderSettlement, {
           order: savedOrder,
           payment_type: savedOrder.payment_method,
           settled_by_type: SettledByType.SELLER, // Tazty/Valar platform
           gross: parseFloat(totalCustomerPayment.toFixed(2)), // Total customer payment
-          charges: platformCharges, // Product GST + Commission GST + Delivery Fee Tax + Payment Gateway GST + Platform Fee Tax + Payment Gateway Charges + TCS
-          net_payout: platformNetEarnings, // Platform Commission + Platform Fee - All Charges
+          charges: platformCharges, // Payment Gateway Fee + Payment Gateway GST (only)
+          net_payout: platformNetEarnings, // Platform Commission + Platform Fee - Payment Gateway Charges
           tcs_amount: totalTcs, // TCS handled by platform
           settled_by: SettledByType.SELLER,
           settled_status: 'pending',
