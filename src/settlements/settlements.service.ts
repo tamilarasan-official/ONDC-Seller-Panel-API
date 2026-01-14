@@ -886,8 +886,8 @@ export class SettlementsService {
         totalGross += 0;
         totalSettlement += 0;
       } else {
-        // Gross amount should exclude tip amount
-        totalGross += (orderAmount - tipAmount);
+        // Gross amount = order.total_amount (from order table)
+        totalGross += orderAmount;
         totalSettlement += settleAmount;
       }
 
@@ -1086,8 +1086,8 @@ export class SettlementsService {
         totalGross += 0;
         totalSettlement += 0;
       } else {
-        // Gross amount should exclude tip amount
-        totalGross += (orderAmount - tipAmount);
+        // Gross amount = order.total_amount (from order table)
+        totalGross += orderAmount;
         totalSettlement += settleAmount;
       }
 
