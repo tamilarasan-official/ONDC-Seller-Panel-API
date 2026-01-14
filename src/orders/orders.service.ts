@@ -630,23 +630,31 @@ export class OrdersService {
         const paymentGatewayCharges = parseFloat(((totalCustomerPayment * paymentGatewayRate) / 100).toFixed(2));
         const paymentGatewayGst = parseFloat(((paymentGatewayCharges * 18) / 100).toFixed(2));
 
-        // Store charges (processing fee)
-        const storeCharges = 0; // Can be configured per store
+        // Store Settlement Calculation
+        // Store charges = Commission GST + TCS
+        const storeCharges = parseFloat((commissionGst + tcs).toFixed(2));
+        // Store net payout = Product Subtotal - Platform Commission - Commission GST - TCS
+        const storeNetPayout = parseFloat((productSubtotal - platformCommission - commissionGst - tcs).toFixed(2));
 
-        // Government dues calculation
-        // Total GST = Product GST + Commission GST + Delivery Fee Tax + Payment Gateway GST + Platform Fee Tax
-        const totalGst = parseFloat((productGst + commissionGst + deliveryFeeTax + paymentGatewayGst + platformFeeTax).toFixed(2));
+        // Platform Settlement Calculation
+        // Platform charges = Product GST + Commission GST + Delivery Fee Tax + Payment Gateway GST + Platform Fee Tax + Payment Gateway Charges + TCS
+        const platformCharges = parseFloat((
+          productGst +
+          commissionGst +
+          deliveryFeeTax +
+          paymentGatewayGst +
+          platformFeeTax +
+          paymentGatewayCharges +
+          tcs
+        ).toFixed(2));
+        
+        // Platform earnings base = Platform Commission + Platform Fee
+        const platformEarningsBase = parseFloat((platformCommission + platformFee).toFixed(2));
+        // Platform net payout = Platform Earnings Base - All Platform Charges
+        const platformNetEarnings = parseFloat((platformEarningsBase - platformCharges).toFixed(2));
+        
+        // TCS amount (used in settlements)
         const totalTcs = parseFloat(tcs.toFixed(2));
-        const totalGovernmentDues = parseFloat((totalGst + totalTcs).toFixed(2));
-
-        // Seller net settlement calculation
-        // Store payout = Product Subtotal - Platform Commission - Commission GST - TCS - Platform Fee - Platform Fee Tax - Delivery Fee Tax
-        const sellerTotalDeductions = parseFloat((platformCommission + commissionGst + tcs + platformFee + platformFeeTax + deliveryFeeTax).toFixed(2));
-        const sellerNetSettlement = parseFloat((productSubtotal - platformCommission - commissionGst - tcs - platformFee - platformFeeTax - deliveryFeeTax).toFixed(2));
-
-        // Platform net earnings calculation
-        // Platform earnings = Platform Commission + Platform Fee - Payment Gateway Charges - Government Dues
-        const platformNetEarnings = parseFloat((platformCommission + platformFee - paymentGatewayCharges - totalGovernmentDues).toFixed(2));
 
         // Create multiple settlement records - one for each settlement type
 
@@ -672,9 +680,9 @@ export class OrdersService {
           order: savedOrder,
           payment_type: savedOrder.payment_method,
           settled_by_type: SettledByType.STORE, // Store who owns the product
-          gross: totalCustomerPayment, // Total customer payment
-          charges: sellerTotalDeductions, // Platform commission + Commission GST + TCS + Platform Fee + Platform Fee Tax + Delivery Fee Tax
-          net_payout: sellerNetSettlement, // Store receives this amount (after all deductions)
+          gross: parseFloat(totalCustomerPayment.toFixed(2)), // Total customer payment
+          charges: storeCharges, // Commission GST + TCS
+          net_payout: storeNetPayout, // Product Subtotal - Platform Commission - Commission GST - TCS
           tcs_amount: totalTcs,
           settled_by: SettledByType.SELLER,
           settled_status: 'pending',
@@ -688,8 +696,8 @@ export class OrdersService {
           order: savedOrder,
           payment_type: savedOrder.payment_method,
           settled_by_type: SettledByType.LOGISTICS, // Logistics provider
-          gross: totalCustomerPayment, // Total customer payment
-          charges: deliveryFeeTax, // Delivery fee tax (from order table)
+          gross: parseFloat(totalCustomerPayment.toFixed(2)), // Total customer payment
+          charges: parseFloat(deliveryFeeTax.toFixed(2)), // Delivery fee tax (from order table)
           net_payout: logisticsNetPayout, // Logistics receives delivery amount minus GST
           tcs_amount: 0, // No TCS on logistics
           settled_by: SettledByType.LOGISTICS,
@@ -697,15 +705,14 @@ export class OrdersService {
         });
         await queryRunner.manager.save(logisticsSettlement);
 
-        // 4. Platform Settlement (Tazty/Valar earnings - handles government dues)
-        const platformCharges = parseFloat((paymentGatewayCharges + paymentGatewayGst + totalGovernmentDues).toFixed(2));
+        // 4. Platform Settlement (Tazty/Valar earnings - handles all charges including GST)
         const platformSettlement = queryRunner.manager.create(OrderSettlement, {
           order: savedOrder,
           payment_type: savedOrder.payment_method,
           settled_by_type: SettledByType.SELLER, // Tazty/Valar platform
-          gross: totalCustomerPayment, // Total customer payment
-          charges: platformCharges, // Payment gateway + government dues
-          net_payout: platformNetEarnings, // Platform net earnings (includes platform_fee)
+          gross: parseFloat(totalCustomerPayment.toFixed(2)), // Total customer payment
+          charges: platformCharges, // Product GST + Commission GST + Delivery Fee Tax + Payment Gateway GST + Platform Fee Tax + Payment Gateway Charges + TCS
+          net_payout: platformNetEarnings, // Platform Commission + Platform Fee - All Charges
           tcs_amount: totalTcs, // TCS handled by platform
           settled_by: SettledByType.SELLER,
           settled_status: 'pending',
