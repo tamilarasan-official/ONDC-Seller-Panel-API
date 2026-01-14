@@ -633,8 +633,8 @@ export class OrdersService {
         // Store Settlement Calculation
         // Store charges = Commission GST + TCS
         const storeCharges = parseFloat((commissionGst + tcs).toFixed(2));
-        // Store net payout = Product Subtotal - Platform Commission - Commission GST - TCS
-        const storeNetPayout = parseFloat((productSubtotal - platformCommission - commissionGst - tcs).toFixed(2));
+        // Store net payout = Product Subtotal - Platform Commission - Commission GST - TCS - Platform Fee - Platform Fee Tax - Delivery Fee Tax
+        const storeNetPayout = parseFloat((productSubtotal - platformCommission - commissionGst - tcs - platformFee - platformFeeTax - deliveryFeeTax).toFixed(2));
 
         // Platform Settlement Calculation
         // Platform charges = Payment Gateway Fee + Payment Gateway GST (only)
@@ -677,7 +677,7 @@ export class OrdersService {
           settled_by_type: SettledByType.STORE, // Store who owns the product
           gross: parseFloat(totalCustomerPayment.toFixed(2)), // Total customer payment
           charges: storeCharges, // Commission GST + TCS
-          net_payout: storeNetPayout, // Product Subtotal - Platform Commission - Commission GST - TCS
+          net_payout: storeNetPayout, // Product Subtotal - Platform Commission - Commission GST - TCS - Platform Fee - Platform Fee Tax - Delivery Fee Tax
           tcs_amount: totalTcs,
           settled_by: SettledByType.SELLER,
           settled_status: 'pending',
