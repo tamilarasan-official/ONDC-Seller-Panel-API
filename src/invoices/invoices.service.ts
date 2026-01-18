@@ -592,6 +592,7 @@ export class InvoicesService {
             message = status.cancel_reason
               ? `Your order has been cancelled. Reason: ${status.cancel_reason.reason}`
               : `Your order has been cancelled. Refund will be processed as per policy.`;
+              payload.cancel_reason = status.cancel_reason;
             break;
           default:
             message = `Order ${status.status} status not pushed to buyer`;
