@@ -151,6 +151,26 @@ class BuyerAppSettlementConfigDto {
   @IsNumber()
   @IsOptional()
   withholding_amount?: string;
+
+  @IsString()
+  @IsOptional()
+  platform_fee?: string;
+
+  @IsString()
+  @IsOptional()
+  platform_fee_tax?: string;
+
+  @IsString()
+  @IsOptional()
+  platform_percent?: string;
+
+  @IsString()
+  @IsOptional()
+  payment_gateway_charges?: string;
+
+  @IsString()
+  @IsOptional()
+  payment_gateway_charges_percent?: string;
 }
 
 export class CreateOrderDto {
