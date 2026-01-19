@@ -15,7 +15,7 @@ import {
 } from '@nestjs/common';
 import { InvoicesService } from './invoices.service';
 import { GenerateInvoiceDto } from 'src/orders/dto/generate-invoice.dto';
-import { UpdateInvoiceStatusDto } from './dto/update-invoice-status.dto';
+import { UpdateInvoicePaymentDto, UpdateInvoiceStatusDto } from './dto/update-invoice-status.dto';
 import {
   CreateLogisticDto,
   CreateShipmentDimensionsDto,
@@ -152,5 +152,14 @@ export class InvoicesController {
     });
   }
 
-  
+  @UseGuards(JwtAuthGuard)
+  @Patch(':id/payment-refund')
+  updatePaymentDetails(
+    @Param('id') id: number,
+    @Body() dto: UpdateInvoicePaymentDto,
+    @Req() req,
+  ) {
+    return this.invoicesService.updateRefundDetails(id, dto, req.user);
+  }
+
 }

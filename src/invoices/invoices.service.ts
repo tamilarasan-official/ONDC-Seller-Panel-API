@@ -5,6 +5,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { toWords } from 'number-to-words';
 import { format } from 'date-fns';
 import {
+  BadRequestException,
   forwardRef,
   Inject,
   Injectable,
@@ -13,7 +14,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Order } from 'src/orders/entities/order.entity';
-import { Invoice } from './entities/invoice.entity';
+import { Invoice, PaymentStatus } from './entities/invoice.entity';
 import { Repository, DataSource, In, EntityManager } from 'typeorm';
 import { InvoiceItem } from './entities/invoice-item.entity';
 import { OrderItem } from 'src/orders/entities/order-item.entity';
@@ -25,7 +26,7 @@ import {
   ReturnInvoiceDto,
 } from 'src/orders/dto/generate-invoice.dto';
 import { DtoFactory } from 'src/shared/mappers/factory.util';
-import { UpdateInvoiceStatusDto } from './dto/update-invoice-status.dto';
+import { UpdateInvoicePaymentDto, UpdateInvoiceStatusDto } from './dto/update-invoice-status.dto';
 import { OrdersService } from 'src/orders/orders.service';
 import { Product } from 'src/products/entities/product.entity';
 import {
@@ -594,7 +595,7 @@ export class InvoicesService {
             message = status.cancel_reason
               ? `Your order has been cancelled. Reason: ${status.cancel_reason.reason}`
               : `Your order has been cancelled. Refund will be processed as per policy.`;
-              payload.cancel_reason = status.cancel_reason;
+            payload.cancel_reason = status.cancel_reason;
             break;
           default:
             message = `Order ${status.status} status not pushed to buyer`;
@@ -1918,5 +1919,43 @@ export class InvoicesService {
     return { start, end };
   }
 
+  async updateRefundDetails(
+    invoiceId: number,
+    dto: UpdateInvoicePaymentDto,
+    user?: any
+  ) {
+    const invoice = await this.invoiceRepository.findOne({
+      where: { id: invoiceId },
+    });
+
+    if (!invoice) {
+      throw new NotFoundException('Invoice not found');
+    }
+
+    if (
+      dto.refund_details &&
+      ![PaymentStatus.PAID].includes(
+        invoice.payment_status,
+      )
+    ) {
+      throw new BadRequestException(
+        'Refund can be processed only for paid invoices',
+      );
+    }
+
+    if (dto.refund_details) {
+      invoice.refund_details = {
+        ...dto.refund_details,
+        paid_by: user?.id,
+        paid_at: new Date(),
+      };
+    }
+
+    if (invoice.payment_status === PaymentStatus.PAID) {
+      invoice.payment_status = PaymentStatus.REFUNDED;
+    }
+    
+    return this.invoiceRepository.save(invoice);
+  }
 }
 
