@@ -114,11 +114,31 @@ class ShippingDto {
 class BuyerAppSettlementConfigDto {
   @IsString()
   @IsNotEmpty()
-  buyer_app_finder_fee_type: string;
+  buyer_app_charge_type: string;
+
+  @IsNumber()
+  @Type(() => Number)
+  @IsNotEmpty()
+  buyer_app_charges: string;
+
+  @IsNumber()
+  @Type(() => Number)
+  @IsNotEmpty()
+  buyer_app_charges_tax: number;
+
+  @IsNumber()
+  @Type(() => Number)
+  @IsNotEmpty()
+  total_buyer_app_charges: number;
+
+  @IsNumber()
+  @Type(() => Number)
+  @IsNotEmpty()
+  settlement_amount: number;
 
   @IsString()
   @IsNotEmpty()
-  buyer_app_finder_fee_amount: string;
+  settlement_done_by: string;
 
   @IsString()
   @IsNotEmpty()
@@ -273,4 +293,6 @@ export class CreateOrderDto {
   @Min(0)
   @Max(100)
   platform_percent?: number;
+
+  buyerapp_settlement_details: 
 }
