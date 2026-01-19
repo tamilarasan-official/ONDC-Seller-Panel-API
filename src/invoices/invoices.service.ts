@@ -412,6 +412,8 @@ export class InvoicesService {
         payment_mode: order.payment_method === 'online' ? 'online' : 'cod',
         payment_collected: order.payment_method === 'online' ? true : false,
         tip_amount: order?.tip_amount || 0,
+        delivery_charge: order?.shipping_charge || 0,
+        delivery_charge_tax: order?.delivery_fee_tax || 0,
         details: {
           total_amount: order.total_amount,
           order_notes: order.instructions,
