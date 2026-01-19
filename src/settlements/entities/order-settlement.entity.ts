@@ -37,7 +37,10 @@ export class OrderSettlement {
     settled_by_type: SettledByType;
 
     @Column({ type: 'decimal', precision: 12, scale: 2, nullable: false })
-    charges: number;
+    tax_amount: number;
+
+    @Column({ type: 'decimal', precision: 12, scale: 2, nullable: false, default: 0 })
+    commission_amount: number;
 
     @Column({ type: 'decimal', precision: 12, scale: 2, nullable: false })
     gross: number;

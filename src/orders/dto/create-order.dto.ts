@@ -113,42 +113,22 @@ class ShippingDto {
 
 class BuyerAppSettlementConfigDto {
   @IsString()
-  @IsNotEmpty()
-  buyer_app_charge_type: string;
-
-  @IsNumber()
-  @Type(() => Number)
-  @IsNotEmpty()
-  buyer_app_charges: string;
-
-  @IsNumber()
-  @Type(() => Number)
-  @IsNotEmpty()
-  buyer_app_charges_tax: number;
-
-  @IsNumber()
-  @Type(() => Number)
-  @IsNotEmpty()
-  total_buyer_app_charges: number;
-
-  @IsNumber()
-  @Type(() => Number)
-  @IsNotEmpty()
-  settlement_amount: number;
+  @IsOptional()
+  buyer_app_finder_fee_type?: string;
 
   @IsString()
-  @IsNotEmpty()
-  settlement_done_by: string;
+  @IsOptional()
+  buyer_app_finder_fee_amount?: string;
 
   @IsString()
-  @IsNotEmpty()
-  settlement_basis: string;
+  @IsOptional()
+  settlement_basis?: string;
 
   @IsString()
-  @IsNotEmpty()
-  settlement_window: string;
+  @IsOptional()
+  settlement_window?: string;
 
-  @IsNumber()
+  @IsString()
   @IsOptional()
   withholding_amount?: string;
 
@@ -164,9 +144,32 @@ class BuyerAppSettlementConfigDto {
   @IsOptional()
   platform_percent?: string;
 
+  @IsNumber()
+  @Type(() => Number)
+  @IsOptional()
+  buyer_app_charges?: number;
+
+  @IsString()
+  @IsOptional()
+  settlement_amount?: string;
+
+  @IsString()
+  @IsOptional()
+  settlement_done_by?: string;
+
+  @IsNumber()
+  @Type(() => Number)
+  @IsOptional()
+  buyer_app_charges_tax?: number;
+
   @IsString()
   @IsOptional()
   payment_gateway_charges?: string;
+
+  @IsNumber()
+  @Type(() => Number)
+  @IsOptional()
+  total_buyer_app_charges?: number;
 
   @IsString()
   @IsOptional()
