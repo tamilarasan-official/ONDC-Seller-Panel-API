@@ -148,7 +148,7 @@ class BuyerAppSettlementConfigDto {
   @IsNotEmpty()
   settlement_window: string;
 
-  @IsString()
+  @IsNumber()
   @IsOptional()
   withholding_amount?: string;
 }
@@ -293,6 +293,4 @@ export class CreateOrderDto {
   @Min(0)
   @Max(100)
   platform_percent?: number;
-
-  buyerapp_settlement_details: 
 }
