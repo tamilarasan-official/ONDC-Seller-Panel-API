@@ -281,7 +281,33 @@ export class OrdersService {
         transaction_amount: createOrderDto.transaction_amount,
         currency: createOrderDto.currency,
         collected_by: createOrderDto.collected_by,
-        buyer_app_settlement_config: createOrderDto.buyer_app_settlement_config,
+        buyer_app_settlement_config: createOrderDto.buyer_app_settlement_config
+          ? {
+              ...createOrderDto.buyer_app_settlement_config,
+              // Ensure string fields are strings (convert numbers/null to strings for API compatibility)
+              withholding_amount: createOrderDto.buyer_app_settlement_config.withholding_amount !== undefined && createOrderDto.buyer_app_settlement_config.withholding_amount !== null
+                ? String(createOrderDto.buyer_app_settlement_config.withholding_amount)
+                : createOrderDto.buyer_app_settlement_config.withholding_amount,
+              platform_fee: createOrderDto.buyer_app_settlement_config.platform_fee !== undefined && createOrderDto.buyer_app_settlement_config.platform_fee !== null
+                ? String(createOrderDto.buyer_app_settlement_config.platform_fee)
+                : createOrderDto.buyer_app_settlement_config.platform_fee,
+              platform_fee_tax: createOrderDto.buyer_app_settlement_config.platform_fee_tax !== undefined && createOrderDto.buyer_app_settlement_config.platform_fee_tax !== null
+                ? String(createOrderDto.buyer_app_settlement_config.platform_fee_tax)
+                : createOrderDto.buyer_app_settlement_config.platform_fee_tax,
+              platform_percent: createOrderDto.buyer_app_settlement_config.platform_percent !== undefined && createOrderDto.buyer_app_settlement_config.platform_percent !== null
+                ? String(createOrderDto.buyer_app_settlement_config.platform_percent)
+                : createOrderDto.buyer_app_settlement_config.platform_percent,
+              settlement_amount: createOrderDto.buyer_app_settlement_config.settlement_amount !== undefined && createOrderDto.buyer_app_settlement_config.settlement_amount !== null
+                ? String(createOrderDto.buyer_app_settlement_config.settlement_amount)
+                : createOrderDto.buyer_app_settlement_config.settlement_amount,
+              payment_gateway_charges: createOrderDto.buyer_app_settlement_config.payment_gateway_charges !== undefined && createOrderDto.buyer_app_settlement_config.payment_gateway_charges !== null
+                ? String(createOrderDto.buyer_app_settlement_config.payment_gateway_charges)
+                : createOrderDto.buyer_app_settlement_config.payment_gateway_charges,
+              payment_gateway_charges_percent: createOrderDto.buyer_app_settlement_config.payment_gateway_charges_percent !== undefined && createOrderDto.buyer_app_settlement_config.payment_gateway_charges_percent !== null
+                ? String(createOrderDto.buyer_app_settlement_config.payment_gateway_charges_percent)
+                : createOrderDto.buyer_app_settlement_config.payment_gateway_charges_percent,
+            }
+          : undefined,
         instructions: createOrderDto?.instructions || '',
         total_gross_amount: createOrderDto?.total_amount || 0,
       });
