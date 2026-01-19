@@ -415,7 +415,7 @@ export class InvoicesService {
         delivery_charge: Number(order?.shipping_charge || 0),
         delivery_charge_tax: Number(order?.delivery_fee_tax || 0),
         details: {
-          total_amount: order.total_amount,
+          total_amount: order.total_gross_amount || order.total_amount,
           order_notes: order.instructions,
           items,
         },
