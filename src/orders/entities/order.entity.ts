@@ -187,4 +187,7 @@ export class Order {
 
   @UpdateDateColumn({ type: 'timestamp' })
   updated_at: Date;
+
+  @Column({ type: 'decimal', precision: 10, scale: 2, nullable: false })
+  total_gross_amount: number;
 }

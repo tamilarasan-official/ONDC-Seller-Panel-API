@@ -283,6 +283,7 @@ export class OrdersService {
         collected_by: createOrderDto.collected_by,
         buyer_app_settlement_config: createOrderDto.buyer_app_settlement_config,
         instructions: createOrderDto?.instructions || '',
+        total_gross_amount: createOrderDto?.total_amount || 0,
       });
 
       await queryRunner.manager.save(order);
