@@ -128,18 +128,22 @@ class BuyerAppSettlementConfigDto {
   @IsOptional()
   settlement_window?: string;
 
+  @Transform(({ value }) => value != null ? String(value) : value)
   @IsString()
   @IsOptional()
   withholding_amount?: string;
 
+  @Transform(({ value }) => value != null ? String(value) : value)
   @IsString()
   @IsOptional()
   platform_fee?: string;
 
+  @Transform(({ value }) => value != null ? String(value) : value)
   @IsString()
   @IsOptional()
   platform_fee_tax?: string;
 
+  @Transform(({ value }) => value != null ? String(value) : value)
   @IsString()
   @IsOptional()
   platform_percent?: string;
@@ -149,6 +153,7 @@ class BuyerAppSettlementConfigDto {
   @IsOptional()
   buyer_app_charges?: number;
 
+  @Transform(({ value }) => value != null ? String(value) : value)
   @IsString()
   @IsOptional()
   settlement_amount?: string;
@@ -162,6 +167,7 @@ class BuyerAppSettlementConfigDto {
   @IsOptional()
   buyer_app_charges_tax?: number;
 
+  @Transform(({ value }) => value != null ? String(value) : value)
   @IsString()
   @IsOptional()
   payment_gateway_charges?: string;
@@ -171,6 +177,7 @@ class BuyerAppSettlementConfigDto {
   @IsOptional()
   total_buyer_app_charges?: number;
 
+  @Transform(({ value }) => value != null ? String(value) : value)
   @IsString()
   @IsOptional()
   payment_gateway_charges_percent?: string;
