@@ -344,7 +344,20 @@ export class DtoFactory {
   }
 
   static orderListDtoArray(orders: Order[]): OrderListResponseDto[] {
-    return orders.map((order) => this.orderListDto(order));
+    return orders.map((order) => {
+      const dto = this.orderListDto(order);
+      const deliveryChargeType = order.store?.config?.delivery_charge_type;
+      // Calculate order total excluding shipping charges and delivery fee tax
+      if (deliveryChargeType !== 1) {
+        const shippingCharge = parseFloat(Number(order.shipping_charge || 0).toFixed(2));
+        const deliveryFeeTax = parseFloat(Number(order.delivery_fee_tax || 0).toFixed(2));
+        const tipAmount = parseFloat(Number(order.tip_amount || 0).toFixed(2));
+        const shippingChargeTotal = shippingCharge + deliveryFeeTax + tipAmount;
+        const orderTotal = parseFloat(Number(order.total_amount || 0).toFixed(2)) - shippingChargeTotal;
+        dto.total_amount = orderTotal;
+      }
+      return dto;
+    });
   }
 
   static orderItemDto(orderItem: OrderItem): OrderItemResponseDto {
@@ -566,7 +579,9 @@ export class DtoFactory {
       pickup_code: invoice.pickup_code,
       delivery_code: invoice.delivery_code,
       platform_fee_tax: invoice.order.platform_fee_tax,
-      delivery_fee_tax: invoice.order.delivery_fee_tax
+      delivery_fee_tax: invoice.order.delivery_fee_tax,
+      platform_fee: invoice.order.platform_fee,
+      total_gross_amount: invoice.order.total_gross_amount
     };
   }
 

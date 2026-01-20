@@ -60,6 +60,8 @@ export class InvoiceResponseDto {
   delivery_code: string;
   platform_fee_tax: number;
   delivery_fee_tax: number;
+  platform_fee: number;
+  total_gross_amount: number;
 }
 
 export class InvoiceItemResponseDto {
