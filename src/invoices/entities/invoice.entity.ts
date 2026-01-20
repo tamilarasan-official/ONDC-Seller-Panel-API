@@ -74,6 +74,9 @@ export class Invoice {
   @Column({ type: 'decimal', precision: 10, scale: 2, nullable: false, default: 0 })
   tip_amount: number;
 
+  @Column({ type: 'decimal', precision: 10, scale: 2, nullable: false, default: 0 })
+  delivery_fee_tax: number;
+
   // Delivery partner fields
   @Column({ type: 'varchar', length: 255, nullable: true })
   delivery_reference_id: string;
