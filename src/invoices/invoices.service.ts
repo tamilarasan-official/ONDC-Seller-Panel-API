@@ -987,6 +987,7 @@ export class InvoicesService {
     type?: string,
     store_id?: number,
     group?: string,
+    isPacked?: boolean,
   ) {
     const query = this.invoiceRepository
       .createQueryBuilder('invoice')
@@ -1065,6 +1066,18 @@ export class InvoicesService {
         start,
         end,
       });
+    }
+
+    if (isPacked !== undefined) {
+      if (isPacked === true) {
+        query.andWhere('invoice.status = :packedStatus', {
+          packedStatus: 'packed',
+        });
+      } else {
+        query.andWhere('invoice.status != :packedStatus', {
+          packedStatus: 'packed',
+        });
+      }
     }
 
     if (shouldPaginate && (!group || group !== 'all')) {
@@ -1966,7 +1979,7 @@ export class InvoicesService {
     if (invoice.payment_status === PaymentStatus.PAID) {
       invoice.payment_status = PaymentStatus.REFUNDED;
     }
-    
+
     return this.invoiceRepository.save(invoice);
   }
 }

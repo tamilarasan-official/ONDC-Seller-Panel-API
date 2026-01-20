@@ -124,6 +124,7 @@ export class InvoiceListResponseDto {
   } | null;
   pickup_code: string;
   delivery_code: string;
+  isPacked: boolean;
 }
 
 export interface StoreAddressDto {

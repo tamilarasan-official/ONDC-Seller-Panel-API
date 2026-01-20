@@ -700,7 +700,8 @@ export class DtoFactory {
         }
         : undefined,
       pickup_code: invoice.pickup_code,
-      delivery_code: invoice.delivery_code
+      delivery_code: invoice.delivery_code,
+      isPacked: invoice.status === 'packed'
     };
   }
 
