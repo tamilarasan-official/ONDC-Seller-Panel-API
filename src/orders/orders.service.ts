@@ -944,14 +944,6 @@ export class OrdersService {
 
     const orderList = DtoFactory.orderListDtoArray(orders);
 
-    orderList.forEach((order) => {
-      const deliveryChargeType = order.store?.config?.delivery_charge_type;
-
-      if (deliveryChargeType !== 1) {
-        order.shipping_charge = 0;
-      }
-    });
-
     return new ResponseDto(true, 'Orders retrieved successfully', 200, {
       orders: orderList,
       total,
