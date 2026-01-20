@@ -549,6 +549,7 @@ export class DtoFactory {
       invoice_date: invoice.created_at,
       type: invoice.type,
       status: invoice.status,
+      invoice_payment_status: invoice.payment_status,
       sub_total: summary.sub_total,
       tax_amount: summary.total_tax,
       discount_amount: summary.discount_total,
