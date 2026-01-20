@@ -1672,6 +1672,9 @@ export class InvoicesService {
       .createQueryBuilder('invoice')
       .leftJoinAndSelect('invoice.order', 'order')
       .leftJoinAndSelect('order.invoices', 'order_invoices')
+      // Load store and its config directly from the order
+      .leftJoinAndSelect('order.store', 'store')
+      .leftJoinAndSelect('store.config', 'store_config')
       .leftJoinAndSelect('invoice.invoice_items', 'invoice_items')
       .leftJoinAndSelect('invoice_items.order_item', 'order_item')
       .leftJoinAndSelect('order_item.product', 'product')
@@ -1681,7 +1684,8 @@ export class InvoicesService {
       .leftJoinAndSelect('customer.billing_address', 'billing_address')
       .leftJoinAndSelect('order.shipping_address', 'shipping_address')
       .leftJoinAndSelect('order.timeline', 'timeline')
-      .leftJoinAndSelect('timeline.store', 'store')
+      // Keep timeline's store relation if needed, but with a different alias
+      .leftJoinAndSelect('timeline.store', 'timeline_store')
       .where('order.id = :orderId', { orderId })
       .orderBy('invoice.created_at', 'DESC')
       .getMany();
