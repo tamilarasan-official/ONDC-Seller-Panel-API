@@ -545,6 +545,7 @@ export class OrdersService {
       );
 
       const shippingCharge = createOrderDto.delivery_charge || 0;
+      const shippingChargeTax = createOrderDto.delivery_fee_tax || 0;
       const summary = orderItems.reduce(
         (acc, item) => {
           const {
@@ -592,7 +593,7 @@ export class OrdersService {
         },
       );
       const tipAmount = createOrderDto.tip_amount || 0;
-      summary.total_amount = Math.round((summary.total_amount + shippingCharge + tipAmount) * 100) / 100;
+      summary.total_amount = Math.round((summary.total_amount + shippingCharge + shippingChargeTax + tipAmount) * 100) / 100;
 
       // Check minimum purchase amount
       const minimumPurchaseAmount = Number(store.config.minimum_purchase_amount || 0);
@@ -614,6 +615,7 @@ export class OrdersService {
         sgst: summary.sgst,
         total_amount: summary.total_amount,
         shipping_charge: shippingCharge,
+        delivery_fee_tax: shippingChargeTax,
         tip_amount: tipAmount,
       });
 
