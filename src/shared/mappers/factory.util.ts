@@ -536,7 +536,7 @@ export class DtoFactory {
     const totalAmount = Math.round(
       (summary.total + shippingCharge + tipAmount + deliveryFeeTax) * 100
     ) / 100;
-    console.log('invoice.order.store: ', invoice.order.store);
+    // console.log('invoice.order.store: ', invoice.order.store);
 
     return {
       id: invoice.id,
@@ -596,7 +596,25 @@ export class DtoFactory {
   static async invoiceDtoArray(
     invoices: Invoice[],
   ): Promise<InvoiceResponseDto[]> {
-    return Promise.all(invoices.map((invoice) => this.invoiceDto(invoice)));
+    return Promise.all(invoices.map(async (invoice) => {
+      const dto = await this.invoiceDto(invoice);
+      const deliveryChargeType = invoice.order.store?.config?.delivery_charge_type;
+      const shippingCharge = parseFloat(Number(dto.shipping_charge || 0).toFixed(2));
+      const deliveryFeeTax = parseFloat(Number(dto.delivery_fee_tax || 0).toFixed(2));
+      const tipAmount = parseFloat(Number(dto.tip_amount || 0).toFixed(2));
+      const shippingChargeTotal = shippingCharge + deliveryFeeTax + tipAmount;
+      if (deliveryChargeType !== 1) {
+        const orderTotal = parseFloat(Number(dto.total_amount || 0).toFixed(2)) - shippingChargeTotal;
+        dto.shipping_charge = 0.00;
+        dto.delivery_fee_tax = 0.00;
+        dto.tip_amount = 0.00;
+        dto.total_amount = orderTotal;
+      } else {
+        const orderTotal = parseFloat(Number(dto.total_amount || 0).toFixed(2)) + shippingChargeTotal;
+        dto.total_amount = orderTotal;
+      }
+      return dto;
+    }));
   }
 
   static async invoiceListDto(
