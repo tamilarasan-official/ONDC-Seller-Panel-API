@@ -8,18 +8,17 @@ export class UpdateInvoiceStatusDto {
 }
 
 export class UpdateInvoicePaymentDto {
-  @IsOptional()
+  @IsNotEmpty()
   @IsEnum(PaymentStatus)
   payment_status?: PaymentStatus;
 
-  @IsOptional()
+  @IsNotEmpty()
   @IsObject()
   refund_details?: {
     method?: 'upi' | 'wallet' | 'payment gateway';
     transaction_id?: string;
     arn_rrn?: string;
     amount?: number;
-    paid_by?: string;
   };
 }
 
