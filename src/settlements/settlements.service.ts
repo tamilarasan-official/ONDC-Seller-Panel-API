@@ -256,6 +256,7 @@ export class SettlementsService {
         'o.external_order_id AS external_order_id',
         'o.status AS order_status',
         'o.total_amount AS total_amount',
+        'o.total_gross_amount AS total_gross_amount',
         'o.sub_total AS sub_total',
         'o.tax_amount AS tax_amount',
         'o.payment_method AS payment_method',
@@ -316,6 +317,7 @@ export class SettlementsService {
         'o.order_code AS order_code',
         'o.external_order_id AS external_order_id',
         'o.total_amount AS total_amount',
+        'o.total_gross_amount AS total_gross_amount',
         'o.payment_method AS payment_method',
         'o."storeId" AS store_id',
         'o.shipping_charge AS shipping_charge',
@@ -467,6 +469,7 @@ export class SettlementsService {
       payment_method: string;
       created_at: Date;
       gross_amount: number;
+      total_gross_amount?: number;
       platform_fee?: number;
       platform_fee_tax?: number;
       delivery_fee_tax?: number;
@@ -543,6 +546,7 @@ export class SettlementsService {
           payment_method: orderItem.payment_method,
           created_at: orderItem.order_created_at,
           gross_amount: 0,
+          total_gross_amount: parseFloat(orderItem.total_gross_amount?.toString() || '0'),
           platform_fee: platformFee,
           platform_fee_tax: platformFeeTax,
           delivery_fee_tax: deliveryFeeTax,
@@ -606,6 +610,7 @@ export class SettlementsService {
           payment_method: invoiceItem.payment_method,
           created_at: invoiceItem.created_at,
           gross_amount: 0,
+          total_gross_amount: parseFloat(invoiceItem.total_gross_amount?.toString() || '0'),
           platform_fee: platformFee,
           platform_fee_tax: platformFeeTax,
           delivery_fee_tax: deliveryFeeTax,
@@ -1589,7 +1594,7 @@ export class SettlementsService {
           platformCommission, // Should equal commissionAmount
           netPayout, // From order_settlement.net_payout
         });
-        
+
         // Round values to 2 decimal places for display
         // ✅ Gross Amount from order table: total_amount - tip_amount
         const roundedGrossAmount = Math.round(grossAmount * 100) / 100;
@@ -1649,7 +1654,7 @@ export class SettlementsService {
 
       // ✅ Product Value = sub_total only (not sub_total + tax_amount)
       const productValue = productSubtotal;
-      
+
       // Round values to 2 decimal places for display
       const roundedGrossAmount = Math.round(grossAmount * 100) / 100; // ✅ Gross Amount: total_amount - tip_amount
       const roundedProductValue = Math.round(productValue * 100) / 100; // ✅ Product Value = sub_total only
@@ -1685,7 +1690,7 @@ export class SettlementsService {
 
     let totalGrossAmountFromOrders = 0;
     let totalProductValueFromOrders = 0;
-    
+
     orders.forEach((o) => {
       // Only count non-cancelled orders (cancelled orders have productValue = '0.00')
       const productValue = parseFloat(o.productValue || '0');
@@ -2058,7 +2063,7 @@ export class SettlementsService {
         platformCommission = (productSubtotal * commissionRate) / 100;
         commissionGst = (platformCommission * 18) / 100;
         tcs = (productSubtotal * 1) / 100;
-        const totalDeductions = platformCommission + commissionGst + tcs;
+      const totalDeductions = platformCommission + commissionGst + tcs;
         netPayout = productSubtotal - totalDeductions;
       }
 
