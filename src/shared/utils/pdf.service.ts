@@ -56,6 +56,7 @@ export interface InvoiceData {
     cgst: number;
     sgst: number;
     delivery_charges: number;
+    delivery_fee_tax: number;
     tip_amount?: number;
     total: number;
     amount_in_words: string;
