@@ -304,6 +304,7 @@ export class DtoFactory {
       sub_total: order.sub_total,
       shipping_charge: order.shipping_charge,
       tip_amount: order.tip_amount || 0,
+      delivery_fee_tax: order.delivery_fee_tax || 0,
       cgst: order.cgst,
       sgst: order.sgst,
       igst: order.igst,
