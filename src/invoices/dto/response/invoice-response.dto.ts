@@ -32,6 +32,7 @@ export class InvoiceResponseDto {
   instructions: string;
   type: string;
   status: string;
+  invoice_payment_status: string;
   sub_total: number;
   tax_amount: number;
   discount_amount: number;

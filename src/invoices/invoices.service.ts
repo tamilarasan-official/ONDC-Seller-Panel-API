@@ -257,6 +257,7 @@ export class InvoicesService {
         // Store allocated order-level charges for audit trail and performance
         invoice.shipping_charge = Math.round(allocatedShippingCharge * 100) / 100;
         invoice.tip_amount = Math.round(allocatedTipAmount * 100) / 100;
+        invoice.payment_status = PaymentStatus.PAID;
 
         if (type === 'cancel') {
           invoice.status = 'cancelled';
