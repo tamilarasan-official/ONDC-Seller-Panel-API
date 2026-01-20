@@ -93,9 +93,11 @@ export class InvoicesController {
     @Query('limit') limit: number,
     @Query('type') type: string = 'bill',
     @Query('store_id') store_id: number,
+    @Query('group') group: string,
+    @Query('isPacked') isPacked: boolean,
     @Query() filters,
   ) {
-    return this.invoicesService.findAll(page, limit, filters, type, store_id);
+    return this.invoicesService.findAll(page, limit, filters, type, store_id, group, isPacked);
   }
 
   @Get(':id')
