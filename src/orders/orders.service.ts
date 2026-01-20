@@ -747,9 +747,9 @@ export class OrdersService {
         // commission_amount = platformCommission
         // tax_amount = commissionGst (18% of commission)
         // tcs_amount = tcs (1% of subtotal)
-        // net_payout = commission_amount - tax_amount - tcs_amount
+        // net_payout = commission_amount (only commission, no deductions)
         // gross = order.total_amount
-        const sellerNetPayout = parseFloat((platformCommission - commissionGst - tcs).toFixed(2));
+        const sellerNetPayout = parseFloat(platformCommission.toFixed(2));
         const platformSettlement = queryRunner.manager.create(OrderSettlement, {
           order: savedOrder,
           payment_type: savedOrder.payment_method,
@@ -757,7 +757,7 @@ export class OrdersService {
           gross: parseFloat(savedOrder.total_amount?.toString() || totalCustomerPayment.toString()),
           commission_amount: platformCommission,
           tax_amount: commissionGst,
-          net_payout: sellerNetPayout, // Platform Commission - Commission GST - TCS
+          net_payout: sellerNetPayout, // Platform Commission (only commission, no deductions)
           tcs_amount: totalTcs,
           settled_by: SettledByType.SELLER,
           settled_status: 'pending',
