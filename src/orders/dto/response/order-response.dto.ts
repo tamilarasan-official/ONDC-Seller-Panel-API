@@ -17,6 +17,7 @@ export class OrderListResponseDto {
   order_through: string;
   delivery_type: string;
   payment_status: string;
+  invoice_payment_status: string;
   preparation_time: string;
   instructions: string;
   external_order_id: string;

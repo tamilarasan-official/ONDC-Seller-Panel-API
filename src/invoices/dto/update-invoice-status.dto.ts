@@ -9,10 +9,6 @@ export class UpdateInvoiceStatusDto {
 
 export class UpdateInvoicePaymentDto {
   @IsNotEmpty()
-  @IsEnum(PaymentStatus)
-  payment_status?: PaymentStatus;
-
-  @IsNotEmpty()
   @IsObject()
   refund_details?: {
     method?: 'upi' | 'wallet' | 'payment gateway';

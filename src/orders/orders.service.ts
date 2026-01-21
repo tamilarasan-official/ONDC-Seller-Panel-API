@@ -643,12 +643,12 @@ export class OrdersService {
           paymentGatewayCharges +
           paymentGatewayGst
         ).toFixed(2));
-        
+
         // Platform earnings base = Platform Commission + Platform Fee
         const platformEarningsBase = parseFloat((platformCommission + platformFee).toFixed(2));
         // Platform net payout = Platform Earnings Base - Payment Gateway Charges
         const platformNetEarnings = parseFloat((platformEarningsBase - platformCharges).toFixed(2));
-        
+
         // TCS amount (used in settlements)
         const totalTcs = parseFloat(tcs.toFixed(2));
 
@@ -825,7 +825,7 @@ export class OrdersService {
       .leftJoinAndSelect('order.store', 'store')
       .leftJoinAndSelect('store.config', 'store_config')
       .leftJoinAndSelect('store.address', 'store_address')
-
+      .leftJoinAndSelect('order.invoices', 'invoice');
 
     if (storeId) {
       query.andWhere('order.storeId = :storeId', { storeId: storeId });
@@ -876,6 +876,12 @@ export class OrdersService {
       query.andWhere("order.created_at BETWEEN :start AND :end", {
         start,
         end,
+      });
+    }
+
+    if (filters?.payment_status) {
+      query.andWhere('invoice.payment_status = :paymentStatus', {
+        paymentStatus: filters.payment_status,
       });
     }
 

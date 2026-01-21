@@ -296,6 +296,7 @@ export class DtoFactory {
       order_through: order.order_through,
       delivery_type: order.delivery_type,
       payment_status: order.payment_status,
+      invoice_payment_status: order.invoices?.[0]?.payment_status ?? null,
       preparation_time: order.preparation_time,
       instructions: order.instructions,
       external_order_id: order.external_order_id,
