@@ -26,6 +26,7 @@ export class OrderListResponseDto {
   sub_total: number;
   shipping_charge: number;
   tip_amount: number;
+  delivery_fee_tax: number;
   cgst: number;
   sgst: number;
   igst: number;

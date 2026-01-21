@@ -168,6 +168,7 @@ export class InvoicesService {
         // Calculate order-level charges (tip_amount and shipping_charge) based on Approach 1
         // This will be stored in the invoice entity for audit trail and performance
         let allocatedShippingCharge = 0;
+        let allocatedDeliveryFeeTax = 0;
         let allocatedTipAmount = 0;
 
         // RETURN invoices: Never include tip/shipping
@@ -175,6 +176,7 @@ export class InvoicesService {
           // CANCEL invoices: Always include tip/shipping
           if (type === 'cancel') {
             allocatedShippingCharge = Number(order.shipping_charge) || 0;
+            allocatedDeliveryFeeTax = Number(order.delivery_fee_tax) || 0;
             allocatedTipAmount = Number(order.tip_amount) || 0;
           } else if (type === 'bill') {
             // BILL invoices: Include tip/shipping only if no other invoices (bill or cancel) exist
@@ -185,6 +187,7 @@ export class InvoicesService {
             // If no other invoices exist, this is the first invoice - allocate full tip/shipping
             if (otherInvoices.length === 0) {
               allocatedShippingCharge = Number(order.shipping_charge) || 0;
+              allocatedDeliveryFeeTax = Number(order.delivery_fee_tax) || 0;
               allocatedTipAmount = Number(order.tip_amount) || 0;
             }
           }
@@ -256,6 +259,7 @@ export class InvoicesService {
         invoice.type = type;
         // Store allocated order-level charges for audit trail and performance
         invoice.shipping_charge = Math.round(allocatedShippingCharge * 100) / 100;
+        invoice.delivery_fee_tax = Math.round(allocatedDeliveryFeeTax * 100) / 100;
         invoice.tip_amount = Math.round(allocatedTipAmount * 100) / 100;
         invoice.payment_status = PaymentStatus.PAID;
 
@@ -414,10 +418,10 @@ export class InvoicesService {
         payment_mode: order.payment_method === 'online' ? 'online' : 'cod',
         payment_collected: order.payment_method === 'online' ? true : false,
         tip_amount: order?.tip_amount || 0,
-        delivery_charge: order?.shipping_charge || 0,
-        delivery_charge_tax: order?.delivery_fee_tax || 0,
+        delivery_charge: Number(order?.shipping_charge || 0),
+        delivery_charge_tax: Number(order?.delivery_fee_tax || 0),
         details: {
-          total_amount: order.total_amount,
+          total_amount: order.total_gross_amount || order.total_amount,
           order_notes: order.instructions,
           items,
         },
@@ -983,6 +987,7 @@ export class InvoicesService {
     type?: string,
     store_id?: number,
     group?: string,
+    isPacked?: boolean,
   ) {
     const query = this.invoiceRepository
       .createQueryBuilder('invoice')
@@ -1061,6 +1066,18 @@ export class InvoicesService {
         start,
         end,
       });
+    }
+
+    if (isPacked !== undefined) {
+      if (isPacked === true) {
+        query.andWhere('invoice.status = :packedStatus', {
+          packedStatus: 'packed',
+        });
+      } else {
+        query.andWhere('invoice.status != :packedStatus', {
+          packedStatus: 'packed',
+        });
+      }
     }
 
     if (shouldPaginate && (!group || group !== 'all')) {
@@ -1464,6 +1481,7 @@ export class InvoicesService {
 
     // Calculate order-level charges for return invoice (returns never get tip/shipping)
     const allocatedShippingCharge = 0;
+    const allocatedDeliveryFeeTax = 0;
     const allocatedTipAmount = 0;
 
     const invoice = this.invoiceRepository.create({
@@ -1474,6 +1492,7 @@ export class InvoicesService {
       status: 'created',
       // Store allocated order-level charges (return invoices always have 0)
       shipping_charge: allocatedShippingCharge,
+      delivery_fee_tax: allocatedDeliveryFeeTax,
       tip_amount: allocatedTipAmount,
     });
 
@@ -1653,6 +1672,9 @@ export class InvoicesService {
       .createQueryBuilder('invoice')
       .leftJoinAndSelect('invoice.order', 'order')
       .leftJoinAndSelect('order.invoices', 'order_invoices')
+      // Load store and its config directly from the order
+      .leftJoinAndSelect('order.store', 'store')
+      .leftJoinAndSelect('store.config', 'store_config')
       .leftJoinAndSelect('invoice.invoice_items', 'invoice_items')
       .leftJoinAndSelect('invoice_items.order_item', 'order_item')
       .leftJoinAndSelect('order_item.product', 'product')
@@ -1662,7 +1684,8 @@ export class InvoicesService {
       .leftJoinAndSelect('customer.billing_address', 'billing_address')
       .leftJoinAndSelect('order.shipping_address', 'shipping_address')
       .leftJoinAndSelect('order.timeline', 'timeline')
-      .leftJoinAndSelect('timeline.store', 'store')
+      // Keep timeline's store relation if needed, but with a different alias
+      .leftJoinAndSelect('timeline.store', 'timeline_store')
       .where('order.id = :orderId', { orderId })
       .orderBy('invoice.created_at', 'DESC')
       .getMany();
@@ -1761,6 +1784,7 @@ export class InvoicesService {
       cgst: order.cgst,
       sgst: order.sgst,
       delivery_charges: 0,
+      delivery_fee_tax: 0,
       tip_amount: 0,
       total: 0,
       amount_in_words: '',
@@ -1769,27 +1793,31 @@ export class InvoicesService {
     // Use stored tip_amount and shipping_charge if available (preferred for performance)
     // Fallback to calculation for backward compatibility with existing invoices
     let shippingCharge: number;
+    let deliveryFeeTax: number;
     let tipAmount: number;
 
     if (invoice.shipping_charge !== undefined && invoice.tip_amount !== undefined) {
       // Use stored values (new invoices)
       shippingCharge = Number(invoice.shipping_charge) || 0;
+      deliveryFeeTax = Number(invoice.delivery_fee_tax) || 0;
       tipAmount = Number(invoice.tip_amount) || 0;
     } else {
       // Calculate dynamically (backward compatibility for old invoices without stored values)
       const orderLevelCharges = await DtoFactory.calculateOrderLevelCharges(invoice);
       shippingCharge = orderLevelCharges.shippingCharge;
+      deliveryFeeTax = orderLevelCharges.deliveryFeeTax;
       tipAmount = orderLevelCharges.tipAmount;
     }
 
     // Calculate total: sub_total + tax + shipping + tip
     const invoiceTotal = Math.round(
       (Number(order.sub_total) + Number(order.cgst) + Number(order.sgst) +
-        shippingCharge + tipAmount) * 100
+        shippingCharge + deliveryFeeTax + tipAmount) * 100
     ) / 100;
 
     // Update data object with calculated values
     data.delivery_charges = shippingCharge;
+    data.delivery_fee_tax = deliveryFeeTax;
     data.tip_amount = tipAmount;
     data.total = invoiceTotal;
     data.amount_in_words = toWords(invoiceTotal) + ' only';
@@ -1955,7 +1983,7 @@ export class InvoicesService {
     if (invoice.payment_status === PaymentStatus.PAID) {
       invoice.payment_status = PaymentStatus.REFUNDED;
     }
-    
+
     return this.invoiceRepository.save(invoice);
   }
 }

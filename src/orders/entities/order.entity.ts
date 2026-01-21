@@ -180,6 +180,16 @@ export class Order {
     settlement_basis: string;
     settlement_window: string;
     withholding_amount?: string;
+    platform_fee?: string;
+    platform_fee_tax?: string;
+    platform_percent?: string;
+    buyer_app_charges?: number;
+    settlement_amount?: string;
+    settlement_done_by?: string;
+    buyer_app_charges_tax?: number;
+    payment_gateway_charges?: string;
+    total_buyer_app_charges?: number;
+    payment_gateway_charges_percent?: string;
   };
 
   @CreateDateColumn({ type: 'timestamp' })
@@ -187,4 +197,7 @@ export class Order {
 
   @UpdateDateColumn({ type: 'timestamp' })
   updated_at: Date;
+
+  @Column({ type: 'decimal', precision: 10, scale: 2, nullable: false })
+  total_gross_amount: number;
 }

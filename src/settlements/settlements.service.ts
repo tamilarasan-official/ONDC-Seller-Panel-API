@@ -256,6 +256,7 @@ export class SettlementsService {
         'o.external_order_id AS external_order_id',
         'o.status AS order_status',
         'o.total_amount AS total_amount',
+        'o.total_gross_amount AS total_gross_amount',
         'o.sub_total AS sub_total',
         'o.tax_amount AS tax_amount',
         'o.payment_method AS payment_method',
@@ -316,6 +317,7 @@ export class SettlementsService {
         'o.order_code AS order_code',
         'o.external_order_id AS external_order_id',
         'o.total_amount AS total_amount',
+        'o.total_gross_amount AS total_gross_amount',
         'o.payment_method AS payment_method',
         'o."storeId" AS store_id',
         'o.shipping_charge AS shipping_charge',
@@ -467,12 +469,14 @@ export class SettlementsService {
       payment_method: string;
       created_at: Date;
       gross_amount: number;
+      total_gross_amount?: number;
       platform_fee?: number;
       platform_fee_tax?: number;
       delivery_fee_tax?: number;
       breakdown?: any;
       order_settlement?: {
-        charges: number;
+        commission_amount: number;
+        tax_amount: number;
         net_payout: number;
         tcs_amount: number;
         gross: number;
@@ -542,12 +546,14 @@ export class SettlementsService {
           payment_method: orderItem.payment_method,
           created_at: orderItem.order_created_at,
           gross_amount: 0,
+          total_gross_amount: parseFloat(orderItem.total_gross_amount?.toString() || '0'),
           platform_fee: platformFee,
           platform_fee_tax: platformFeeTax,
           delivery_fee_tax: deliveryFeeTax,
           breakdown: breakdown,
           order_settlement: orderSettlement ? {
-            charges: parseFloat(orderSettlement.charges?.toString() || '0'),
+            commission_amount: parseFloat(orderSettlement.commission_amount?.toString() || '0'),
+            tax_amount: parseFloat(orderSettlement.tax_amount?.toString() || '0'),
             net_payout: parseFloat(orderSettlement.net_payout?.toString() || '0'),
             tcs_amount: parseFloat(orderSettlement.tcs_amount?.toString() || '0'),
             gross: parseFloat(orderSettlement.gross?.toString() || '0'),
@@ -604,12 +610,14 @@ export class SettlementsService {
           payment_method: invoiceItem.payment_method,
           created_at: invoiceItem.created_at,
           gross_amount: 0,
+          total_gross_amount: parseFloat(invoiceItem.total_gross_amount?.toString() || '0'),
           platform_fee: platformFee,
           platform_fee_tax: platformFeeTax,
           delivery_fee_tax: deliveryFeeTax,
           breakdown: breakdown,
           order_settlement: orderSettlement ? {
-            charges: parseFloat(orderSettlement.charges?.toString() || '0'),
+            commission_amount: parseFloat(orderSettlement.commission_amount?.toString() || '0'),
+            tax_amount: parseFloat(orderSettlement.tax_amount?.toString() || '0'),
             net_payout: parseFloat(orderSettlement.net_payout?.toString() || '0'),
             tcs_amount: parseFloat(orderSettlement.tcs_amount?.toString() || '0'),
             gross: parseFloat(orderSettlement.gross?.toString() || '0'),
@@ -723,7 +731,8 @@ export class SettlementsService {
             // Attach full order_settlement for reference with invoice-matching values
             (d as any).order_settlement = {
               net_payout: parseFloat(os.net_payout?.toString() || '0'),
-              charges: parseFloat(os.charges?.toString() || '0'),
+              commission_amount: parseFloat(os.commission_amount?.toString() || '0'),
+              tax_amount: parseFloat(os.tax_amount?.toString() || '0'),
               tcs_amount: parseFloat(os.tcs_amount?.toString() || '0'),
               gross: productValueTaxExcluded, // ✅ Product Value (Tax Excluded) - matches invoice
               gross_original: parseFloat(os.gross?.toString() || '0'), // Keep original for reference
@@ -806,11 +815,10 @@ export class SettlementsService {
       const newOrderSettlements = missingOrders.map(order => {
         // Calculate net payout: Product Subtotal (tax-free) - Platform Commission - Commission GST (18%) - TCS (1%)
         const productSubtotal = parseFloat(order.sub_total?.toString() || '0');
-        const platformCommission = (productSubtotal * commissionRate) / 100;
-        const commissionGst = (platformCommission * 18) / 100;
-        const tcs = (productSubtotal * 1) / 100;
-        const sellerTotalDeductions = platformCommission + commissionGst + tcs;
-        const netPayout = productSubtotal - platformCommission - commissionGst - tcs;
+        const platformCommission = parseFloat(((productSubtotal * commissionRate) / 100).toFixed(2));
+        const commissionGst = parseFloat(((platformCommission * 18) / 100).toFixed(2));
+        const tcs = parseFloat(((productSubtotal * 1) / 100).toFixed(2));
+        const netPayout = parseFloat((productSubtotal - platformCommission - commissionGst - tcs).toFixed(2));
         
         const os = new OrderSettlement();
         os.order = order;
@@ -818,7 +826,8 @@ export class SettlementsService {
         os.settled_status = 'pending';
         os.payment_type = order.payment_method || 'online';
         os.settled_by_type = 'STORE' as any;
-        os.charges = sellerTotalDeductions;
+        os.commission_amount = platformCommission;
+        os.tax_amount = commissionGst;
         os.gross = parseFloat(order.total_amount?.toString() || '0');
         os.net_payout = netPayout;
         os.tcs_amount = tcs;
@@ -853,11 +862,12 @@ export class SettlementsService {
         
         // Update order_settlement record to fix the data
         const productSubtotal = parseFloat(order.sub_total?.toString() || '0');
-        const platformCommission = (productSubtotal * commissionRate) / 100;
-        const commissionGst = (platformCommission * 18) / 100;
-        const tcs = (productSubtotal * 1) / 100;
+        const platformCommission = parseFloat(((productSubtotal * commissionRate) / 100).toFixed(2));
+        const commissionGst = parseFloat(((platformCommission * 18) / 100).toFixed(2));
+        const tcs = parseFloat(((productSubtotal * 1) / 100).toFixed(2));
         os.net_payout = calculatedAmount;
-        os.charges = platformCommission + commissionGst + tcs;
+        os.commission_amount = platformCommission;
+        os.tax_amount = commissionGst;
         os.tcs_amount = tcs;
         await this.orderSettlementRepository.save(os);
         console.log(`✅ [CREATE] Updated order_settlement.net_payout for order ${order.id} to ${calculatedAmount}`);
@@ -1006,11 +1016,10 @@ export class SettlementsService {
       const newOrderSettlements = missingOrders.map(order => {
         // Calculate net payout: Product Subtotal (tax-free) - Platform Commission - Commission GST (18%) - TCS (1%)
         const productSubtotal = parseFloat(order.sub_total?.toString() || '0');
-        const platformCommission = (productSubtotal * commissionRate) / 100;
-        const commissionGst = (platformCommission * 18) / 100;
-        const tcs = (productSubtotal * 1) / 100;
-        const sellerTotalDeductions = platformCommission + commissionGst + tcs;
-        const netPayout = productSubtotal - platformCommission - commissionGst - tcs;
+        const platformCommission = parseFloat(((productSubtotal * commissionRate) / 100).toFixed(2));
+        const commissionGst = parseFloat(((platformCommission * 18) / 100).toFixed(2));
+        const tcs = parseFloat(((productSubtotal * 1) / 100).toFixed(2));
+        const netPayout = parseFloat((productSubtotal - platformCommission - commissionGst - tcs).toFixed(2));
         
         const os = new OrderSettlement();
         os.order = order;
@@ -1018,7 +1027,8 @@ export class SettlementsService {
         os.settled_status = 'pending';
         os.payment_type = order.payment_method || 'online';
         os.settled_by_type = 'STORE' as any;
-        os.charges = sellerTotalDeductions;
+        os.commission_amount = platformCommission;
+        os.tax_amount = commissionGst;
         os.gross = parseFloat(order.total_amount?.toString() || '0');
         os.net_payout = netPayout;
         os.tcs_amount = tcs;
@@ -1053,11 +1063,12 @@ export class SettlementsService {
         
         // Update order_settlement record to fix the data
         const productSubtotal = parseFloat(order.sub_total?.toString() || '0');
-        const platformCommission = (productSubtotal * commissionRate) / 100;
-        const commissionGst = (platformCommission * 18) / 100;
-        const tcs = (productSubtotal * 1) / 100;
+        const platformCommission = parseFloat(((productSubtotal * commissionRate) / 100).toFixed(2));
+        const commissionGst = parseFloat(((platformCommission * 18) / 100).toFixed(2));
+        const tcs = parseFloat(((productSubtotal * 1) / 100).toFixed(2));
         os.net_payout = calculatedAmount;
-        os.charges = platformCommission + commissionGst + tcs;
+        os.commission_amount = platformCommission;
+        os.tax_amount = commissionGst;
         os.tcs_amount = tcs;
         await this.orderSettlementRepository.save(os);
         console.log(`✅ [UPDATE] Updated order_settlement.net_payout for order ${order.id} to ${calculatedAmount}`);
@@ -1495,11 +1506,14 @@ export class SettlementsService {
       const os = orderSettlements.find((o) => o.order.id === orderId && o.settled_by_type === SettledByType.STORE);
       
       if (!order) {
-        const charges = this.toNumber(os?.charges || 0);
+        const commissionAmount = this.toNumber(os?.commission_amount || 0);
+        const taxAmount = this.toNumber(os?.tax_amount || 0);
+        const tcsAmount = this.toNumber(os?.tcs_amount || 0);
+        const charges = taxAmount + tcsAmount; // For backward compatibility
         const netPayout = this.toNumber(os?.net_payout || 0);
         const productSubtotal = 0;
-        // ✅ Platform Commission = net_payout + charges - subtotal
-        const platformCommission = netPayout + charges - productSubtotal;
+        // ✅ Platform Commission is directly available from commission_amount
+        const platformCommission = commissionAmount;
         return {
           orderId: d.order.id,
           grossAmount: '0.00', // Gross Amount
@@ -1511,6 +1525,8 @@ export class SettlementsService {
           // raw values for accurate aggregation
           rawPlatformCommission: platformCommission,
           rawCharges: charges,
+          rawTaxAmount: taxAmount,
+          rawTcsAmount: tcsAmount,
         };
       }
 
@@ -1527,6 +1543,8 @@ export class SettlementsService {
           // raw values for accurate aggregation (all zeros)
           rawPlatformCommission: 0,
           rawCharges: 0,
+          rawTaxAmount: 0,
+          rawTcsAmount: 0,
         };
       }
 
@@ -1538,34 +1556,45 @@ export class SettlementsService {
         const productGst = parseFloat(order.tax_amount?.toString() || '0') || 0;
         
         // ✅ Use authoritative values from order_settlement
-        // charges = TCS + Commission GST (for store settlement)
-        const charges = parseFloat(os.charges?.toString() || '0');
+        // For STORE settlement: commission_amount = platformCommission, tax_amount = commissionGst
+        const commissionAmount = parseFloat(os.commission_amount?.toString() || '0');
+        const taxAmount = parseFloat(os.tax_amount?.toString() || '0');
+        const tcsAmount = parseFloat(os.tcs_amount?.toString() || '0');
+        // charges = tax_amount + tcs_amount (for backward compatibility in PDF)
+        const charges = taxAmount + tcsAmount;
         
-        // ✅ Calculate Platform Commission: net_payout + charges - subtotal = platform_commission
-        // net_payout = subtotal - platformCommission - charges
-        // Therefore: platformCommission = subtotal - net_payout - charges
-        // Or: platformCommission = net_payout + charges - subtotal (rearranged)
+        // ✅ Platform Commission is directly available from commission_amount
+        const platformCommission = commissionAmount;
         const netPayout = parseFloat(os.net_payout?.toString() || '0');
-        const platformCommission = netPayout + charges - productSubtotal;
         
-        // ✅ Gross Amount = total_amount - tip_amount (from order table)
-        const totalOrderAmount = parseFloat(order.total_amount?.toString() || '0') || 0;
-        const tipAmount = parseFloat(order.tip_amount?.toString() || '0') || 0;
-        const grossAmount = Math.max(0, totalOrderAmount - tipAmount);
+        // ✅ Gross Amount = order.total_gross_amount (if available), otherwise total_amount - tip_amount
+        const orderGrossAmount = parseFloat(order.total_gross_amount?.toString() || '0') || 0;
+        let grossAmount = 0;
+        if (orderGrossAmount > 0) {
+          grossAmount = orderGrossAmount;
+        } else {
+          const totalOrderAmount = parseFloat(order.total_amount?.toString() || '0') || 0;
+          const tipAmount = parseFloat(order.tip_amount?.toString() || '0') || 0;
+          grossAmount = Math.max(0, totalOrderAmount - tipAmount);
+        }
         
         // ✅ Product Value = sub_total only (not sub_total + tax_amount)
         const productValueForInvoice = Math.max(0, productSubtotal); // Product Value = sub_total
         
         // Debug logging
         console.log(`📄 Invoice Order ${orderId}:`, {
-          totalOrderAmount,
-          tipAmount,
+          orderGrossAmount: orderGrossAmount > 0 ? orderGrossAmount : 'calculated',
           grossAmount,
           productSubtotal, // Product Value = sub_total only
           productGst,
           productValue: productValueForInvoice, // This is sub_total
+          commissionAmount, // From order_settlement.commission_amount
+          taxAmount, // From order_settlement.tax_amount
+          tcsAmount, // From order_settlement.tcs_amount
+          platformCommission, // Should equal commissionAmount
+          netPayout, // From order_settlement.net_payout
         });
-        
+
         // Round values to 2 decimal places for display
         // ✅ Gross Amount from order table: total_amount - tip_amount
         const roundedGrossAmount = Math.round(grossAmount * 100) / 100;
@@ -1587,8 +1616,10 @@ export class SettlementsService {
           settledBy: os?.settled_by ?? '-',
           paymentType: os?.payment_type ?? '-',
           // raw values for accurate aggregation
-          rawPlatformCommission: roundedPlatformCommission, // ✅ Platform Commission = net_payout + charges - subtotal
+          rawPlatformCommission: roundedPlatformCommission, // ✅ Platform Commission
           rawCharges: charges, // ✅ Charges (TCS + Commission GST combined)
+          rawTaxAmount: taxAmount, // ✅ Commission GST (tax_amount)
+          rawTcsAmount: tcsAmount, // ✅ TCS (tcs_amount)
         };
       }
 
@@ -1599,10 +1630,16 @@ export class SettlementsService {
       // Product GST (CGST + SGST) - stored separately (not used for Product Value display)
       const productGst = parseFloat(order.tax_amount?.toString() || '0') || 0;
       
-      // ✅ Gross Amount from order table: total_amount - tip_amount
-      const totalOrderAmount = parseFloat(order.total_amount?.toString() || '0') || 0;
-      const tipAmount = parseFloat(order.tip_amount?.toString() || '0') || 0;
-      const grossAmount = Math.max(0, totalOrderAmount - tipAmount);
+      // ✅ Gross Amount = order.total_gross_amount (if available), otherwise total_amount - tip_amount
+      const orderGrossAmount = parseFloat(order.total_gross_amount?.toString() || '0') || 0;
+      let grossAmount = 0;
+      if (orderGrossAmount > 0) {
+        grossAmount = orderGrossAmount;
+      } else {
+        const totalOrderAmount = parseFloat(order.total_amount?.toString() || '0') || 0;
+        const tipAmount = parseFloat(order.tip_amount?.toString() || '0') || 0;
+        grossAmount = Math.max(0, totalOrderAmount - tipAmount);
+      }
       
       // ✅ Calculate Platform Commission using commission rate from store config (defaults to 8%)
       const platformCommission = (productSubtotal * commissionRate) / 100; // Commission rate from store config
@@ -1617,7 +1654,7 @@ export class SettlementsService {
 
       // ✅ Product Value = sub_total only (not sub_total + tax_amount)
       const productValue = productSubtotal;
-      
+
       // Round values to 2 decimal places for display
       const roundedGrossAmount = Math.round(grossAmount * 100) / 100; // ✅ Gross Amount: total_amount - tip_amount
       const roundedProductValue = Math.round(productValue * 100) / 100; // ✅ Product Value = sub_total only
@@ -1636,8 +1673,10 @@ export class SettlementsService {
         settledBy: os?.settled_by ?? '-',
         paymentType: os?.payment_type ?? '-',
         // raw values for accurate aggregation
-        rawPlatformCommission: roundedPlatformCommission, // ✅ Platform Commission = net_payout + charges - subtotal
+        rawPlatformCommission: roundedPlatformCommission, // ✅ Platform Commission
         rawCharges: charges, // ✅ Charges (Commission GST + TCS combined)
+        rawTaxAmount: commissionGst, // ✅ Commission GST
+        rawTcsAmount: tcs, // ✅ TCS
       };
     });
 
@@ -1645,11 +1684,13 @@ export class SettlementsService {
     // This ensures totals match exactly what's displayed in the invoice table
     let totalPlatformCommissionFromOrders = 0;
     let totalChargesFromOrders = 0;
+    let totalTaxAmountFromOrders = 0;
+    let totalTcsAmountFromOrders = 0;
     let totalNetPayoutFromOrders = 0;
 
     let totalGrossAmountFromOrders = 0;
     let totalProductValueFromOrders = 0;
-    
+
     orders.forEach((o) => {
       // Only count non-cancelled orders (cancelled orders have productValue = '0.00')
       const productValue = parseFloat(o.productValue || '0');
@@ -1657,14 +1698,18 @@ export class SettlementsService {
         totalGrossAmountFromOrders += parseFloat(o.grossAmount || '0'); // ✅ Gross Amount
         totalProductValueFromOrders += productValue; // ✅ Product Value
         totalNetPayoutFromOrders += parseFloat(o.netPayout || '0');
-        totalPlatformCommissionFromOrders += Number(o.rawPlatformCommission || 0); // ✅ Platform Commission = net_payout + charges - subtotal
+        totalPlatformCommissionFromOrders += Number(o.rawPlatformCommission || 0); // ✅ Platform Commission
         totalChargesFromOrders += Number(o.rawCharges || 0); // ✅ Charges (TCS + Commission GST combined)
+        totalTaxAmountFromOrders += Number(o.rawTaxAmount || 0); // ✅ Commission GST (tax_amount)
+        totalTcsAmountFromOrders += Number(o.rawTcsAmount || 0); // ✅ TCS (tcs_amount)
       }
     });
 
     // Round to 2 decimal places
     const roundedPlatformCommission = Math.round(totalPlatformCommissionFromOrders * 100) / 100;
     const roundedCharges = Math.round(totalChargesFromOrders * 100) / 100;
+    const roundedTaxAmount = Math.round(totalTaxAmountFromOrders * 100) / 100;
+    const roundedTcsAmount = Math.round(totalTcsAmountFromOrders * 100) / 100;
     const roundedGrossAmountFromOrders = Math.round(totalGrossAmountFromOrders * 100) / 100;
     const roundedProductValueFromOrders = Math.round(totalProductValueFromOrders * 100) / 100;
     const roundedNetPayoutFromOrders = Math.round(totalNetPayoutFromOrders * 100) / 100;
@@ -1761,8 +1806,10 @@ export class SettlementsService {
       orders,
       grossAmount: finalTotalGrossAmount.toFixed(2), // ✅ Gross Amount: total_amount - tip_amount
       productValue: finalTotalProductValue.toFixed(2), // ✅ Product Value: sub_total
-      totalPlatformCommission: roundedPlatformCommission.toFixed(2), // ✅ Platform Commission = net_payout + charges - subtotal
-      totalCharges: roundedCharges.toFixed(2), // ✅ Charges (TCS + Commission GST combined)
+      totalPlatformCommission: roundedPlatformCommission.toFixed(2), // ✅ Platform Commission
+      totalCommissionGst: roundedTaxAmount.toFixed(2), // ✅ Commission GST (tax_amount)
+      totalTcs: roundedTcsAmount.toFixed(2), // ✅ TCS (tcs_amount)
+      totalCharges: roundedCharges.toFixed(2), // ✅ Total Charges (TCS + Commission GST combined)
       settlementAmount: finalTotalNetPayout.toFixed(2),
     };
 
@@ -1857,7 +1904,6 @@ export class SettlementsService {
     const details = settlement.details || [];
     let totalDeliveryCharges = 0;
     let totalTipAmount = 0;
-    const orderIds: string[] = [];
     
     details.forEach((d) => {
       if (d.order) {
@@ -1865,9 +1911,6 @@ export class SettlementsService {
         const tipAmount = parseFloat(d.order.tip_amount?.toString() || '0');
         totalDeliveryCharges += deliveryCharges;
         totalTipAmount += tipAmount;
-        if (d.order.id !== undefined && d.order.id !== null) {
-          orderIds.push(String(d.order.id));
-        }
       }
     });
 
@@ -1890,7 +1933,18 @@ export class SettlementsService {
       return sum;
     }, 0);
 
-    // Calculate breakdown for each order
+    // ✅ Fetch order_settlement records for accurate breakdown
+    const orderIds = details.map((d) => d.order?.id).filter(Boolean) as number[];
+    const orderSettlements = await this.orderSettlementRepository.find({
+      where: { 
+        order: { id: In(orderIds) },
+        settled_by_type: SettledByType.STORE,
+      },
+      relations: ['order'],
+    });
+    const orderSettlementMap = new Map(orderSettlements.map((os) => [os.order.id, os]));
+
+    // Calculate breakdown for each order using order_settlement data
     const orders = details.map((d) => {
       const order = d.order;
       if (!order || order.status === 'cancelled') {
@@ -1902,10 +1956,25 @@ export class SettlementsService {
         };
       }
 
-      // Product subtotal (tax-free product value) - base for commission calculation
+      // Product subtotal (tax-free product value)
       const productSubtotal = parseFloat(order.sub_total?.toString() || '0');
 
-      // Calculate deductions on tax-free subtotal
+      // ✅ Use order_settlement as authoritative source
+      const os = orderSettlementMap.get(order.id);
+      if (os) {
+        const platformCommission = parseFloat(os.commission_amount?.toString() || '0');
+        const commissionGst = parseFloat(os.tax_amount?.toString() || '0');
+        const tcs = parseFloat(os.tcs_amount?.toString() || '0');
+        
+        return {
+          rawPlatformCommission: platformCommission,
+          rawCommissionGst: commissionGst,
+          rawTcs: tcs,
+          productSubtotal: productSubtotal,
+        };
+      }
+
+      // Fallback: Calculate if order_settlement not available
       const platformCommission = (productSubtotal * commissionRate) / 100;
       const commissionGst = (platformCommission * 18) / 100;
       const tcs = (productSubtotal * 1) / 100;
@@ -1938,9 +2007,10 @@ export class SettlementsService {
     const roundedTcs = Math.round(totalTcsAmount * 100) / 100;
 
     // Sheet 1: Settlement Summary Breakup
+    const orderIdsString = orderIds.map(id => String(id)).join(', ');
     const breakupData: Array<{ key: string; value: string }> = [
       { key: 'Total Orders', value: String(orderCount) },
-      { key: 'Order IDs', value: orderIds.join(', ') || '-' },
+      { key: 'Order IDs', value: orderIdsString || '-' },
       { key: 'Total Gross Amount (Incl. Delivery & Tips)', value: totalGrossWithDeliveryAndTip.toFixed(2) },
       { key: 'Total Delivery Charges', value: totalDeliveryCharges.toFixed(2) },
       { key: 'Total Tips Amount', value: totalTipAmount.toFixed(2) },
@@ -1971,19 +2041,33 @@ export class SettlementsService {
       const deliveryChargesInclusive = parseFloat(order.shipping_charge?.toString() || '0');
       const tipAmount = parseFloat(order.tip_amount?.toString() || '0');
 
-      // Product subtotal (tax-free product value) - base for commission calculation
+      // Product subtotal (tax-free product value)
       const productSubtotal = parseFloat(order.sub_total?.toString() || '0');
       // Product GST (CGST + SGST) - stored separately
       const productGst = parseFloat(order.tax_amount?.toString() || '0');
 
-      // Calculate deductions on tax-free subtotal
-      const platformCommission = (productSubtotal * commissionRate) / 100;
-      const commissionGst = (platformCommission * 18) / 100;
-      const tcs = (productSubtotal * 1) / 100;
+      // ✅ Use order_settlement as authoritative source
+      const os = orderSettlementMap.get(order.id);
+      let platformCommission = 0;
+      let commissionGst = 0;
+      let tcs = 0;
+      let netPayout = 0;
+
+      if (os) {
+        platformCommission = parseFloat(os.commission_amount?.toString() || '0');
+        commissionGst = parseFloat(os.tax_amount?.toString() || '0');
+        tcs = parseFloat(os.tcs_amount?.toString() || '0');
+        netPayout = parseFloat(os.net_payout?.toString() || '0');
+      } else {
+        // Fallback: Calculate if order_settlement not available
+        platformCommission = (productSubtotal * commissionRate) / 100;
+        commissionGst = (platformCommission * 18) / 100;
+        tcs = (productSubtotal * 1) / 100;
+      const totalDeductions = platformCommission + commissionGst + tcs;
+        netPayout = productSubtotal - totalDeductions;
+      }
 
       const totalDeductions = platformCommission + commissionGst + tcs;
-      // ✅ Match Invoice: Net Payout = Product Value (Tax Excluded) - Deductions
-      const netPayout = productSubtotal - totalDeductions;
       
       // ✅ Match Invoice: Gross = Product Value (Tax Excluded) = sub_total
       const productValue = productSubtotal; // Product Value (Tax Excluded)
