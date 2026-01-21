@@ -44,41 +44,6 @@ export class OrdersService {
   // Customer matching configuration
   private static readonly CUSTOMER_NAME_SIMILARITY_THRESHOLD = 0.8;
   private readonly logger = new Logger(OrdersService.name);
-
-  /**
-   * Normalize buyer_app_settlement_config to ensure string fields are strings
-   * This is needed because PostgreSQL JSONB can store numbers, but the seller API expects strings
-   */
-  private normalizeBuyerAppSettlementConfig(config: any): any {
-    if (!config) return config;
-
-    return {
-      ...config,
-      // Ensure string fields are strings (convert numbers/null to strings for API compatibility)
-      withholding_amount: config.withholding_amount !== undefined && config.withholding_amount !== null
-        ? String(config.withholding_amount)
-        : config.withholding_amount,
-      platform_fee: config.platform_fee !== undefined && config.platform_fee !== null
-        ? String(config.platform_fee)
-        : config.platform_fee,
-      platform_fee_tax: config.platform_fee_tax !== undefined && config.platform_fee_tax !== null
-        ? String(config.platform_fee_tax)
-        : config.platform_fee_tax,
-      platform_percent: config.platform_percent !== undefined && config.platform_percent !== null
-        ? String(config.platform_percent)
-        : config.platform_percent,
-      settlement_amount: config.settlement_amount !== undefined && config.settlement_amount !== null
-        ? String(config.settlement_amount)
-        : config.settlement_amount,
-      payment_gateway_charges: config.payment_gateway_charges !== undefined && config.payment_gateway_charges !== null
-        ? String(config.payment_gateway_charges)
-        : config.payment_gateway_charges,
-      payment_gateway_charges_percent: config.payment_gateway_charges_percent !== undefined && config.payment_gateway_charges_percent !== null
-        ? String(config.payment_gateway_charges_percent)
-        : config.payment_gateway_charges_percent,
-    };
-  }
-
   constructor(
     @InjectRepository(Product)
     private readonly productRepository: Repository<Product>,
@@ -316,9 +281,8 @@ export class OrdersService {
         transaction_amount: createOrderDto.transaction_amount,
         currency: createOrderDto.currency,
         collected_by: createOrderDto.collected_by,
-        buyer_app_settlement_config: this.normalizeBuyerAppSettlementConfig(createOrderDto.buyer_app_settlement_config),
+        buyer_app_settlement_config: createOrderDto.buyer_app_settlement_config,
         instructions: createOrderDto?.instructions || '',
-        total_gross_amount: createOrderDto?.total_amount || 0,
       });
 
       await queryRunner.manager.save(order);
@@ -545,7 +509,6 @@ export class OrdersService {
       );
 
       const shippingCharge = createOrderDto.delivery_charge || 0;
-      const shippingChargeTax = createOrderDto.delivery_fee_tax || 0;
       const summary = orderItems.reduce(
         (acc, item) => {
           const {
@@ -593,7 +556,7 @@ export class OrdersService {
         },
       );
       const tipAmount = createOrderDto.tip_amount || 0;
-      summary.total_amount = Math.round((summary.total_amount + shippingCharge + shippingChargeTax + tipAmount) * 100) / 100;
+      summary.total_amount = Math.round((summary.total_amount + shippingCharge + tipAmount) * 100) / 100;
 
       // Check minimum purchase amount
       const minimumPurchaseAmount = Number(store.config.minimum_purchase_amount || 0);
@@ -615,7 +578,6 @@ export class OrdersService {
         sgst: summary.sgst,
         total_amount: summary.total_amount,
         shipping_charge: shippingCharge,
-        delivery_fee_tax: shippingChargeTax,
         tip_amount: tipAmount,
       });
 
@@ -669,53 +631,53 @@ export class OrdersService {
         const paymentGatewayGst = parseFloat(((paymentGatewayCharges * 18) / 100).toFixed(2));
 
         // Store Settlement Calculation
-        // commission_amount = platformCommission
-        // tax_amount = commissionGst (18% of commission)
-        // tcs_amount = tcs (1% of subtotal)
-        // net_payout = subtotal - commission_amount - tax_amount - tcs_amount
+        // Store charges = Commission GST + TCS
+        const storeCharges = parseFloat((commissionGst + tcs).toFixed(2));
+        // Store net payout = Product Subtotal - Platform Commission - Commission GST - TCS
+        // Note: platformFee, platformFeeTax, and deliveryFeeTax are customer charges, not seller deductions
         const storeNetPayout = parseFloat((productSubtotal - platformCommission - commissionGst - tcs).toFixed(2));
 
+        // Platform Settlement Calculation
+        // Platform charges = Payment Gateway Fee + Payment Gateway GST (only)
+        const platformCharges = parseFloat((
+          paymentGatewayCharges +
+          paymentGatewayGst
+        ).toFixed(2));
+        
+        // Platform earnings base = Platform Commission + Platform Fee
+        const platformEarningsBase = parseFloat((platformCommission + platformFee).toFixed(2));
+        // Platform net payout = Platform Earnings Base - Payment Gateway Charges
+        const platformNetEarnings = parseFloat((platformEarningsBase - platformCharges).toFixed(2));
+        
         // TCS amount (used in settlements)
         const totalTcs = parseFloat(tcs.toFixed(2));
 
         // Create multiple settlement records - one for each settlement type
 
-        // 1. Buyer App Settlement (if buyer_app_settlement_config exists)
-        if (savedOrder.buyer_app_settlement_config && 
-            savedOrder.buyer_app_settlement_config.platform_fee && 
-            savedOrder.buyer_app_settlement_config.settlement_amount) {
-          const buyerCommissionAmount = parseFloat(parseFloat(savedOrder.buyer_app_settlement_config.platform_fee).toFixed(2));
-          const buyerTaxAmount = parseFloat((savedOrder.buyer_app_settlement_config.buyer_app_charges_tax || 0).toFixed(2));
-          const buyerSettlementAmount = parseFloat(parseFloat(savedOrder.buyer_app_settlement_config.settlement_amount).toFixed(2));
-          
+        // 1. Buyer App Settlement (if buyer app finder fee exists)
+        if (buyerAppFinderFee > 0) {
           const buyerAppSettlement = queryRunner.manager.create(OrderSettlement, {
             order: savedOrder,
             payment_type: savedOrder.payment_method,
             settled_by_type: SettledByType.BUYER,
-            gross: parseFloat(savedOrder.total_amount?.toString() || totalCustomerPayment.toString()),
-            commission_amount: buyerCommissionAmount,
-            tax_amount: buyerTaxAmount,
-            net_payout: buyerSettlementAmount,
-            tcs_amount: 0,
+            gross: totalCustomerPayment, // Total customer payment
+            charges: parseFloat(buyerAppFinderFee.toFixed(2)), // Buyer app finder fee
+            net_payout: parseFloat(buyerAppFinderFee.toFixed(2)), // Buyer app receives this amount
+            tcs_amount: 0, // No TCS on buyer app fee
             settled_by: SettledByType.BUYER,
             settled_status: isCODPayment ? 'pending' : 'completed',
           });
           await queryRunner.manager.save(buyerAppSettlement);
         }
 
+        const storeGross = totalCustomerPayment - deliveryChargesInclusive - buyerAppFinderFee - paymentGatewayCharges;
         // 2. Store Settlement (Product Owner)
-        // commission_amount = platformCommission
-        // tax_amount = commissionGst (18% of commission)
-        // tcs_amount = tcs (1% of subtotal)
-        // net_payout = subtotal - commission_amount - tax_amount - tcs_amount
-        // gross = order.total_amount
         const storeSettlement = queryRunner.manager.create(OrderSettlement, {
           order: savedOrder,
           payment_type: savedOrder.payment_method,
           settled_by_type: SettledByType.STORE, // Store who owns the product
-          gross: parseFloat(savedOrder.total_amount?.toString() || totalCustomerPayment.toString()),
-          commission_amount: platformCommission,
-          tax_amount: commissionGst,
+          gross: parseFloat(totalCustomerPayment.toFixed(2)), // Total customer payment
+          charges: storeCharges, // Commission GST + TCS
           net_payout: storeNetPayout, // Product Subtotal - Platform Commission - Commission GST - TCS
           tcs_amount: totalTcs,
           settled_by: SettledByType.SELLER,
@@ -724,41 +686,30 @@ export class OrdersService {
         await queryRunner.manager.save(storeSettlement);
 
         // 3. Logistics Settlement (Delivery provider)
-        // commission_amount = order.shipping_charge
-        // tax_amount = order.delivery_fee_tax
-        // tcs_amount = 0
-        // net_payout = order.shipping_charge (same as commission_amount)
-        // gross = order.total_amount
+        // Calculate logistics net payout: Delivery charges minus delivery fee tax
+        const logisticsNetPayout = parseFloat((deliveryChargesInclusive - deliveryFeeTax).toFixed(2));
         const logisticsSettlement = queryRunner.manager.create(OrderSettlement, {
           order: savedOrder,
           payment_type: savedOrder.payment_method,
           settled_by_type: SettledByType.LOGISTICS, // Logistics provider
-          gross: parseFloat(savedOrder.total_amount?.toString() || totalCustomerPayment.toString()),
-          commission_amount: deliveryChargesInclusive,
-          tax_amount: parseFloat(deliveryFeeTax.toFixed(2)),
-          net_payout: deliveryChargesInclusive, // Logistics receives shipping charge
+          gross: parseFloat(totalCustomerPayment.toFixed(2)), // Total customer payment
+          charges: parseFloat(deliveryFeeTax.toFixed(2)), // Delivery fee tax (from order table)
+          net_payout: logisticsNetPayout, // Logistics receives delivery amount minus GST
           tcs_amount: 0, // No TCS on logistics
           settled_by: SettledByType.LOGISTICS,
           settled_status: 'pending',
         });
         await queryRunner.manager.save(logisticsSettlement);
 
-        // 4. SELLER Settlement (Platform/Tazty/Valar earnings)
-        // commission_amount = platformCommission
-        // tax_amount = commissionGst (18% of commission)
-        // tcs_amount = tcs (1% of subtotal)
-        // net_payout = commission_amount (only commission, no deductions)
-        // gross = order.total_amount
-        const sellerNetPayout = parseFloat(platformCommission.toFixed(2));
+        // 4. Platform Settlement (Tazty/Valar earnings - only payment gateway charges deducted)
         const platformSettlement = queryRunner.manager.create(OrderSettlement, {
           order: savedOrder,
           payment_type: savedOrder.payment_method,
           settled_by_type: SettledByType.SELLER, // Tazty/Valar platform
-          gross: parseFloat(savedOrder.total_amount?.toString() || totalCustomerPayment.toString()),
-          commission_amount: platformCommission,
-          tax_amount: commissionGst,
-          net_payout: sellerNetPayout, // Platform Commission (only commission, no deductions)
-          tcs_amount: totalTcs,
+          gross: parseFloat(totalCustomerPayment.toFixed(2)), // Total customer payment
+          charges: platformCharges, // Payment Gateway Fee + Payment Gateway GST (only)
+          net_payout: platformNetEarnings, // Platform Commission + Platform Fee - Payment Gateway Charges
+          tcs_amount: totalTcs, // TCS handled by platform
           settled_by: SettledByType.SELLER,
           settled_status: 'pending',
         });
@@ -945,6 +896,14 @@ export class OrdersService {
     }
 
     const orderList = DtoFactory.orderListDtoArray(orders);
+
+    orderList.forEach((order) => {
+      const deliveryChargeType = order.store?.config?.delivery_charge_type;
+
+      if (deliveryChargeType !== 1) {
+        order.shipping_charge = 0;
+      }
+    });
 
     return new ResponseDto(true, 'Orders retrieved successfully', 200, {
       orders: orderList,

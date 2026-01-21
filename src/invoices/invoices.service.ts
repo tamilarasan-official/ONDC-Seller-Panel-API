@@ -1001,6 +1001,13 @@ export class InvoicesService {
       .leftJoinAndSelect('order.store', 'store')
       .leftJoinAndSelect('store.config', 'store_config')
       .leftJoinAndSelect('store.address', 'store_address')
+      .leftJoin(
+        'audit_log',
+        'audit',
+        'audit.invoice_id = invoice.id AND audit.status = :packedStatus',
+        { packedStatus: 'packed' }
+      )
+
 
     switch (type) {
       case 'return':
@@ -1068,16 +1075,8 @@ export class InvoicesService {
       });
     }
 
-    if (isPacked !== undefined) {
-      if (isPacked === true) {
-        query.andWhere('invoice.status = :packedStatus', {
-          packedStatus: 'packed',
-        });
-      } else {
-        query.andWhere('invoice.status != :packedStatus', {
-          packedStatus: 'packed',
-        });
-      }
+    if (isPacked === true) {
+      query.andWhere('audit.id IS NOT NULL');
     }
 
     if (shouldPaginate && (!group || group !== 'all')) {
