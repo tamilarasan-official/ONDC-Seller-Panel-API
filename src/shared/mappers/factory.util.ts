@@ -601,6 +601,7 @@ export class DtoFactory {
 
   static async invoiceListDto(
     invoice: Invoice,
+    isPacked: boolean,
   ): Promise<InvoiceListResponseDto> {
     const invoiceItems = invoice.invoice_items || [];
     const { summary } = await this.itemPriceCalculation(invoiceItems);
@@ -701,14 +702,22 @@ export class DtoFactory {
         : undefined,
       pickup_code: invoice.pickup_code,
       delivery_code: invoice.delivery_code,
-      isPacked: invoice.status === 'packed'
+      isPacked: isPacked,
     };
   }
 
   static async invoiceListDtoArray(
     invoices: Invoice[],
+    packedMap: Map<number, boolean>,
   ): Promise<InvoiceListResponseDto[]> {
-    return Promise.all(invoices.map((invoice) => this.invoiceListDto(invoice)));
+    return Promise.all(
+      invoices.map((invoice) =>
+        this.invoiceListDto(
+          invoice,
+          packedMap.get(invoice.id) ?? false
+        )
+      )
+    );
   }
 
   static productPriceDto(product: Product): productPriceResponseDto {

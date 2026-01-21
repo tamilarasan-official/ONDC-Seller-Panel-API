@@ -1001,13 +1001,18 @@ export class InvoicesService {
       .leftJoinAndSelect('order.store', 'store')
       .leftJoinAndSelect('store.config', 'store_config')
       .leftJoinAndSelect('store.address', 'store_address')
-      .leftJoin(
-        'audit_log',
-        'audit',
-        'audit.invoice_id = invoice.id AND audit.status = :packedStatus',
-        { packedStatus: 'packed' }
-      )
 
+      .addSelect(
+        `
+  EXISTS (
+    SELECT 1
+    FROM audit_log audit_packed
+    WHERE audit_packed.invoice_id = invoice.id
+      AND audit_packed.status = 'packed'
+  )
+  `,
+        'is_packed',
+      );
 
     switch (type) {
       case 'return':
@@ -1023,7 +1028,8 @@ export class InvoicesService {
         break;
     }
 
-    const shouldPaginate = page !== undefined && limit !== undefined && (!group || group !== 'all');
+    const shouldPaginate =
+      page !== undefined && limit !== undefined && (!group || group !== 'all');
 
     if (store_id) {
       query.andWhere('store.id = :storeId', { storeId: store_id });
@@ -1036,39 +1042,37 @@ export class InvoicesService {
     }
 
     if (filters?.from_date && filters?.to_date) {
-      query.andWhere('invoice.created_at BETWEEN :from_date AND :to_date', {
-        from_date: filters.from_date,
-        to_date: filters.to_date,
+      query.andWhere('invoice.created_at BETWEEN :from AND :to', {
+        from: filters.from_date,
+        to: filters.to_date,
       });
     }
 
-    if (filters?.search && filters.search.length) {
+    if (filters?.search?.length) {
       const terms = Array.isArray(filters.search)
         ? filters.search
         : [filters.search];
 
-      terms.forEach((term, index) => {
+      terms.forEach((term, i) => {
         const search = `%${term.toLowerCase()}%`;
-
         query.andWhere(
           `(
-        LOWER(CAST(order.order_code AS TEXT)) LIKE :search${index}
-        OR LOWER(CAST(invoice.code AS TEXT)) LIKE :search${index}
-        OR LOWER(customer.name) LIKE :search${index}
-        OR LOWER(COALESCE(customer.phone, '')) LIKE :search${index}
-        OR LOWER(store.name) LIKE :search${index}
-        OR LOWER(order.payment_method) LIKE :search${index}
-        OR LOWER(order.external_order_id) LIKE :search${index}
-        OR LOWER(invoice.status) LIKE :search${index}
-      )`,
-          { [`search${index}`]: search },
+          LOWER(CAST(order.order_code AS TEXT)) LIKE :s${i}
+          OR LOWER(CAST(invoice.code AS TEXT)) LIKE :s${i}
+          OR LOWER(customer.name) LIKE :s${i}
+          OR LOWER(COALESCE(customer.phone, '')) LIKE :s${i}
+          OR LOWER(store.name) LIKE :s${i}
+          OR LOWER(order.payment_method) LIKE :s${i}
+          OR LOWER(order.external_order_id) LIKE :s${i}
+          OR LOWER(invoice.status) LIKE :s${i}
+        )`,
+          { [`s${i}`]: search },
         );
       });
     }
 
     if (filters?.date_range) {
       const { start, end } = this.getDateRange(filters.date_range);
-
       query.andWhere('invoice.created_at BETWEEN :start AND :end', {
         start,
         end,
@@ -1076,21 +1080,67 @@ export class InvoicesService {
     }
 
     if (isPacked === true) {
-      query.andWhere('audit.id IS NOT NULL');
+      query.andWhere(
+        `
+      EXISTS (
+        SELECT 1
+        FROM audit_log audit_filter
+        WHERE audit_filter.invoice_id = invoice.id
+          AND audit_filter.status = :packedStatus
+      )
+      `,
+        { packedStatus: 'packed' },
+      );
     }
 
-    if (shouldPaginate && (!group || group !== 'all')) {
-      query.skip((page - 1) * limit).take(limit);
+    if (isPacked === false) {
+      query.andWhere(
+        `
+    NOT EXISTS (
+      SELECT 1
+      FROM audit_log audit_filter
+      WHERE audit_filter.invoice_id = invoice.id
+        AND audit_filter.status = :packedStatus
+    )
+    `,
+        { packedStatus: 'packed' },
+      );
     }
 
     query.orderBy('invoice.id', 'DESC');
-    const [invoices, total] = await query.getManyAndCount();
 
-    if (invoices.length === 0) {
+    const total = await query.clone().getCount();
+
+    if (shouldPaginate) {
+      query.skip((page - 1) * limit).take(limit);
+    }
+
+    const { entities, raw } = await query.getRawAndEntities();
+
+    if (!entities.length) {
       return new ResponseDto(false, 'No invoices found', 404, []);
     }
 
-    const result = await DtoFactory.invoiceListDtoArray(invoices);
+    const packedMap = new Map<number, boolean>();
+
+    raw.forEach((r) => {
+      const invoiceId = r.invoice_id; // verify exact key from console
+      const isPacked =
+        r.is_packed === true ||
+        r.is_packed === 't' ||
+        r.is_packed === 1;
+
+      packedMap.set(invoiceId, isPacked);
+    });
+
+    entities.forEach((invoice) => {
+      (invoice as any).isPacked = packedMap.get(invoice.id) ?? false;
+    });
+
+    const result = await DtoFactory.invoiceListDtoArray(
+      entities,
+      packedMap
+    );
 
     return new ResponseDto(true, 'Orders retrieved successfully', 200, {
       invoice: result,
