@@ -492,7 +492,7 @@ export class StoresService {
             }
             storeConfig.delivery_type = 1;
             storeConfig.delivery_charge_type = orgCode === 'tazty' ? 2 : 1;
-            storeConfig.delivery_charges_acquired_by = 1;
+            storeConfig.delivery_charges_acquired_by = orgCode === 'tazty' ? 2 : 1;
             if (isFoodStore) {
               storeConfig.delivery_tat = 'PT30M';
             } else {
@@ -623,7 +623,7 @@ export class StoresService {
             }
             config.delivery_type = 1;
             config.delivery_charge_type = orgCode === 'tazty' ? 2 : 1;
-            config.delivery_charges_acquired_by = 1;
+            config.delivery_charges_acquired_by = orgCode === 'tazty' ? 2 : 1;
             if (isFoodStore) {
               config.delivery_tat = 'PT30M';
             } else {
@@ -646,7 +646,7 @@ export class StoresService {
             }
             config.delivery_type = 1;
             config.delivery_charge_type = orgCode === 'tazty' ? 2 : 1;
-            config.delivery_charges_acquired_by = 1;
+            config.delivery_charges_acquired_by = orgCode === 'tazty' ? 2 : 1;
             if (isFoodStore) {
               config.delivery_tat = 'PT30M';
             } else {
@@ -1226,7 +1226,7 @@ export class StoresService {
 
             configFields.delivery_type = 1;
             configFields.delivery_charge_type = orgCode === 'tazty' ? 2 : 1;
-            configFields.delivery_charges_acquired_by = 1;
+            configFields.delivery_charges_acquired_by = orgCode === 'tazty' ? 2 : 1;
             if (isFoodStore) {
               configFields.delivery_tat = 'PT30M';
             } else {
@@ -1253,7 +1253,7 @@ export class StoresService {
             }
             configFields.delivery_type = 1;
             configFields.delivery_charge_type = orgCode === 'tazty' ? 2 : 1;
-            configFields.delivery_charges_acquired_by = 1;
+            configFields.delivery_charges_acquired_by = orgCode === 'tazty' ? 2 : 1;
             if (isFoodStore) {
               configFields.delivery_tat = 'PT30M';
             } else {
@@ -1294,7 +1294,7 @@ export class StoresService {
             }
             config.delivery_type = 1;
             config.delivery_charge_type = orgCode === 'tazty' ? 2 : 1;
-            config.delivery_charges_acquired_by = 1;
+            config.delivery_charges_acquired_by = orgCode === 'tazty' ? 2 : 1;
             if (isFoodStore) {
               config.delivery_tat = 'PT30M';
             } else {
@@ -1317,7 +1317,7 @@ export class StoresService {
             }
             config.delivery_type = 1;
             config.delivery_charge_type = orgCode === 'tazty' ? 2 : 1;
-            config.delivery_charges_acquired_by = 1;
+            config.delivery_charges_acquired_by = orgCode === 'tazty' ? 2 : 1;
             if (isFoodStore) {
               config.delivery_tat = 'PT30M';
             } else {
@@ -2356,7 +2356,7 @@ export class StoresService {
           
           console.log('updatedStore?.status: ', updatedStore?.status);
         if (shouldSync) {
-          console.log('shouldSync: ', shouldSync);
+        console.log('shouldSync: ', shouldSync);
           const resposne = await this.ondcService.syncStoreToTazty(updatedStore.id);
           console.log('resposne: ', resposne);
         }
