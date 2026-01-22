@@ -397,6 +397,32 @@ export class DtoFactory {
   }
 
   static orderDto(order: Order): OrderResponseDto {
+
+    const deliveryChargeType = order.store?.config?.delivery_charge_type;
+
+    let finalTotalAmount = parseFloat(
+      Number(order.total_amount || 0).toFixed(2),
+    );
+
+    let shippingCharge = parseFloat(
+      Number(order.shipping_charge || 0).toFixed(2),
+    );
+    let deliveryFeeTax = parseFloat(
+      Number(order.delivery_fee_tax || 0).toFixed(2),
+    );
+    let tipAmount = parseFloat(
+      Number(order.tip_amount || 0).toFixed(2),
+    );
+
+    if (deliveryChargeType !== 1) {
+      const excludedCharges = shippingCharge + deliveryFeeTax + tipAmount;
+      finalTotalAmount = finalTotalAmount - excludedCharges;
+
+      shippingCharge = 0.0;
+      deliveryFeeTax = 0.0;
+      tipAmount = 0.0;
+    }
+
     return {
       id: order.id,
       order_code: order.order_code,
@@ -426,7 +452,7 @@ export class DtoFactory {
       cgst: order.cgst,
       sgst: order.sgst,
       igst: order.igst,
-      total_amount: order.total_amount,
+      total_amount: parseFloat(finalTotalAmount.toFixed(2)),
       order_items: this.orderItemDtoArray(order.order_items),
     };
   }
