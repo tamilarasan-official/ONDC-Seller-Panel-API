@@ -10,10 +10,12 @@ import {
   StreamableFile,
   NotFoundException,
   Header,
+  UseGuards,
+  Req,
 } from '@nestjs/common';
 import { InvoicesService } from './invoices.service';
 import { GenerateInvoiceDto } from 'src/orders/dto/generate-invoice.dto';
-import { UpdateInvoiceStatusDto } from './dto/update-invoice-status.dto';
+import { UpdateInvoicePaymentDto, UpdateInvoiceStatusDto } from './dto/update-invoice-status.dto';
 import {
   CreateLogisticDto,
   CreateShipmentDimensionsDto,
@@ -24,6 +26,7 @@ import { promisify } from 'util';
 import { ResponseDto } from 'src/shared/response.dto';
 import { unlink } from 'fs/promises';
 import * as path from 'path';
+import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 
 const unlinkAsync = promisify(unlink);
 
@@ -90,9 +93,11 @@ export class InvoicesController {
     @Query('limit') limit: number,
     @Query('type') type: string = 'bill',
     @Query('store_id') store_id: number,
+    @Query('group') group: string,
+    @Query('isPacked') isPacked: boolean,
     @Query() filters,
   ) {
-    return this.invoicesService.findAll(page, limit, filters, type, store_id);
+    return this.invoicesService.findAll(page, limit, filters, type, store_id, group, isPacked);
   }
 
   @Get(':id')
@@ -100,18 +105,21 @@ export class InvoicesController {
     return this.invoicesService.findOneLightweight(+id);
   }
 
+  @UseGuards(JwtAuthGuard)
   @Patch(':id')
   updateStatus(
     @Param('id') id: number,
     @Body() updateInvoiceStatusDto: UpdateInvoiceStatusDto,
+    @Req() req,
   ) {
-    return this.invoicesService.updateInvoiceStatus(+id, updateInvoiceStatusDto);
+    return this.invoicesService.updateInvoiceStatus(+id, updateInvoiceStatusDto, req.user);
   }
 
   @Get('order/:orderid')
-  async getInvoicesByOrderId(@Param('orderid') orderId: number) {
+  async getInvoicesByOrderId(@Param('orderid') orderId: number, @Query('isOverall') isOverall?: boolean) {
     console.log('orderId: ', orderId);
-    return this.invoicesService.findByOrderId(orderId);
+    console.log('isOverall: ', isOverall);
+    return this.invoicesService.findByOrderId(orderId, isOverall);
   }
 
   @Get('pdf/:invoiceid/download')
@@ -146,4 +154,15 @@ export class InvoicesController {
       disposition: `attachment; filename="invoice-${path.basename(filePath)}"`,
     });
   }
+
+  @UseGuards(JwtAuthGuard)
+  @Patch(':id/payment-refund')
+  updatePaymentDetails(
+    @Param('id') id: number,
+    @Body() dto: UpdateInvoicePaymentDto,
+    @Req() req,
+  ) {
+    return this.invoicesService.updateRefundDetails(id, dto, req.user);
+  }
+
 }

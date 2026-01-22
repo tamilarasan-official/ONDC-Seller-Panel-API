@@ -32,6 +32,7 @@ export class InvoiceResponseDto {
   instructions: string;
   type: string;
   status: string;
+  payment_status: string;
   sub_total: number;
   tax_amount: number;
   discount_amount: number;
@@ -58,6 +59,10 @@ export class InvoiceResponseDto {
   } | null;
   pickup_code: string;
   delivery_code: string;
+  platform_fee_tax: number;
+  delivery_fee_tax: number;
+  platform_fee: number;
+  total_gross_amount: number;
 }
 
 export class InvoiceItemResponseDto {
@@ -84,6 +89,8 @@ export class InvoiceItemResponseDto {
 export class InvoiceListResponseDto {
   id: number;
   order_id: number;
+  order_code: string;
+  external_order_id: string;
   customer: customer;
   billing_address: AddressResponseDto;
   shipping_address: AddressResponseDto;
@@ -100,6 +107,7 @@ export class InvoiceListResponseDto {
   sgst: number;
   shipping_charge: number;
   tip_amount: number;
+  delivery_fee_tax: number;
   items: InvoiceItemResponseDto[];
   cancel_reason?: OrderCancelReasonResponseDto | null;
   preparation_time?: string;
@@ -112,7 +120,22 @@ export class InvoiceListResponseDto {
     config: {
       delivery_charge_type: number | null;
     };
+    address: StoreAddressDto | null;
   } | null;
   pickup_code: string;
   delivery_code: string;
+  isPacked: boolean;
+}
+
+export interface StoreAddressDto {
+  id: number;
+  address_line_1: string;
+  address_line_2?: string;
+  address_line_3: string;
+  city: string;
+  state: string;
+  pincode: string;
+  latitude?: number;
+  longitude?: number;
+  phone_number: string;
 }

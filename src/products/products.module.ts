@@ -25,6 +25,13 @@ import { ProductCategoryAttribute } from 'src/product-categories/entities/produc
 import { ProductAdditionalInformation } from './entities/product-additional-information.entity';
 import { StoreConfigProductTimings } from 'src/stores/entities/store-config-product-timing.entity';
 import { Review } from 'src/reviews/entities/review.entity';
+import { AuditLog } from 'src/audit-logs/entities/audit-log.entity';
+import { Invoice } from 'src/invoices/entities/invoice.entity';
+import { Order } from 'src/orders/entities/order.entity';
+import { MongooseModule } from '@nestjs/mongoose';
+import { OndcTransactionLog, OndcTransactionLogSchema } from 'src/ondc/schemas/ondc-transaction-log.schema';
+import { City, CitySchema } from 'src/ondc/schemas/city.schema';
+import { OndcService } from 'src/ondc/ondc.service';
 
 @Module({
   imports: [
@@ -48,14 +55,22 @@ import { Review } from 'src/reviews/entities/review.entity';
       ProductCategoryAttribute,
       ProductAdditionalInformation,
       StoreConfigProductTimings,
-      Review
+      Review,
+      Order,
+      Invoice,
+      AuditLog
     ]),
     FieldAttributeModule,
     CustomizationCategoriesModule,
     UploadModule,
+
+    MongooseModule.forFeature([
+      { name: OndcTransactionLog.name, schema: OndcTransactionLogSchema },
+      { name: City.name, schema: CitySchema },
+    ]),
   ],
   controllers: [ProductsController],
-  providers: [ProductsService],
+  providers: [ProductsService, OndcService],
   exports: [ProductsService],
 })
-export class ProductsModule {}
+export class ProductsModule { }

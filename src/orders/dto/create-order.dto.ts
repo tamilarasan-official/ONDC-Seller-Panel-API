@@ -17,6 +17,7 @@ import {
   Min,
   IsDefined,
   IsNumberString,
+  Max,
 } from 'class-validator';
 
 class ItemsDto {
@@ -112,24 +113,74 @@ class ShippingDto {
 
 class BuyerAppSettlementConfigDto {
   @IsString()
-  @IsNotEmpty()
-  buyer_app_finder_fee_type: string;
-
-  @IsString()
-  @IsNotEmpty()
-  buyer_app_finder_fee_amount: string;
-
-  @IsString()
-  @IsNotEmpty()
-  settlement_basis: string;
-
-  @IsString()
-  @IsNotEmpty()
-  settlement_window: string;
+  @IsOptional()
+  buyer_app_finder_fee_type?: string;
 
   @IsString()
   @IsOptional()
+  buyer_app_finder_fee_amount?: string;
+
+  @IsString()
+  @IsOptional()
+  settlement_basis?: string;
+
+  @IsString()
+  @IsOptional()
+  settlement_window?: string;
+
+  @Transform(({ value }) => value != null ? String(value) : value)
+  @IsString()
+  @IsOptional()
   withholding_amount?: string;
+
+  @Transform(({ value }) => value != null ? String(value) : value)
+  @IsString()
+  @IsOptional()
+  platform_fee?: string;
+
+  @Transform(({ value }) => value != null ? String(value) : value)
+  @IsString()
+  @IsOptional()
+  platform_fee_tax?: string;
+
+  @Transform(({ value }) => value != null ? String(value) : value)
+  @IsString()
+  @IsOptional()
+  platform_percent?: string;
+
+  @IsNumber()
+  @Type(() => Number)
+  @IsOptional()
+  buyer_app_charges?: number;
+
+  @Transform(({ value }) => value != null ? String(value) : value)
+  @IsString()
+  @IsOptional()
+  settlement_amount?: string;
+
+  @IsString()
+  @IsOptional()
+  settlement_done_by?: string;
+
+  @IsNumber()
+  @Type(() => Number)
+  @IsOptional()
+  buyer_app_charges_tax?: number;
+
+  @Transform(({ value }) => value != null ? String(value) : value)
+  @IsString()
+  @IsOptional()
+  payment_gateway_charges?: string;
+
+  @IsNumber()
+  @Type(() => Number)
+  @IsOptional()
+  total_buyer_app_charges?: number;
+
+  @Transform(({ value }) => value != null ? String(value) : value)
+  @IsString()
+  @IsOptional()
+  payment_gateway_charges_percent?: string;
 }
 
 export class CreateOrderDto {
@@ -228,7 +279,7 @@ export class CreateOrderDto {
 
   @IsString()
   @IsOptional()
-  currency?: string='INR';
+  currency?: string = 'INR';
 
   @IsEnum(['buyer', 'seller'], { message: 'collected_by must be either buyer or seller' })
   @IsOptional()
@@ -240,4 +291,36 @@ export class CreateOrderDto {
   @Type(() => BuyerAppSettlementConfigDto)
   @IsOptional()
   buyer_app_settlement_config?: BuyerAppSettlementConfigDto;
+
+  @IsNumber()
+  @Type(() => Number)
+  @IsOptional()
+  @Min(0, { message: 'delivery_fee_tax must be zero or positive' })
+  delivery_fee_tax?: number;
+
+  @IsNumber()
+  @Type(() => Number)
+  @IsOptional()
+  @Min(0, { message: 'platform_fee_tax must be zero or positive' })
+  platform_fee_tax?: number;
+
+  @IsNumber()
+  @Type(() => Number)
+  @IsOptional()
+  @Min(0)
+  platform_charge?: number;
+
+  @IsNumber()
+  @Type(() => Number)
+  @IsOptional()
+  @Min(0)
+  @Max(100)
+  delivery_percent?: number;
+
+  @IsNumber()
+  @Type(() => Number)
+  @IsOptional()
+  @Min(0)
+  @Max(100)
+  platform_percent?: number;
 }

@@ -87,4 +87,35 @@ export class MailService {
       this.logger.error(`Failed to send order notification email to ${to}:`, error);
     }
   }
+
+  async settlementNotification(
+    to: string,
+    settlementDetails: any,
+    attachments?: Array<{ filename: string; path: string }>,
+  ) {
+    try {
+      await this.mailerService.sendMail({
+        to,
+        subject: `Settlement Completed - ${settlementDetails.settlementReferenceId || `Settlement #${settlementDetails.settlementId}`}`,
+        template: 'settlement-notification',
+        context: {
+          orgCode: settlementDetails.orgCode,
+          storeName: settlementDetails.storeName,
+          settlementId: settlementDetails.settlementId,
+          settlementReferenceId: settlementDetails.settlementReferenceId || `SN${String(settlementDetails.settlementId).padStart(3, '0')}`,
+          settlementDate: settlementDetails.settlementDate,
+          paymentMode: settlementDetails.paymentMode,
+          orderCount: settlementDetails.orderCount,
+          grossAmount: settlementDetails.grossAmount,
+          settlementAmount: settlementDetails.settlementAmount,
+        },
+        attachments: attachments || [],
+      });
+
+      this.logger.log(`Settlement notification email sent successfully to ${to}`);
+    } catch (error) {
+      this.logger.error(`Failed to send settlement notification email to ${to}:`, error);
+      throw error;
+    }
+  }
 }

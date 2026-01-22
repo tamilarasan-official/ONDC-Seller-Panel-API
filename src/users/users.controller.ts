@@ -9,6 +9,7 @@ import {
   Query,
   UseGuards,
   Req,
+  Search,
 } from '@nestjs/common';
 import { UsersService } from './users.service';
 import { ChangePasswordDto, CreateUserDto } from './dto/create-user.dto';
@@ -49,10 +50,25 @@ export class UsersController {
   findAll(
     @Query('page') page: number,
     @Query('limit') limit: number,
+    @Query('search') search: string,
+    @Query('role_id') role_id: number,
     @Req() req: RequestWithUser,
   ) {
+
+    const pageNum = page ? Number(page) : 0;
+    const limitNum = limit ? Number(limit) : 0;
+    const roleIdNum = role_id ? Number(role_id) : undefined;
+
     const orgCode = extractOrgCode(req);
-    return this.usersService.findAll(page, limit, req.user, orgCode);
+
+    return this.usersService.findAll(
+      pageNum,
+      limitNum,
+      req.user,
+      orgCode,
+      search,
+      roleIdNum,
+    );
   }
 
   @UseGuards(JwtAuthGuard)
@@ -158,5 +174,11 @@ export class UsersController {
   ) {
     const orgCode = extractOrgCode(req);
     return await this.usersService.passwordResend(userId, orgCode);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('list/store-users')
+  async getStoreUsers(@Req() req: RequestWithUser) {
+    return this.usersService.listUsersForStoreAdmin(req.user);
   }
 }

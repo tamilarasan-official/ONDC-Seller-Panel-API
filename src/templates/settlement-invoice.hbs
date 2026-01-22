@@ -211,8 +211,8 @@
           <thead>
             <tr>
               <th>Order ID</th>
-              <th>Order Amount (₹)</th>
-              <th>Gross (₹)</th>
+              <th>Gross Amount (₹)</th>
+              <th>Product Value (₹)</th>
               <th>Charges (₹)</th>
               <th>Net Payout (₹)</th>
             </tr>
@@ -221,8 +221,8 @@
             {{#each orders}}
             <tr>
               <td>{{this.orderId}}</td>
-              <td>{{this.orderAmount}}</td>
-              <td>{{this.gross}}</td>
+              <td>{{this.grossAmount}}</td>
+              <td>{{this.productValue}}</td>
               <td>{{this.charges}}</td>
               <td>{{this.netPayout}}</td>
             </tr>
@@ -232,16 +232,24 @@
 
         <table class="totals">
           <tr>
-            <td>Total Gross Amount</td>
-            <td>₹ {{grossAmount}}</td>
+            <td>Total Product Value</td>
+            <td>₹ {{productValue}}</td>
           </tr>
           <tr class="deduction">
-            <td>Total Charges</td>
-            <td>- ₹ {{totalCharges}}</td>
+            <td>Platform Commission</td>
+            <td>- ₹ {{totalPlatformCommission}}</td>
+          </tr>
+          <tr class="deduction">
+            <td>Commission GST</td>
+            <td>- ₹ {{totalCommissionGst}}</td>
+          </tr>
+          <tr class="deduction">
+            <td>TCS</td>
+            <td>- ₹ {{totalTcs}}</td>
           </tr>
           <tr>
-            <td>Net Settlement Amount</td>
-            <td>₹ {{settlementAmount}}</td>
+            <td><strong>Net Settlement Amount</strong></td>
+            <td><strong>₹ {{settlementAmount}}</strong></td>
           </tr>
         </table>
       </div>

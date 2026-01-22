@@ -1102,8 +1102,8 @@ export class DashboardService {
   }
 
   async getKpiSummary(user: any, filter: string, orgCode?: string) {
-    const allowedRoles = [1, 2];
-
+    const allowedRoles = [1, 2, 5];
+    
     const hasAccess = user.roles.some((r: number) => allowedRoles.includes(r));
 
     if (!hasAccess) {
@@ -1112,7 +1112,7 @@ export class DashboardService {
 
     const { start, end } = await this.getDateRange(filter);
 
-    const total_restaurants = await this.storeRepository.count({ where: { organization_code: orgCode} });
+    const total_restaurants = await this.storeRepository.count({ where: { organization_code: orgCode } });
 
     const noKyc = await this.storeRepository.count({ where: { is_kyc_verified: false, organization_code: orgCode } });
     const noProducts = await this.storeRepository
@@ -1181,6 +1181,7 @@ export class DashboardService {
       .getRawOne();
 
     const gmv = Number(orderStats?.total_gmv || 0);
+    console.log('orderStats: ', orderStats);
     const orders = Number(orderStats?.total_orders || 0);
     const aov = orders > 0 ? gmv / orders : 0;
     const totalTips = Number(orderStats?.total_tips || 0);
@@ -1403,7 +1404,7 @@ export class DashboardService {
 
     const total_restaurants = orgStoreIds.length;
 
-    const noKyc = await this.storeRepository.count({ where: { id: In(orgStoreIds),  is_kyc_verified: false } });
+    const noKyc = await this.storeRepository.count({ where: { id: In(orgStoreIds), is_kyc_verified: false } });
     const noProducts = await this.storeRepository
       .createQueryBuilder('s')
       .leftJoin('s.products', 'p')

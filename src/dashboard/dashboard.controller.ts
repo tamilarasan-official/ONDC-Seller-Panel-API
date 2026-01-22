@@ -100,18 +100,34 @@ export class DashboardController {
 
   @UseGuards(JwtAuthGuard)
   @Get('overall')
-  async getOverallKpiSummary(@Req() req: any, @Query('filter') filter = 'this_month') {
+  async getOverallKpiSummary(
+    @Req() req: any,
+    @Query('filter') filter = 'this_month'
+  ) {
     const user = req.user;
     const orgCode = req.headers['org-code'] || '';
-    if(user.roles.includes(UserRole.SuperAdmin) || user.roles.includes(UserRole.SuperUser)) {
+
+    const roles = user.roles || [];
+
+    const isSuper =
+      roles.some(r => r === UserRole.SuperAdmin) ||
+      roles.some(r => r === UserRole.SuperUser) ||
+      roles.some(r => r === UserRole.SupportAdmin);
+
+    const isStoreAdmin =
+      roles.some(r => r === UserRole.StoreAdmin);
+
+    if (isSuper) {
       return this.dashboardService.getKpiSummary(user, filter, orgCode);
     }
-    else if(user.roles.includes(UserRole.StoreAdmin)) {
+
+    if (isStoreAdmin) {
       return this.dashboardService.getStoreAdminKpiSummary(user, filter, orgCode);
     }
-    else {
-      throw new ForbiddenException('You are not authorized to access this resource');
-    }
+
+    throw new ForbiddenException(
+      'You are not authorized to access this resource'
+    );
   }
 
 }

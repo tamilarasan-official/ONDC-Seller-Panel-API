@@ -7,7 +7,7 @@ import {
   forwardRef,
 } from '@nestjs/common';
 import { CreateOrderDto } from './dto/create-order.dto';
-import { PreparationTimeDto, UpdateOrderDto } from './dto/update-order.dto';
+import { PreparationTimeDto, UpdateOrderCancelDto, UpdateOrderDto } from './dto/update-order.dto';
 import { CartDto } from './dto/cart.dto';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Product } from 'src/products/entities/product.entity';
@@ -44,6 +44,41 @@ export class OrdersService {
   // Customer matching configuration
   private static readonly CUSTOMER_NAME_SIMILARITY_THRESHOLD = 0.8;
   private readonly logger = new Logger(OrdersService.name);
+
+  /**
+   * Normalize buyer_app_settlement_config to ensure string fields are strings
+   * This is needed because PostgreSQL JSONB can store numbers, but the seller API expects strings
+   */
+  private normalizeBuyerAppSettlementConfig(config: any): any {
+    if (!config) return config;
+
+    return {
+      ...config,
+      // Ensure string fields are strings (convert numbers/null to strings for API compatibility)
+      withholding_amount: config.withholding_amount !== undefined && config.withholding_amount !== null
+        ? String(config.withholding_amount)
+        : config.withholding_amount,
+      platform_fee: config.platform_fee !== undefined && config.platform_fee !== null
+        ? String(config.platform_fee)
+        : config.platform_fee,
+      platform_fee_tax: config.platform_fee_tax !== undefined && config.platform_fee_tax !== null
+        ? String(config.platform_fee_tax)
+        : config.platform_fee_tax,
+      platform_percent: config.platform_percent !== undefined && config.platform_percent !== null
+        ? String(config.platform_percent)
+        : config.platform_percent,
+      settlement_amount: config.settlement_amount !== undefined && config.settlement_amount !== null
+        ? String(config.settlement_amount)
+        : config.settlement_amount,
+      payment_gateway_charges: config.payment_gateway_charges !== undefined && config.payment_gateway_charges !== null
+        ? String(config.payment_gateway_charges)
+        : config.payment_gateway_charges,
+      payment_gateway_charges_percent: config.payment_gateway_charges_percent !== undefined && config.payment_gateway_charges_percent !== null
+        ? String(config.payment_gateway_charges_percent)
+        : config.payment_gateway_charges_percent,
+    };
+  }
+
   constructor(
     @InjectRepository(Product)
     private readonly productRepository: Repository<Product>,
@@ -208,9 +243,18 @@ export class OrdersService {
         createOrderDto.shipping
       );
 
+      const lastOrder = await queryRunner.manager
+        .createQueryBuilder(Order, "o")
+        .orderBy("o.id", "DESC")
+        .getOne();
+
+      const nextSerial = lastOrder ? lastOrder.id + 1 : 1;
+      const order_code = `ORD-${store.id}-${nextSerial}`;
+
       // Create order
       const order = queryRunner.manager.create(Order, {
         ...createOrderDto,
+        order_code,
         store,
         customer,
         shipping_address: shippingAddress,
@@ -234,6 +278,9 @@ export class OrdersService {
         discount_amount: 0,
         sub_total: 0,
         shipping_charge: createOrderDto.delivery_charge || 0,
+        platform_fee: createOrderDto.platform_charge || 0,
+        delivery_fee_tax: createOrderDto.delivery_fee_tax ?? 0,
+        platform_fee_tax: createOrderDto.platform_fee_tax ?? 0,
         tip_amount: createOrderDto.tip_amount || 0,
         cgst: 0,
         sgst: 0,
@@ -269,8 +316,9 @@ export class OrdersService {
         transaction_amount: createOrderDto.transaction_amount,
         currency: createOrderDto.currency,
         collected_by: createOrderDto.collected_by,
-        buyer_app_settlement_config: createOrderDto.buyer_app_settlement_config,
+        buyer_app_settlement_config: this.normalizeBuyerAppSettlementConfig(createOrderDto.buyer_app_settlement_config),
         instructions: createOrderDto?.instructions || '',
+        total_gross_amount: createOrderDto?.total_amount || 0,
       });
 
       await queryRunner.manager.save(order);
@@ -497,6 +545,7 @@ export class OrdersService {
       );
 
       const shippingCharge = createOrderDto.delivery_charge || 0;
+      const shippingChargeTax = createOrderDto.delivery_fee_tax || 0;
       const summary = orderItems.reduce(
         (acc, item) => {
           const {
@@ -544,7 +593,7 @@ export class OrdersService {
         },
       );
       const tipAmount = createOrderDto.tip_amount || 0;
-      summary.total_amount = Math.round((summary.total_amount + shippingCharge + tipAmount) * 100) / 100;
+      summary.total_amount = Math.round((summary.total_amount + shippingCharge + shippingChargeTax + tipAmount) * 100) / 100;
 
       // Check minimum purchase amount
       const minimumPurchaseAmount = Number(store.config.minimum_purchase_amount || 0);
@@ -566,6 +615,7 @@ export class OrdersService {
         sgst: summary.sgst,
         total_amount: summary.total_amount,
         shipping_charge: shippingCharge,
+        delivery_fee_tax: shippingChargeTax,
         tip_amount: tipAmount,
       });
 
@@ -577,117 +627,150 @@ export class OrdersService {
         where: { store: { id: store.id } },
       });
 
-      const haveSettlements = false; // not fully implemented yet
+      const haveSettlements = true; // Settlement feature enabled
       if (haveSettlements) {
 
         // Total customer payment (gross amount to be split)
-        const totalCustomerPayment = Number(savedOrder.total_amount);
+        const totalCustomerPayment = parseFloat(Number(savedOrder.total_amount).toFixed(2));
 
         // Extract delivery charges from total (GST inclusive)
-        const deliveryChargesInclusive = Number(savedOrder.shipping_charge || 0);
+        const deliveryChargesInclusive = parseFloat(Number(savedOrder.shipping_charge || 0).toFixed(2));
 
-        // Calculate delivery charges excluding GST (GST inclusive to exclusive conversion)
-        const deliveryGstRate = 18; // 18% GST rate
-        const deliveryCharges = deliveryChargesInclusive / (1 + deliveryGstRate / 100);
-        const deliveryGst = deliveryChargesInclusive - deliveryCharges;
+        // Extract platform fee and taxes directly from order table
+        const platformFee = parseFloat(Number(savedOrder.platform_fee || 0).toFixed(2));
+        const platformFeeTax = parseFloat(Number(savedOrder.platform_fee_tax || 0).toFixed(2));
+        const deliveryFeeTax = parseFloat(Number(savedOrder.delivery_fee_tax || 0).toFixed(2));
 
-        // Product value (excluding delivery charges)
-        const productValue = totalCustomerPayment - deliveryChargesInclusive;
+        // Product subtotal (tax-free product value) - this is the base for commission calculation
+        const productSubtotal = parseFloat(Number(savedOrder.sub_total || 0).toFixed(2));
+        // Product GST (CGST + SGST) - stored separately
+        const productGst = parseFloat(Number(savedOrder.tax_amount || 0).toFixed(2));
 
         const commissionRate = Number(storeConfig?.order_commission_percentage ?? 0);
 
-        // Calculate platform commission (8% of product value)
-        const platformCommission = (productValue * commissionRate) / 100;
+        // Calculate platform commission on tax-free product subtotal (8% of subtotal)
+        const platformCommission = parseFloat(((productSubtotal * commissionRate) / 100).toFixed(2));
 
         // Calculate GST on commission (18% tax on commission)
-        const commissionGst = (platformCommission * 18) / 100;
+        const commissionGst = parseFloat(((platformCommission * 18) / 100).toFixed(2));
 
-        // Calculate TCS (1% Tax Collected at Source on product value)
-        const tcs = (productValue * 1) / 100;
+        // Calculate TCS (1% Tax Collected at Source on tax-free product subtotal)
+        const tcs = parseFloat(((productSubtotal * 1) / 100).toFixed(2));
 
-        // Calculate ONDC Buyer App Finder Fee (if applicable)
+        // Calculate ONDC Buyer App Finder Fee (if applicable) - on tax-free subtotal
         let buyerAppFinderFee = 0;
         if (savedOrder.buyer_app_settlement_config && savedOrder.buyer_app_settlement_config.buyer_app_finder_fee_type === 'percent') {
-          buyerAppFinderFee = (productValue * parseFloat(savedOrder.buyer_app_settlement_config.buyer_app_finder_fee_amount)) / 100;
+          buyerAppFinderFee = parseFloat(((productSubtotal * parseFloat(savedOrder.buyer_app_settlement_config.buyer_app_finder_fee_amount)) / 100).toFixed(2));
         }
 
         // Payment gateway charges (1.5% of total customer payment) if payment method is not cash or cod
         const paymentGatewayRate = isCODPayment ? 0 : 1.5;
-        const paymentGatewayCharges = (totalCustomerPayment * paymentGatewayRate) / 100;
-        const paymentGatewayGst = (paymentGatewayCharges * 18) / 100;
+        const paymentGatewayCharges = parseFloat(((totalCustomerPayment * paymentGatewayRate) / 100).toFixed(2));
+        const paymentGatewayGst = parseFloat(((paymentGatewayCharges * 18) / 100).toFixed(2));
 
-        // Store charges (processing fee)
-        const storeCharges = 0; // Can be configured per store
+        // Store Settlement Calculation
+        // commission_amount = platformCommission
+        // tax_amount = commissionGst (18% of commission)
+        // tcs_amount = tcs (1% of subtotal)
+        // net_payout = subtotal - commission_amount - tax_amount - tcs_amount
+        const storeNetPayout = parseFloat((productSubtotal - platformCommission - commissionGst - tcs).toFixed(2));
 
-        // Government dues calculation
-        const productGst = Number(savedOrder.tax_amount || 0); // Fetch from order.tax_amount
-        const totalGst = productGst + commissionGst + deliveryGst + paymentGatewayGst;
-        const totalTcs = tcs;
-        const totalGovernmentDues = totalGst + totalTcs;
+        // Platform Settlement Calculation
+        // Platform charges = Payment Gateway Fee + Payment Gateway GST (only)
+        const platformCharges = parseFloat((
+          paymentGatewayCharges +
+          paymentGatewayGst
+        ).toFixed(2));
 
-        // Seller net settlement calculation
-        const sellerTotalDeductions = platformCommission + commissionGst + tcs;
-        const sellerNetSettlement = productValue - sellerTotalDeductions;
+        // Platform earnings base = Platform Commission + Platform Fee
+        const platformEarningsBase = parseFloat((platformCommission + platformFee).toFixed(2));
+        // Platform net payout = Platform Earnings Base - Payment Gateway Charges
+        const platformNetEarnings = parseFloat((platformEarningsBase - platformCharges).toFixed(2));
 
-        // Platform net earnings calculation (excluding delivery charges - handled by logistics)
-        const platformNetEarnings = platformCommission - paymentGatewayCharges - totalGovernmentDues;
+        // TCS amount (used in settlements)
+        const totalTcs = parseFloat(tcs.toFixed(2));
 
         // Create multiple settlement records - one for each settlement type
 
-        // 1. Buyer App Settlement (if buyer app finder fee exists)
-        if (buyerAppFinderFee > 0) {
+        // 1. Buyer App Settlement (if buyer_app_settlement_config exists)
+        if (savedOrder.buyer_app_settlement_config &&
+          savedOrder.buyer_app_settlement_config.platform_fee &&
+          savedOrder.buyer_app_settlement_config.settlement_amount) {
+          const buyerCommissionAmount = parseFloat(parseFloat(savedOrder.buyer_app_settlement_config.platform_fee).toFixed(2));
+          const buyerTaxAmount = parseFloat((savedOrder.buyer_app_settlement_config.buyer_app_charges_tax || 0).toFixed(2));
+          const buyerSettlementAmount = parseFloat(parseFloat(savedOrder.buyer_app_settlement_config.settlement_amount).toFixed(2));
+
           const buyerAppSettlement = queryRunner.manager.create(OrderSettlement, {
             order: savedOrder,
             payment_type: savedOrder.payment_method,
             settled_by_type: SettledByType.BUYER,
-            gross: totalCustomerPayment, // Total customer payment
-            charges: buyerAppFinderFee, // Buyer app finder fee
-            net_payout: buyerAppFinderFee, // Buyer app receives this amount
-            tcs_amount: 0, // No TCS on buyer app fee
+            gross: parseFloat(savedOrder.total_amount?.toString() || totalCustomerPayment.toString()),
+            commission_amount: buyerCommissionAmount,
+            tax_amount: buyerTaxAmount,
+            net_payout: buyerSettlementAmount,
+            tcs_amount: 0,
             settled_by: SettledByType.BUYER,
             settled_status: isCODPayment ? 'pending' : 'completed',
           });
           await queryRunner.manager.save(buyerAppSettlement);
         }
 
-        const storeGross = totalCustomerPayment - deliveryChargesInclusive - buyerAppFinderFee - paymentGatewayCharges;
         // 2. Store Settlement (Product Owner)
+        // commission_amount = platformCommission
+        // tax_amount = commissionGst (18% of commission)
+        // tcs_amount = tcs (1% of subtotal)
+        // net_payout = subtotal - commission_amount - tax_amount - tcs_amount
+        // gross = order.total_amount
         const storeSettlement = queryRunner.manager.create(OrderSettlement, {
           order: savedOrder,
           payment_type: savedOrder.payment_method,
           settled_by_type: SettledByType.STORE, // Store who owns the product
-          gross: totalCustomerPayment, // Total customer payment
-          charges: sellerTotalDeductions, // Platform commission + GST + TCS
-          net_payout: sellerNetSettlement, // Store receives this amount
-          tcs_amount: tcs,
+          gross: parseFloat(savedOrder.total_amount?.toString() || totalCustomerPayment.toString()),
+          commission_amount: platformCommission,
+          tax_amount: commissionGst,
+          net_payout: storeNetPayout, // Product Subtotal - Platform Commission - Commission GST - TCS
+          tcs_amount: totalTcs,
           settled_by: SettledByType.SELLER,
           settled_status: 'pending',
         });
         await queryRunner.manager.save(storeSettlement);
 
         // 3. Logistics Settlement (Delivery provider)
+        // commission_amount = order.shipping_charge
+        // tax_amount = order.delivery_fee_tax
+        // tcs_amount = 0
+        // net_payout = order.shipping_charge (same as commission_amount)
+        // gross = order.total_amount
         const logisticsSettlement = queryRunner.manager.create(OrderSettlement, {
           order: savedOrder,
           payment_type: savedOrder.payment_method,
           settled_by_type: SettledByType.LOGISTICS, // Logistics provider
-          gross: totalCustomerPayment, // Total customer payment
-          charges: deliveryGst, // GST on delivery charges (handled by logistics)
-          net_payout: deliveryCharges, // Logistics receives base delivery amount (excluding GST)
+          gross: parseFloat(savedOrder.total_amount?.toString() || totalCustomerPayment.toString()),
+          commission_amount: deliveryChargesInclusive,
+          tax_amount: parseFloat(deliveryFeeTax.toFixed(2)),
+          net_payout: deliveryChargesInclusive, // Logistics receives shipping charge
           tcs_amount: 0, // No TCS on logistics
           settled_by: SettledByType.LOGISTICS,
           settled_status: 'pending',
         });
         await queryRunner.manager.save(logisticsSettlement);
 
-        // 4. Platform Settlement (Tazty/Valar earnings - handles government dues)
+        // 4. SELLER Settlement (Platform/Tazty/Valar earnings)
+        // commission_amount = platformCommission
+        // tax_amount = commissionGst (18% of commission)
+        // tcs_amount = tcs (1% of subtotal)
+        // net_payout = commission_amount (only commission, no deductions)
+        // gross = order.total_amount
+        const sellerNetPayout = parseFloat(platformCommission.toFixed(2));
         const platformSettlement = queryRunner.manager.create(OrderSettlement, {
           order: savedOrder,
           payment_type: savedOrder.payment_method,
           settled_by_type: SettledByType.SELLER, // Tazty/Valar platform
-          gross: totalCustomerPayment, // Total customer payment
-          charges: paymentGatewayCharges + paymentGatewayGst + totalGovernmentDues, // Payment gateway + government dues
-          net_payout: platformNetEarnings, // Platform net earnings (after government dues)
-          tcs_amount: totalTcs, // TCS handled by platform
+          gross: parseFloat(savedOrder.total_amount?.toString() || totalCustomerPayment.toString()),
+          commission_amount: platformCommission,
+          tax_amount: commissionGst,
+          net_payout: sellerNetPayout, // Platform Commission (only commission, no deductions)
+          tcs_amount: totalTcs,
           settled_by: SettledByType.SELLER,
           settled_status: 'pending',
         });
@@ -802,7 +885,8 @@ export class OrdersService {
       .leftJoinAndSelect('order_items.product', 'order_product')
       .leftJoinAndSelect('order.store', 'store')
       .leftJoinAndSelect('store.config', 'store_config')
-
+      .leftJoinAndSelect('store.address', 'store_address')
+      .leftJoinAndSelect('order.invoices', 'invoice');
 
     if (storeId) {
       query.andWhere('order.storeId = :storeId', { storeId: storeId });
@@ -824,14 +908,45 @@ export class OrdersService {
       });
     }
 
-    if (filters?.search) {
-      const search = `%${filters.search.toLowerCase()}%`;
+    if (filters?.search && filters.search.length) {
+      const terms = Array.isArray(filters.search)
+        ? filters.search
+        : [filters.search];
+
+      terms.forEach((term, index) => {
+        const search = `%${term.toLowerCase()}%`;
+
+        query.andWhere(
+          `(
+        LOWER(CAST(order.order_code AS TEXT)) LIKE :search${index}
+        OR LOWER(customer.name) LIKE :search${index}
+        OR LOWER(COALESCE(customer.phone, '')) LIKE :search${index}
+        OR LOWER(store.name) LIKE :search${index}
+        OR LOWER(order.payment_method) LIKE :search${index}
+        OR LOWER(order.external_order_id) LIKE :search${index}
+        OR LOWER(order.status) LIKE :search${index}
+      )`,
+          { [`search${index}`]: search },
+        );
+      });
+    }
+
+    if (filters?.date_range) {
+      const { start, end } = this.getDateRange(filters.date_range);
+
+      query.andWhere("order.created_at BETWEEN :start AND :end", {
+        start,
+        end,
+      });
+    }
+
+    if (filters?.payment_status) {
       query.andWhere(
-        `(LOWER(CAST(order.order_code AS TEXT)) LIKE :search OR
-      LOWER(customer.name) LIKE :search OR
-      LOWER(order.payment_method) LIKE :search OR
-      LOWER(order.status) LIKE :search)`,
-        { search },
+        'invoice.payment_status = :paymentStatus AND invoice.type = :invoiceType',
+        {
+          paymentStatus: filters.payment_status,
+          invoiceType: 'cancel',
+        },
       );
     }
 
@@ -852,14 +967,6 @@ export class OrdersService {
     }
 
     const orderList = DtoFactory.orderListDtoArray(orders);
-
-    orderList.forEach((order) => {
-      const deliveryChargeType = order.store?.config?.delivery_charge_type;
-
-      if (deliveryChargeType !== 1) {
-        order.shipping_charge = 0;
-      }
-    });
 
     return new ResponseDto(true, 'Orders retrieved successfully', 200, {
       orders: orderList,
@@ -1280,7 +1387,7 @@ export class OrdersService {
       else if (generateInvoiceDto.type === 'cancel') {
         const invoice = invoiceResponse.data.invoice;
         const cancelReason = invoice.cancel_reason;
-        await this.invoiceService.pushOrderStatusToBuyer(order.external_order_id, { status: 'cancelled', cancel_reason:cancelReason });
+        await this.invoiceService.pushOrderStatusToBuyer(order.external_order_id, { status: 'cancelled', cancel_reason: cancelReason });
       }
     }
 
@@ -1626,7 +1733,7 @@ export class OrdersService {
 
       // Find order by external_order_id
       const order = await this.orderRepository.findOne({
-        where: { id: external_ref, order_through: 'tazty' }
+        where: { order_code: external_ref, order_through: 'tazty' }
       });
 
       if (!order) {
@@ -1710,6 +1817,7 @@ export class OrdersService {
   }
 
   async deliveryPartnerRiderStatus(deliveryPartnerRiderStatusDto: any) {
+    console.log('deliveryPartnerRiderStatusDto: ', deliveryPartnerRiderStatusDto);
     try {
       const {
         order_id: delivery_reference_id,
@@ -1723,6 +1831,7 @@ export class OrdersService {
         pickup_code,
         delivery_code
       } = deliveryPartnerRiderStatusDto.data;
+      console.log('deliveryPartnerRiderStatusDto.data: ', deliveryPartnerRiderStatusDto.data);
 
       this.logger.log('Delivery partner rider status Initiated');
 
@@ -1734,7 +1843,7 @@ export class OrdersService {
 
 
       const order = await this.orderRepository.findOne({
-        where: { id: external_ref, order_through: 'tazty' },
+        where: { order_code: external_ref, order_through: 'tazty' },
         relations: ['invoices', 'store'],
       });
 
@@ -1783,6 +1892,7 @@ export class OrdersService {
 
       if (status) {
         const mappedStatus = statusMapping[status];
+        console.log('mappedStatus: ', mappedStatus);
 
         const updatedInvoice = await this.invoiceService.updateInvoiceStatus(invoice.id, { status: mappedStatus });
 
@@ -1807,4 +1917,99 @@ export class OrdersService {
     }
   }
 
+  async cancelByOrder(dto: UpdateOrderCancelDto) {
+    const { external_order_id, cancel_code } = dto;
+
+    const order = await this.orderRepository.findOne({
+      where: { external_order_id },
+      relations: ['order_items', 'invoices'],
+    });
+
+    if (!order) {
+      return new ResponseDto(false, 'Order not found', 404);
+    }
+
+    if (order.status !== 'billed') {
+      return new ResponseDto(
+        false,
+        `Order cannot be cancelled in ${order.status} state`,
+        400,
+      );
+    }
+
+    let cancelReasonId: number | undefined;
+
+    if (cancel_code) {
+      const cancelReason = await this.orderCancelReasonRepository.findOne({
+        where: { code: cancel_code },
+      });
+
+      if (!cancelReason) {
+        return new ResponseDto(false, 'Invalid cancel reason', 400);
+      }
+
+      cancelReasonId = cancelReason.id;
+    }
+
+    const generatedCancelInvoice = await this.invoiceService.generate({
+      order_id: order.id,
+      type: 'cancel',
+      cancel_reason_id: cancelReasonId,
+      cancel_entire_order: true,
+      items: [],
+      preparation_time: order.preparation_time,
+    });
+
+    order.status = 'cancelled';
+
+    for (const item of order.order_items) {
+      item.cancelled_quantity = item.quantity;
+    }
+
+    await this.orderRepository.save(order);
+
+    return new ResponseDto(
+      true,
+      'Invoice cancelled successfully',
+      200,
+      {
+        order,
+        generated_cancel_invoice: generatedCancelInvoice,
+      },
+    );
+  }
+
+  private getDateRange(range: string) {
+    const now = new Date();
+    const start = new Date();
+    const end = new Date();
+
+    switch (range) {
+
+      case "today":
+        start.setHours(0, 0, 0, 0);
+        end.setHours(23, 59, 59, 999);
+        break;
+
+      case "this_week":
+        const day = now.getDay(); // 0 = Sun
+        const diff = now.getDate() - day + (day === 0 ? -6 : 1); // Monday start
+        start.setDate(diff);
+        start.setHours(0, 0, 0, 0);
+
+        end.setDate(diff + 6);
+        end.setHours(23, 59, 59, 999);
+        break;
+
+      case "this_month":
+        start.setDate(1);
+        start.setHours(0, 0, 0, 0);
+
+        end.setMonth(end.getMonth() + 1, 0); // last day of month
+        end.setHours(23, 59, 59, 999);
+        break;
+    }
+
+    return { start, end };
+  }
 }
