@@ -693,13 +693,13 @@ export class OrdersService {
         // Create multiple settlement records - one for each settlement type
 
         // 1. Buyer App Settlement (if buyer_app_settlement_config exists)
-        if (savedOrder.buyer_app_settlement_config && 
-            savedOrder.buyer_app_settlement_config.platform_fee && 
-            savedOrder.buyer_app_settlement_config.settlement_amount) {
+        if (savedOrder.buyer_app_settlement_config &&
+          savedOrder.buyer_app_settlement_config.platform_fee &&
+          savedOrder.buyer_app_settlement_config.settlement_amount) {
           const buyerCommissionAmount = parseFloat(parseFloat(savedOrder.buyer_app_settlement_config.platform_fee).toFixed(2));
           const buyerTaxAmount = parseFloat((savedOrder.buyer_app_settlement_config.buyer_app_charges_tax || 0).toFixed(2));
           const buyerSettlementAmount = parseFloat(parseFloat(savedOrder.buyer_app_settlement_config.settlement_amount).toFixed(2));
-          
+
           const buyerAppSettlement = queryRunner.manager.create(OrderSettlement, {
             order: savedOrder,
             payment_type: savedOrder.payment_method,
@@ -941,9 +941,13 @@ export class OrdersService {
     }
 
     if (filters?.payment_status) {
-      query.andWhere('invoice.payment_status = :paymentStatus', {
-        paymentStatus: filters.payment_status,
-      });
+      query.andWhere(
+        'invoice.payment_status = :paymentStatus AND invoice.type = :invoiceType',
+        {
+          paymentStatus: filters.payment_status,
+          invoiceType: 'cancel',
+        },
+      );
     }
 
     query.skip((page - 1) * limit).take(limit);
