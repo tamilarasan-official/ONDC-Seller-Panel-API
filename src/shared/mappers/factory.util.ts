@@ -631,16 +631,21 @@ export class DtoFactory {
       const deliveryFeeTax = parseFloat(Number(dto.delivery_fee_tax || 0).toFixed(2));
       const tipAmount = parseFloat(Number(dto.tip_amount || 0).toFixed(2));
       const shippingChargeTotal = shippingCharge + deliveryFeeTax + tipAmount;
-      if (!isOverall && deliveryChargeType !== 1) {
+
+      console.log('isOverall: ', isOverall);
+      console.log('deliveryChargeType: ', deliveryChargeType);
+      console.log('shippingChargeTotal: ', shippingChargeTotal);
+      if (isOverall === false && deliveryChargeType !== 1) {
+        console.log('inside if');
+        console.log('dto.total_amount: ', dto.total_amount);
+        console.log('shippingChargeTotal: ', shippingChargeTotal);
         const orderTotal = parseFloat(Number(dto.total_amount || 0).toFixed(2)) - shippingChargeTotal;
         dto.shipping_charge = 0.00;
         dto.delivery_fee_tax = 0.00;
         dto.tip_amount = 0.00;
         dto.total_amount = orderTotal;
-      } else {
-        const orderTotal = parseFloat(Number(dto.total_amount || 0).toFixed(2)) + shippingChargeTotal;
-        dto.total_amount = orderTotal;
-      }
+        console.log('dto.total_amount: ', dto.total_amount);
+      } 
       return dto;
     }));
   }
