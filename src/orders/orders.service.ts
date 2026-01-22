@@ -675,19 +675,31 @@ export class OrdersService {
         // net_payout = subtotal - commission_amount - tax_amount - tcs_amount
         const storeNetPayout = parseFloat((productSubtotal - platformCommission - commissionGst - tcs).toFixed(2));
 
+        // Platform Settlement Calculation
+        // Platform charges = Payment Gateway Fee + Payment Gateway GST (only)
+        const platformCharges = parseFloat((
+          paymentGatewayCharges +
+          paymentGatewayGst
+        ).toFixed(2));
+
+        // Platform earnings base = Platform Commission + Platform Fee
+        const platformEarningsBase = parseFloat((platformCommission + platformFee).toFixed(2));
+        // Platform net payout = Platform Earnings Base - Payment Gateway Charges
+        const platformNetEarnings = parseFloat((platformEarningsBase - platformCharges).toFixed(2));
+
         // TCS amount (used in settlements)
         const totalTcs = parseFloat(tcs.toFixed(2));
 
         // Create multiple settlement records - one for each settlement type
 
         // 1. Buyer App Settlement (if buyer_app_settlement_config exists)
-        if (savedOrder.buyer_app_settlement_config && 
-            savedOrder.buyer_app_settlement_config.platform_fee && 
-            savedOrder.buyer_app_settlement_config.settlement_amount) {
+        if (savedOrder.buyer_app_settlement_config &&
+          savedOrder.buyer_app_settlement_config.platform_fee &&
+          savedOrder.buyer_app_settlement_config.settlement_amount) {
           const buyerCommissionAmount = parseFloat(parseFloat(savedOrder.buyer_app_settlement_config.platform_fee).toFixed(2));
           const buyerTaxAmount = parseFloat((savedOrder.buyer_app_settlement_config.buyer_app_charges_tax || 0).toFixed(2));
           const buyerSettlementAmount = parseFloat(parseFloat(savedOrder.buyer_app_settlement_config.settlement_amount).toFixed(2));
-          
+
           const buyerAppSettlement = queryRunner.manager.create(OrderSettlement, {
             order: savedOrder,
             payment_type: savedOrder.payment_method,
@@ -874,7 +886,7 @@ export class OrdersService {
       .leftJoinAndSelect('order.store', 'store')
       .leftJoinAndSelect('store.config', 'store_config')
       .leftJoinAndSelect('store.address', 'store_address')
-
+      .leftJoinAndSelect('order.invoices', 'invoice');
 
     if (storeId) {
       query.andWhere('order.storeId = :storeId', { storeId: storeId });
@@ -926,6 +938,16 @@ export class OrdersService {
         start,
         end,
       });
+    }
+
+    if (filters?.payment_status) {
+      query.andWhere(
+        'invoice.payment_status = :paymentStatus AND invoice.type = :invoiceType',
+        {
+          paymentStatus: filters.payment_status,
+          invoiceType: 'cancel',
+        },
+      );
     }
 
     query.skip((page - 1) * limit).take(limit);
