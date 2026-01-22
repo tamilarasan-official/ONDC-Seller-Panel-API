@@ -518,7 +518,7 @@ export class OndcService {
     });
 
     const orderPayload = DtoFactory.orderDto(order);
-    const invoicesPayload = await DtoFactory.invoiceDtoArray(invoices);
+    const invoicesPayload = await DtoFactory.invoiceDtoArray(invoices, false);
     const auditTrailPayload = DtoFactory.auditLogDtoArray(auditTrail);
 
     return new ResponseDto(true, 'Order details fetched successfully', 200, {

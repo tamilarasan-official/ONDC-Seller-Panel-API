@@ -116,9 +116,9 @@ export class InvoicesController {
   }
 
   @Get('order/:orderid')
-  async getInvoicesByOrderId(@Param('orderid') orderId: number) {
+  async getInvoicesByOrderId(@Param('orderid') orderId: number, @Param('isOverall') isOverall?: boolean) {
     console.log('orderId: ', orderId);
-    return this.invoicesService.findByOrderId(orderId);
+    return this.invoicesService.findByOrderId(orderId, isOverall);
   }
 
   @Get('pdf/:invoiceid/download')

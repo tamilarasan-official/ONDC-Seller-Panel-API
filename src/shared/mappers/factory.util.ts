@@ -622,6 +622,7 @@ export class DtoFactory {
 
   static async invoiceDtoArray(
     invoices: Invoice[],
+    isOverall?: boolean,
   ): Promise<InvoiceResponseDto[]> {
     return Promise.all(invoices.map(async (invoice) => {
       const dto = await this.invoiceDto(invoice);
@@ -630,7 +631,7 @@ export class DtoFactory {
       const deliveryFeeTax = parseFloat(Number(dto.delivery_fee_tax || 0).toFixed(2));
       const tipAmount = parseFloat(Number(dto.tip_amount || 0).toFixed(2));
       const shippingChargeTotal = shippingCharge + deliveryFeeTax + tipAmount;
-      if (deliveryChargeType !== 1) {
+      if (!isOverall && deliveryChargeType !== 1) {
         const orderTotal = parseFloat(Number(dto.total_amount || 0).toFixed(2)) - shippingChargeTotal;
         dto.shipping_charge = 0.00;
         dto.delivery_fee_tax = 0.00;

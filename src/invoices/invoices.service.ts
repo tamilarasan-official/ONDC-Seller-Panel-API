@@ -1716,7 +1716,7 @@ export class InvoicesService {
     return { product, variant, addon };
   }
 
-  async findByOrderId(orderId: number) {
+  async findByOrderId(orderId: number, isOverall?: boolean) {
     const invoice = await this.invoiceRepository
       .createQueryBuilder('invoice')
       .leftJoinAndSelect('invoice.order', 'order')
@@ -1743,7 +1743,7 @@ export class InvoicesService {
       return new ResponseDto(false, 'Invoice not found', 404);
     }
 
-    const result = await DtoFactory.invoiceDtoArray(invoice);
+    const result = await DtoFactory.invoiceDtoArray(invoice, isOverall ?? false);
 
     return new ResponseDto(true, 'Invoice retrieved successfully', 200, result);
   }
