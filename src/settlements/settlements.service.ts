@@ -14,7 +14,10 @@ import { StoreSettlementDetail } from './entities/store-settlement-details.entit
 import { StoreSettlement } from './entities/store-settlement.entity';
 import { PdfService } from 'src/shared/utils/pdf.service';
 import * as path from 'path';
-import { OrderSettlement } from './entities/order-settlement.entity';
+import { OrderSettlement, SettledByType } from './entities/order-settlement.entity';
+import { MailService } from 'src/shared/mail.service';
+import * as XLSX from 'xlsx-js-style';
+import * as fs from 'fs/promises';
 
 @Injectable()
 export class SettlementsService {
@@ -42,6 +45,8 @@ export class SettlementsService {
 
     @InjectRepository(OrderSettlement)
     private readonly orderSettlementRepository: Repository<OrderSettlement>,
+
+    private readonly mailService: MailService,
   ) { }
 
   async create(createSettlementDto: CreateSettlementDto) {
@@ -161,17 +166,17 @@ export class SettlementsService {
           .addSelect('al.updated_at', 'completed_at')
           .from(AuditLog, 'al')
           .where('al.type = :type', { type: 'order' })
-          .andWhere('al.status IN (:...status)'),
+          .andWhere('al.status IN (:...status)', { status: ['completed', 'cancelled'] }),
         'completed_orders_log',
         'completed_orders_log.order_id = o.id'
       )
-      .where('o.status IN (:...status)')
+      .where('o.status IN (:...status)', { status: ['completed', 'cancelled'] })
 
     const settledOrdersSubQuery = mainQB.subQuery()
       .select('1')
       .from('order_settlement', 'os')
       .where('os.orderId = o.id')
-      .andWhere('os.settled_status = :settledStatus')
+      .andWhere('os.settlement_status = :settledStatus')
       .getQuery();
 
     if (storeId) {
@@ -184,6 +189,7 @@ export class SettlementsService {
       .innerJoin('audit_log', 'al_sub', 'al_sub.order_id = oi_sub.order_id')
       .where('oi_sub.order_id = o.id')
       .andWhere('oi_sub.return_window IS NOT NULL')
+      .andWhere('oi_sub.return_window > 0')
       .andWhere('al_sub.type = :type')
       .andWhere('al_sub.status IN (:...status)')
       .andWhere(`al_sub.updated_at + (oi_sub.return_window * interval '1 day') > NOW()`)
@@ -206,9 +212,25 @@ export class SettlementsService {
       .innerJoin('audit_log', 'al_inv', 'al_inv.invoice_id = inv.id')
       .where('inv.order_id = o.id')
       .andWhere('ii.return_window IS NOT NULL')
+      .andWhere('ii.return_window > 0')
       .andWhere('al_inv.type = :invoiceType')
       .andWhere('al_inv.status IN (:...badStatuses)')
       .andWhere(`al_inv.updated_at + (ii.return_window * interval '1 day') > NOW()`)
+      .getQuery();
+
+    // ✅ NEW LOGIC: Only include orders with pending order_settlement records
+    const pendingOrderSettlementSubQuery = mainQB.subQuery()
+      .select('1')
+      .from('order_settlement', 'os_pending')
+      .where('os_pending.orderId = o.id')
+      .andWhere('os_pending.settlement_status = :pendingStatus')
+      .getQuery();
+
+    // Exclude orders already in settlement drafts/batches
+    const ordersInSettlementSubQuery = mainQB.subQuery()
+      .select('1')
+      .from('store_settlement_detail', 'ssd')
+      .where('ssd.orderId = o.id')
       .getQuery();
 
     mainQB
@@ -216,31 +238,67 @@ export class SettlementsService {
       .andWhere(`NOT EXISTS (${returnWindowSubQuery})`)
       .andWhere(`NOT EXISTS (${invoiceStatusSubQuery})`)
       .andWhere(`NOT EXISTS (${settledOrdersSubQuery})`)
+      .andWhere(`NOT EXISTS (${ordersInSettlementSubQuery})`)
+      .andWhere(`EXISTS (${pendingOrderSettlementSubQuery})`)
       .setParameters({
         type: 'order',
         status: ['completed', 'cancelled'],
         invoiceType: 'invoice',
         badStatuses: ['rejected', 'return-delivered', 'liquidated'],
         settledStatus: 'settled',
+        pendingStatus: 'pending',
       });
 
-    const orderRows: any[] = await mainQB
+    const finalQuery = mainQB
       .select([
         'o.id AS order_id',
+        'o.order_code AS order_code',
+        'o.external_order_id AS external_order_id',
         'o.status AS order_status',
         'o.total_amount AS total_amount',
+        'o.total_gross_amount AS total_gross_amount',
+        'o.sub_total AS sub_total',
+        'o.tax_amount AS tax_amount',
         'o.payment_method AS payment_method',
         'o.created_at AS order_created_at',
         'o."storeId" AS store_id',
+        'o.shipping_charge AS shipping_charge',
+        'o.tip_amount AS tip_amount',
+        'o.platform_fee AS platform_fee',
+        'o.platform_fee_tax AS platform_fee_tax',
+        'o.delivery_fee_tax AS delivery_fee_tax',
+        'o.order_through AS order_through',
+        'o.buyer_app_settlement_config AS buyer_app_settlement_config',
         'oi.total_price AS item_amount',
-      ])
-      .getRawMany();
+      ]);
+
+    // Debug: Log the SQL query
+    console.log('🔍 ELIGIBLE ORDERS SQL:', finalQuery.getSql());
+    console.log('🔍 PARAMETERS:', finalQuery.getParameters());
+
+    const orderRows: any[] = await finalQuery.getRawMany();
+
+    console.log(`🔍 FOUND ${orderRows.length} eligible orders:`, orderRows.map(r => r.order_id));
 
     if (orderRows.length === 0) {
       return new ResponseDto(true, 'No eligible orders found', 200, { settlements: [] });
     }
 
     const eligibleOrderIds = [...new Set(orderRows.map(o => o.order_id))];
+
+    // Fetch order_settlement records for store settlements
+    const orderSettlements = await this.orderSettlementRepository.find({
+      where: {
+        order: { id: In(eligibleOrderIds) },
+        settled_by_type: SettledByType.STORE,
+      },
+      relations: ['order'],
+    });
+
+    // Create a map of orderId -> order_settlement for quick lookup
+    const orderSettlementMap = new Map(
+      orderSettlements.map((os) => [os.order.id, os])
+    );
 
     const invoiceQB = this.invoiceRepository
       .createQueryBuilder('inv')
@@ -256,9 +314,19 @@ export class SettlementsService {
         'inv.status AS status',
         'inv.created_at AS created_at',
         'inv.order_id AS order_id',
+        'o.order_code AS order_code',
+        'o.external_order_id AS external_order_id',
         'o.total_amount AS total_amount',
+        'o.total_gross_amount AS total_gross_amount',
         'o.payment_method AS payment_method',
         'o."storeId" AS store_id',
+        'o.shipping_charge AS shipping_charge',
+        'o.tip_amount AS tip_amount',
+        'o.platform_fee AS platform_fee',
+        'o.platform_fee_tax AS platform_fee_tax',
+        'o.delivery_fee_tax AS delivery_fee_tax',
+        'o.order_through AS order_through',
+        'o.buyer_app_settlement_config AS buyer_app_settlement_config',
       ]);
 
     const returnedInvoiceItems = await this.invoiceItemRepository
@@ -287,14 +355,132 @@ export class SettlementsService {
 
     const invoiceRows: any[] = await invoiceQB.getRawMany();
 
+    // Fetch store configs for all stores in the orders
+    const storeIds = [...new Set(orderRows.map(o => o.store_id).filter(Boolean))];
+    const stores = await this.storeRepository.find({
+      where: { id: In(storeIds) },
+      relations: ['config'],
+    });
+    const storeConfigMap = new Map(stores.map(s => [s.id, s.config?.order_commission_percentage ?? 8]));
+
+    // Helper function to calculate settlement breakdown
+    const calculateBreakdown = (orderData: any) => {
+      console.log('📊 calculateBreakdown called for order:', orderData.order_id, orderData);
+
+      // Check if order is cancelled - if so, return all zeros
+      const isCancelled = orderData.order_status === 'cancelled' || orderData.status === 'cancelled';
+      if (isCancelled) {
+        console.log('🚫 Order is cancelled - returning all zero amounts');
+        return {
+          productValue: 0,
+          deliveryCharge: 0,
+          deliveryGst: 0,
+          tipAmount: 0,
+          platformCommission: 0,
+          commissionGst: 0,
+          tcs: 0,
+          paymentGateway: 0,
+          paymentGatewayGst: 0,
+          buyerAppFee: 0,
+          settlementAmount: 0,
+        };
+      }
+
+      const totalCustomerPayment = parseFloat(orderData.total_amount || '0');
+      const deliveryChargesInclusive = parseFloat(orderData.shipping_charge || '0');
+      const tipAmount = parseFloat(orderData.tip_amount || '0');
+      // Product subtotal (tax-free product value) - base for commission calculation
+      const productSubtotal = parseFloat(orderData.sub_total || '0');
+      // Product GST (CGST + SGST) - stored separately
+      const productGst = parseFloat(orderData.tax_amount || '0');
+      const isCODPayment = orderData.payment_method === 'cash' || orderData.payment_method === 'cod';
+
+      console.log('💰 Calculation inputs:', {
+        totalCustomerPayment,
+        productSubtotal,
+        productGst,
+        deliveryChargesInclusive,
+        tipAmount,
+        isCODPayment
+      });
+
+      // Calculate delivery charges excluding GST
+      const deliveryCharges = deliveryChargesInclusive / 1.18;
+      const deliveryGst = deliveryChargesInclusive - deliveryCharges;
+
+      // Platform commission from store config (default 8% if no store config)
+      // Commission calculated on tax-free product subtotal
+      const commissionRate = storeConfigMap.get(orderData.store_id) ?? 8;
+      const platformCommission = (productSubtotal * commissionRate) / 100;
+
+      // Commission GST (18% on commission)
+      const commissionGst = (platformCommission * 18) / 100;
+
+      // TCS (1% of tax-free product subtotal)
+      const tcs = (productSubtotal * 1) / 100;
+
+      // ONDC Buyer App Finder Fee (if applicable) - on tax-free subtotal
+      let buyerAppFee = 0;
+      if (orderData.buyer_app_settlement_config &&
+          orderData.buyer_app_settlement_config.buyer_app_finder_fee_type === 'percent') {
+        buyerAppFee = (productSubtotal * parseFloat(orderData.buyer_app_settlement_config.buyer_app_finder_fee_amount)) / 100;
+      }
+
+      // Payment gateway charges (1.5% if not COD)
+      const paymentGatewayRate = isCODPayment ? 0 : 1.5;
+      const paymentGateway = (totalCustomerPayment * paymentGatewayRate) / 100;
+      const paymentGatewayGst = (paymentGateway * 18) / 100;
+
+      // Store settlement amount calculation
+      // Store payout = Product Subtotal (tax-free) + Product GST - Deductions
+      const sellerTotalDeductions = platformCommission + commissionGst + tcs;
+      const settlementAmount = productSubtotal + productGst - sellerTotalDeductions;
+      
+      // Product value for display (subtotal + GST) - for backward compatibility in response
+      const productValue = productSubtotal + productGst;
+
+      const breakdown = {
+        productValue: parseFloat(productValue.toFixed(2)), // Subtotal + GST for display
+        productSubtotal: parseFloat(productSubtotal.toFixed(2)), // Tax-free subtotal
+        productGst: parseFloat(productGst.toFixed(2)), // Product GST
+        deliveryCharge: parseFloat(deliveryCharges.toFixed(2)),
+        deliveryGst: parseFloat(deliveryGst.toFixed(2)),
+        tipAmount: parseFloat(tipAmount.toFixed(2)),
+        platformCommission: parseFloat(platformCommission.toFixed(2)),
+        commissionGst: parseFloat(commissionGst.toFixed(2)),
+        tcs: parseFloat(tcs.toFixed(2)),
+        paymentGateway: parseFloat(paymentGateway.toFixed(2)),
+        paymentGatewayGst: parseFloat(paymentGatewayGst.toFixed(2)),
+        buyerAppFee: parseFloat(buyerAppFee.toFixed(2)),
+        settlementAmount: parseFloat(settlementAmount.toFixed(2)),
+      };
+
+      console.log('✅ Breakdown calculated:', breakdown);
+      return breakdown;
+    };
+
     const orderAggregationMap = new Map<number, {
       source: string;
       order_id: number;
+      order_code?: string;
+      external_order_id?: string;
       amount: number;
       status: string;
       payment_method: string;
       created_at: Date;
       gross_amount: number;
+      total_gross_amount?: number;
+      platform_fee?: number;
+      platform_fee_tax?: number;
+      delivery_fee_tax?: number;
+      breakdown?: any;
+      order_settlement?: {
+        commission_amount: number;
+        tax_amount: number;
+        net_payout: number;
+        tcs_amount: number;
+        gross: number;
+      } | null;
     }>();
 
     for (const orderItem of orderRows) {
@@ -302,23 +488,85 @@ export class SettlementsService {
       const amount = parseFloat(orderItem.total_amount || '0');
 
       if (!orderAggregationMap.has(orderId)) {
+        // Calculate breakdown for this order
+        const breakdown = calculateBreakdown(orderItem);
+
+        // Get order_settlement record for this order (store settlement)
+        const orderSettlement = orderSettlementMap.get(orderId);
+
+        // Get order_code and external_order_id from query result (orderItem) - these come directly from the orders table
+        // The field names from getRawMany() match the AS clause in the SELECT statement
+        const orderCode = orderItem.order_code || orderSettlement?.order?.order_code;
+        const externalOrderId = orderItem.external_order_id || orderSettlement?.order?.external_order_id || null;
+        
+        // Get platform fee and taxes from order relation if available (preferred), otherwise from query result
+        // TypeORM loads all fields by default when using relations, so order.platform_fee should be available
+        const platformFeeFromOrder = orderSettlement?.order?.platform_fee;
+        const platformFeeTaxFromOrder = orderSettlement?.order?.platform_fee_tax;
+        const deliveryFeeTaxFromOrder = orderSettlement?.order?.delivery_fee_tax;
+        
+        const platformFee = (platformFeeFromOrder !== undefined && platformFeeFromOrder !== null)
+          ? parseFloat(platformFeeFromOrder.toString())
+          : parseFloat(orderItem.platform_fee?.toString() || '0');
+        const platformFeeTax = (platformFeeTaxFromOrder !== undefined && platformFeeTaxFromOrder !== null)
+          ? parseFloat(platformFeeTaxFromOrder.toString())
+          : parseFloat(orderItem.platform_fee_tax?.toString() || '0');
+        const deliveryFeeTax = (deliveryFeeTaxFromOrder !== undefined && deliveryFeeTaxFromOrder !== null)
+          ? parseFloat(deliveryFeeTaxFromOrder.toString())
+          : parseFloat(orderItem.delivery_fee_tax?.toString() || '0');
+        
+        // Debug: Log first order to verify fields are present
+        if (orderAggregationMap.size === 0) {
+          console.log('🔍 First order item fields:', {
+            order_id: orderItem.order_id,
+            order_code: orderItem.order_code,
+            external_order_id: orderItem.external_order_id,
+            has_order_settlement: !!orderSettlement,
+            has_order: !!orderSettlement?.order,
+            order_id_from_relation: orderSettlement?.order?.id,
+            platform_fee_from_query: orderItem.platform_fee,
+            platform_fee_from_order_raw: platformFeeFromOrder,
+            platform_fee_from_order_type: typeof platformFeeFromOrder,
+            platform_fee_final: platformFee,
+            platform_fee_tax_from_order_raw: platformFeeTaxFromOrder,
+            platform_fee_tax_final: platformFeeTax,
+            delivery_fee_tax_from_order_raw: deliveryFeeTaxFromOrder,
+            delivery_fee_tax_final: deliveryFeeTax,
+            order_keys: orderSettlement?.order ? Object.keys(orderSettlement.order) : []
+          });
+        }
+
         orderAggregationMap.set(orderId, {
           source: 'order',
           order_id: orderId,
-          amount: 0,
+          order_code: orderCode,
+          external_order_id: externalOrderId,
+          amount: breakdown.settlementAmount,
           status: orderItem.order_status,
           payment_method: orderItem.payment_method,
           created_at: orderItem.order_created_at,
           gross_amount: 0,
+          total_gross_amount: parseFloat(orderItem.total_gross_amount?.toString() || '0'),
+          platform_fee: platformFee,
+          platform_fee_tax: platformFeeTax,
+          delivery_fee_tax: deliveryFeeTax,
+          breakdown: breakdown,
+          order_settlement: orderSettlement ? {
+            commission_amount: parseFloat(orderSettlement.commission_amount?.toString() || '0'),
+            tax_amount: parseFloat(orderSettlement.tax_amount?.toString() || '0'),
+            net_payout: parseFloat(orderSettlement.net_payout?.toString() || '0'),
+            tcs_amount: parseFloat(orderSettlement.tcs_amount?.toString() || '0'),
+            gross: parseFloat(orderSettlement.gross?.toString() || '0'),
+          } : null,
         });
       }
 
       const entry = orderAggregationMap.get(orderId)!;
-      entry.amount = amount
       if (orderItem.order_status === 'completed') {
         entry.gross_amount = amount;
       } else if (orderItem.order_status === 'cancelled') {
-        entry.gross_amount = (orderItem.total_amount - amount) || 0;
+        // For cancelled orders, gross amount should be zero (no amount added to settlement)
+        entry.gross_amount = 0;
       }
     }
 
@@ -327,14 +575,53 @@ export class SettlementsService {
       const invoiceAmount = parseFloat(invoiceItem.total_amount || '0');
 
       if (!orderAggregationMap.has(orderId)) {
+        // Calculate breakdown for this invoice order
+        const breakdown = calculateBreakdown(invoiceItem);
+
+        // Get order_settlement record for this order (store settlement)
+        const orderSettlement = orderSettlementMap.get(orderId);
+
+        // Get order_code and external_order_id from query result (invoiceItem) - these come directly from the orders table
+        const orderCode = invoiceItem.order_code || orderSettlement?.order?.order_code;
+        const externalOrderId = invoiceItem.external_order_id || orderSettlement?.order?.external_order_id;
+
+        // Get platform fee and taxes from order relation if available (preferred), otherwise from query result
+        const platformFeeFromOrder = orderSettlement?.order?.platform_fee;
+        const platformFeeTaxFromOrder = orderSettlement?.order?.platform_fee_tax;
+        const deliveryFeeTaxFromOrder = orderSettlement?.order?.delivery_fee_tax;
+        
+        const platformFee = (platformFeeFromOrder !== undefined && platformFeeFromOrder !== null)
+          ? parseFloat(platformFeeFromOrder.toString())
+          : parseFloat(invoiceItem.platform_fee?.toString() || '0');
+        const platformFeeTax = (platformFeeTaxFromOrder !== undefined && platformFeeTaxFromOrder !== null)
+          ? parseFloat(platformFeeTaxFromOrder.toString())
+          : parseFloat(invoiceItem.platform_fee_tax?.toString() || '0');
+        const deliveryFeeTax = (deliveryFeeTaxFromOrder !== undefined && deliveryFeeTaxFromOrder !== null)
+          ? parseFloat(deliveryFeeTaxFromOrder.toString())
+          : parseFloat(invoiceItem.delivery_fee_tax?.toString() || '0');
+
         orderAggregationMap.set(orderId, {
           source: 'invoice',
           order_id: orderId,
-          amount: 0,
+          order_code: orderCode,
+          external_order_id: externalOrderId,
+          amount: breakdown.settlementAmount,
           status: invoiceItem.status,
           payment_method: invoiceItem.payment_method,
           created_at: invoiceItem.created_at,
           gross_amount: 0,
+          total_gross_amount: parseFloat(invoiceItem.total_gross_amount?.toString() || '0'),
+          platform_fee: platformFee,
+          platform_fee_tax: platformFeeTax,
+          delivery_fee_tax: deliveryFeeTax,
+          breakdown: breakdown,
+          order_settlement: orderSettlement ? {
+            commission_amount: parseFloat(orderSettlement.commission_amount?.toString() || '0'),
+            tax_amount: parseFloat(orderSettlement.tax_amount?.toString() || '0'),
+            net_payout: parseFloat(orderSettlement.net_payout?.toString() || '0'),
+            tcs_amount: parseFloat(orderSettlement.tcs_amount?.toString() || '0'),
+            gross: parseFloat(orderSettlement.gross?.toString() || '0'),
+          } : null,
         });
       }
 
@@ -357,6 +644,12 @@ export class SettlementsService {
 
     const settlements = Array.from(orderAggregationMap.values());
 
+    console.log('📦 Total settlements to return:', settlements.length);
+    if (settlements.length > 0) {
+      console.log('🔍 First settlement (full):', JSON.stringify(settlements[0], null, 2));
+      console.log('✅ First settlement has breakdown?', !!settlements[0]?.breakdown);
+    }
+
     return new ResponseDto(
       true,
       'Settlement data fetched successfully',
@@ -365,11 +658,127 @@ export class SettlementsService {
     );
   }
 
+  async getStoreSettlements(
+    storeId?: number,
+    status?: string,
+    page: number = 1,
+    limit: number = 10
+  ) {
+    const queryBuilder = this.storeSettlementRepository
+      .createQueryBuilder('ss')
+      .leftJoinAndSelect('ss.store', 'store')
+      .leftJoinAndSelect('store.bankDetail', 'bankDetail')
+      .leftJoinAndSelect('store.config', 'config')
+      .leftJoinAndSelect('ss.details', 'details')
+      .leftJoinAndSelect('details.order', 'order')
+      .orderBy('ss.created_at', 'DESC');
+
+    if (storeId) {
+      queryBuilder.andWhere('ss.storeId = :storeId', { storeId });
+    }
+
+    if (status) {
+      queryBuilder.andWhere('ss.settlement_status = :status', { status });
+    }
+
+    const [settlements, total] = await queryBuilder
+      .skip((page - 1) * limit)
+      .take(limit)
+      .getManyAndCount();
+
+    // ✅ NEW: Fetch order_settlement records for all orders in settlements
+    const allOrderIds: number[] = [];
+    settlements.forEach(s => {
+      s.details?.forEach(d => {
+        if (d.order?.id) {
+          allOrderIds.push(d.order.id);
+        }
+      });
+    });
+
+    const orderSettlements = allOrderIds.length > 0
+      ? await this.orderSettlementRepository.find({
+          where: { order: { id: In(allOrderIds) }, settled_by_type: SettledByType.STORE },
+          relations: ['order'],
+        })
+      : [];
+
+    const orderSettlementMap = new Map(
+      orderSettlements.map(os => [os.order.id, os])
+    );
+
+    // ✅ Attach order_settlement to each detail and update settle_amount
+    settlements.forEach(s => {
+      let totalSettlementAmount = 0;
+      let totalGrossAmount = 0;
+
+      s.details?.forEach(d => {
+        if (d.order?.id) {
+          const os = orderSettlementMap.get(d.order.id);
+          if (os) {
+            // ✅ Use order_settlement.net_payout as the authoritative settle_amount
+            const correctSettleAmount = parseFloat(os.net_payout?.toString() || '0');
+            
+            // Update settle_amount in the detail object (for API response)
+            d.settle_amount = correctSettleAmount;
+            
+            // ✅ Match Invoice: Calculate Product Value (Tax Excluded) for gross
+            // This matches the invoice calculation where Gross = productSubtotal
+            const productSubtotal = parseFloat(d.order.sub_total?.toString() || '0');
+            const productGst = parseFloat(d.order.tax_amount?.toString() || '0');
+            const productValueTaxExcluded = productSubtotal; // Product Value (Tax Excluded)
+            
+            // Attach full order_settlement for reference with invoice-matching values
+            (d as any).order_settlement = {
+              net_payout: parseFloat(os.net_payout?.toString() || '0'),
+              commission_amount: parseFloat(os.commission_amount?.toString() || '0'),
+              tax_amount: parseFloat(os.tax_amount?.toString() || '0'),
+              tcs_amount: parseFloat(os.tcs_amount?.toString() || '0'),
+              gross: productValueTaxExcluded, // ✅ Product Value (Tax Excluded) - matches invoice
+              gross_original: parseFloat(os.gross?.toString() || '0'), // Keep original for reference
+            };
+
+            // Recalculate totals (excluding cancelled orders)
+            // ✅ Match Invoice: Use Product Value (Tax Excluded) for gross_amount
+            if (d.order.status !== 'cancelled') {
+              // Use Product Value (Tax Excluded) = sub_total for gross_amount (matches invoice)
+              totalGrossAmount += productValueTaxExcluded;
+              totalSettlementAmount += correctSettleAmount;
+            }
+          }
+        }
+      });
+
+      // ✅ Update settlement totals to match order_settlement.net_payout
+      s.settlement_amount = totalSettlementAmount;
+      s.gross_amount = totalGrossAmount;
+    });
+
+    return new ResponseDto(
+      true,
+      'Store settlements retrieved successfully',
+      200,
+      {
+        settlements,
+        total,
+        page,
+        limit,
+        totalPages: Math.ceil(total / limit),
+      }
+    );
+  }
+
   async storeSettlementCreate(storeSettlementCreate: CreateStoreSettlementDto, user?: any) {
-    const store = await this.storeRepository.findOneBy({ id: storeSettlementCreate.storeId });
+    const store = await this.storeRepository.findOne({
+      where: { id: storeSettlementCreate.storeId },
+      relations: ['config'],
+    });
     if (!store) {
       throw new NotFoundException(`Store with id ${storeSettlementCreate.storeId} not found`);
     }
+
+    // Get commission rate from store config, default to 8% if not set
+    const commissionRate = Number(store.config?.order_commission_percentage ?? 8);
 
     const orderIds = storeSettlementCreate.details?.map((d) => d.orderId) || [];
     if (orderIds.length === 0) {
@@ -386,23 +795,86 @@ export class SettlementsService {
       throw new NotFoundException(`Orders not found: ${missingIds.join(', ')}`);
     }
 
-    const orderSettlements = await this.orderSettlementRepository.find({
-      where: { order: { id: In(orderIds) } },
-      relations: ['order'],
-    });
+    // Query order settlements - filter for STORE type settlements only
+    let orderSettlements = await this.orderSettlementRepository
+      .createQueryBuilder('os')
+      .leftJoinAndSelect('os.order', 'order')
+      .where('order.id IN (:...orderIds)', { orderIds })
+      .andWhere('os.settled_by_type = :type', { type: 'store' })
+      .getMany();
 
+    // ✅ AUTO-CREATE: If order_settlement records don't exist, create them
     if (orderSettlements.length !== orderIds.length) {
-      const foundIds = orderSettlements.map((os) => os.order.id);
-      const missingIds = orderIds.filter((id) => !foundIds.includes(id));
-      throw new NotFoundException(`Order settlements not found for: ${missingIds.join(', ')}`);
+      const existingIds = orderSettlements.map((os) => os.order.id);
+      const missingIds = orderIds.filter((id) => !existingIds.includes(id));
+
+      console.log(`⚠️ [CREATE] Creating missing order_settlement records for orders: ${missingIds.join(', ')}`);
+
+      // Create missing order_settlement records
+      const missingOrders = orders.filter(o => missingIds.includes(o.id));
+      const newOrderSettlements = missingOrders.map(order => {
+        // Calculate net payout: Product Subtotal (tax-free) - Platform Commission - Commission GST (18%) - TCS (1%)
+        const productSubtotal = parseFloat(order.sub_total?.toString() || '0');
+        const platformCommission = parseFloat(((productSubtotal * commissionRate) / 100).toFixed(2));
+        const commissionGst = parseFloat(((platformCommission * 18) / 100).toFixed(2));
+        const tcs = parseFloat(((productSubtotal * 1) / 100).toFixed(2));
+        const netPayout = parseFloat((productSubtotal - platformCommission - commissionGst - tcs).toFixed(2));
+        
+        const os = new OrderSettlement();
+        os.order = order;
+        os.settled_by = 'store';
+        os.settled_status = 'pending';
+        os.payment_type = order.payment_method || 'online';
+        os.settled_by_type = 'STORE' as any;
+        os.commission_amount = platformCommission;
+        os.tax_amount = commissionGst;
+        os.gross = parseFloat(order.total_amount?.toString() || '0');
+        os.net_payout = netPayout;
+        os.tcs_amount = tcs;
+        return os;
+      });
+
+      const savedSettlements = await this.orderSettlementRepository.save(newOrderSettlements);
+      orderSettlements.push(...savedSettlements);
+
+      console.log(`✅ [CREATE] Created ${newOrderSettlements.length} order_settlement record(s)`);
     }
 
     const orderMap = new Map(orders.map((o) => [o.id, o]));
     const orderSettlementMap = new Map(orderSettlements.map((os) => [os.order.id, os]));
 
     let totalGross = 0;
-    let totalNetPayout = 0;
+    let totalSettlement = 0;
 
+    // First pass: Validate and fix any invalid order_settlement records
+    for (const d of storeSettlementCreate.details) {
+      const order = orderMap.get(d.orderId);
+      const os = orderSettlementMap.get(d.orderId);
+
+      if (!order || !os) {
+        throw new NotFoundException(`Missing data for order ${d.orderId}`);
+      }
+
+      // Validation: If net_payout is missing/invalid for non-cancelled orders, recalculate and update
+      if (order.status !== 'cancelled' && (!os.net_payout || Number(os.net_payout) === 0)) {
+        console.warn(`⚠️ [CREATE] Order ${order.id} has invalid/missing net_payout (${os.net_payout}), recalculating...`);
+        const calculatedAmount = this.calculateSettlementAmount(order, commissionRate);
+        
+        // Update order_settlement record to fix the data
+        const productSubtotal = parseFloat(order.sub_total?.toString() || '0');
+        const platformCommission = parseFloat(((productSubtotal * commissionRate) / 100).toFixed(2));
+        const commissionGst = parseFloat(((platformCommission * 18) / 100).toFixed(2));
+        const tcs = parseFloat(((productSubtotal * 1) / 100).toFixed(2));
+        os.net_payout = calculatedAmount;
+        os.commission_amount = platformCommission;
+        os.tax_amount = commissionGst;
+        os.tcs_amount = tcs;
+        await this.orderSettlementRepository.save(os);
+        console.log(`✅ [CREATE] Updated order_settlement.net_payout for order ${order.id} to ${calculatedAmount}`);
+      }
+    }
+
+    // Second pass: Create settlement details using order_settlement.net_payout
     const details = storeSettlementCreate.details.map((d) => {
       const order = orderMap.get(d.orderId);
       const os = orderSettlementMap.get(d.orderId);
@@ -411,20 +883,35 @@ export class SettlementsService {
         throw new NotFoundException(`Missing data for order ${d.orderId}`);
       }
 
-      totalGross += Number(os.gross) || 0;
-      totalNetPayout += Number(os.net_payout) || 0;
+      const orderAmount = Number(order.total_amount) || 0;
+      const tipAmount = Number(order.tip_amount) || 0;
+      
+      // ✅ Option 1: Use order_settlement.net_payout as source of truth (preserves historical accuracy)
+      // This ensures consistency with what was calculated at order creation time
+      const settleAmount = Number(os.net_payout || 0);
+      
+      // If order is cancelled, no amount should be added to settlement (gross and settlement both zero)
+      if (order.status === 'cancelled') {
+        // Don't add anything to totals for cancelled orders
+        totalGross += 0;
+        totalSettlement += 0;
+      } else {
+        // Gross amount = order.total_amount (from order table)
+        totalGross += orderAmount;
+        totalSettlement += settleAmount;
+      }
 
       return this.storeSettlementDetailRepository.create({
         settlement: { id: 0 } as any, // assign later
         order: { id: order.id } as any,
-        settle_amount: Number(order.total_amount),
+        settle_amount: settleAmount,
       });
     });
 
     const settlement = this.storeSettlementRepository.create({
       store,
       gross_amount: totalGross,
-      settlement_amount: totalNetPayout,
+      settlement_amount: totalSettlement,
       settlement_type: storeSettlementCreate.settlement_type,
       created_by: user?.id,
       updated_by: user?.id,
@@ -442,17 +929,58 @@ export class SettlementsService {
   async storeSettlementUpdate(id: number, dto: CreateStoreSettlementDto, user?: any) {
     const settlement = await this.storeSettlementRepository.findOne({
       where: { id },
-      relations: ['details', 'store'],
+      relations: ['details', 'store', 'store.config', 'store.bankDetail'],
     });
 
     if (!settlement) {
       throw new NotFoundException(`Settlement with id ${id} not found`);
     }
 
+    // Get commission rate from store config, default to 8% if not set
+    const commissionRate = Number(settlement.store.config?.order_commission_percentage ?? 8);
+
     const orderIds = dto.details?.map((d) => d.orderId) || [];
 
     if (!orderIds.length) {
       throw new BadRequestException('No order IDs provided in details');
+    }
+
+    // ✅ VALIDATION: Check if orders are already in other settlements
+    const ordersInOtherSettlements = await this.storeSettlementDetailRepository
+      .createQueryBuilder('detail')
+      .innerJoin('detail.settlement', 's')
+      .where('detail.orderId IN (:...orderIds)', { orderIds })
+      .andWhere('s.id != :settlementId', { settlementId: id })
+      .andWhere('s.settlement_status NOT IN (:...excludedStatuses)', {
+        excludedStatuses: ['voided', 'failed']
+      })
+      .select(['detail.orderId', 's.id', 's.settlement_status'])
+      .getRawMany();
+
+    if (ordersInOtherSettlements.length > 0) {
+      const conflictDetails = ordersInOtherSettlements.map(
+        (o) => `Order ${o.detail_orderId} in Settlement #${o.s_id} (${o.s_settlement_status})`
+      );
+      throw new BadRequestException(
+        `Orders already in other settlements: ${conflictDetails.join(', ')}`
+      );
+    }
+
+    // ✅ VALIDATION: Check if orders are already settled in order_settlement (store settlements only)
+    const alreadySettledOrders = await this.orderSettlementRepository.find({
+      where: {
+        order: { id: In(orderIds) },
+        settled_status: 'settled',
+        settled_by_type: SettledByType.STORE, // ✅ Only check store settlement records
+      },
+      relations: ['order'],
+    });
+
+    if (alreadySettledOrders.length > 0) {
+      const settledOrderIds = alreadySettledOrders.map((os) => os.order.id);
+      throw new BadRequestException(
+        `Orders already settled: ${settledOrderIds.join(', ')}`
+      );
     }
 
     await this.storeSettlementDetailRepository.delete({ settlement: { id } });
@@ -467,23 +995,87 @@ export class SettlementsService {
       throw new NotFoundException(`Orders not found: ${missingIds.join(', ')}`);
     }
 
+    // ✅ Get existing order_settlement records (store settlements only)
     const orderSettlements = await this.orderSettlementRepository.find({
-      where: { order: { id: In(orderIds) } },
+      where: { 
+        order: { id: In(orderIds) },
+        settled_by_type: SettledByType.STORE, // ✅ Only get store settlement records
+      },
       relations: ['order'],
     });
 
+    // ✅ AUTO-CREATE: If order_settlement records don't exist, create them
     if (orderSettlements.length !== orderIds.length) {
-      const foundIds = orderSettlements.map((os) => os.order.id);
-      const missingIds = orderIds.filter((id) => !foundIds.includes(id));
-      throw new NotFoundException(`Order settlements not found for: ${missingIds.join(', ')}`);
+      const existingIds = orderSettlements.map((os) => os.order.id);
+      const missingIds = orderIds.filter((id) => !existingIds.includes(id));
+
+      console.log(`⚠️ Creating missing order_settlement records for orders: ${missingIds.join(', ')}`);
+
+      // Create missing order_settlement records
+      const missingOrders = orders.filter(o => missingIds.includes(o.id));
+      const newOrderSettlements = missingOrders.map(order => {
+        // Calculate net payout: Product Subtotal (tax-free) - Platform Commission - Commission GST (18%) - TCS (1%)
+        const productSubtotal = parseFloat(order.sub_total?.toString() || '0');
+        const platformCommission = parseFloat(((productSubtotal * commissionRate) / 100).toFixed(2));
+        const commissionGst = parseFloat(((platformCommission * 18) / 100).toFixed(2));
+        const tcs = parseFloat(((productSubtotal * 1) / 100).toFixed(2));
+        const netPayout = parseFloat((productSubtotal - platformCommission - commissionGst - tcs).toFixed(2));
+        
+        const os = new OrderSettlement();
+        os.order = order;
+        os.settled_by = 'store';
+        os.settled_status = 'pending';
+        os.payment_type = order.payment_method || 'online';
+        os.settled_by_type = 'STORE' as any;
+        os.commission_amount = platformCommission;
+        os.tax_amount = commissionGst;
+        os.gross = parseFloat(order.total_amount?.toString() || '0');
+        os.net_payout = netPayout;
+        os.tcs_amount = tcs;
+        return os;
+      });
+
+      const savedSettlements = await this.orderSettlementRepository.save(newOrderSettlements);
+      orderSettlements.push(...savedSettlements);
+
+      console.log(`✅ Created ${newOrderSettlements.length} order_settlement record(s)`);
     }
 
     const orderMap = new Map(orders.map((o) => [o.id, o]));
     const orderSettlementMap = new Map(orderSettlements.map((os) => [os.order.id, os]));
 
     let totalGross = 0;
-    let totalNetPayout = 0;
+    let totalSettlement = 0;
 
+    // First pass: Validate and fix any invalid order_settlement records
+    for (const d of dto.details) {
+      const order = orderMap.get(d.orderId);
+      const os = orderSettlementMap.get(d.orderId);
+
+      if (!order || !os) {
+        throw new NotFoundException(`Missing data for order ${d.orderId}`);
+      }
+
+      // Validation: If net_payout is missing/invalid for non-cancelled orders, recalculate and update
+      if (order.status !== 'cancelled' && (!os.net_payout || Number(os.net_payout) === 0)) {
+        console.warn(`⚠️ [UPDATE] Order ${order.id} has invalid/missing net_payout (${os.net_payout}), recalculating...`);
+        const calculatedAmount = this.calculateSettlementAmount(order, commissionRate);
+        
+        // Update order_settlement record to fix the data
+        const productSubtotal = parseFloat(order.sub_total?.toString() || '0');
+        const platformCommission = parseFloat(((productSubtotal * commissionRate) / 100).toFixed(2));
+        const commissionGst = parseFloat(((platformCommission * 18) / 100).toFixed(2));
+        const tcs = parseFloat(((productSubtotal * 1) / 100).toFixed(2));
+        os.net_payout = calculatedAmount;
+        os.commission_amount = platformCommission;
+        os.tax_amount = commissionGst;
+        os.tcs_amount = tcs;
+        await this.orderSettlementRepository.save(os);
+        console.log(`✅ [UPDATE] Updated order_settlement.net_payout for order ${order.id} to ${calculatedAmount}`);
+      }
+    }
+
+    // Second pass: Create settlement details using order_settlement.net_payout
     const newDetails = dto.details.map((d) => {
       const order = orderMap.get(d.orderId);
       const os = orderSettlementMap.get(d.orderId);
@@ -492,20 +1084,35 @@ export class SettlementsService {
         throw new NotFoundException(`Missing data for order ${d.orderId}`);
       }
 
-      totalGross += Number(os.gross) || 0;
-      totalNetPayout += Number(os.net_payout) || 0;
+      const orderAmount = Number(order.total_amount) || 0;
+      const tipAmount = Number(order.tip_amount) || 0;
+      
+      // ✅ Option 1: Use order_settlement.net_payout as source of truth (preserves historical accuracy)
+      // This ensures consistency with what was calculated at order creation time
+      const settleAmount = Number(os.net_payout || 0);
+      
+      // If order is cancelled, no amount should be added to settlement (gross and settlement both zero)
+      if (order.status === 'cancelled') {
+        // Don't add anything to totals for cancelled orders
+        totalGross += 0;
+        totalSettlement += 0;
+      } else {
+        // Gross amount = order.total_amount (from order table)
+        totalGross += orderAmount;
+        totalSettlement += settleAmount;
+      }
 
       return this.storeSettlementDetailRepository.create({
         settlement: { id } as any,
         order: { id: order.id } as any,
-        settle_amount: Number(order.total_amount),
+        settle_amount: settleAmount,
       });
     });
 
     await this.storeSettlementDetailRepository.save(newDetails);
 
     settlement.gross_amount = totalGross;
-    settlement.settlement_amount = totalNetPayout;
+    settlement.settlement_amount = totalSettlement;
     settlement.settlement_type = dto.settlement_type ?? settlement.settlement_type;
     settlement.updated_by = user?.id;
     settlement.details = newDetails;
@@ -527,7 +1134,7 @@ export class SettlementsService {
     const validTransitions: Record<string, string[]> = {
       draft: ['ready', 'voided'],
       ready: ['invoiced', 'voided'],
-      invoiced: ['disbursement_in_progress', 'failed'],
+      invoiced: ['disbursement_in_progress', 'settled', 'failed'], // ✅ Added 'settled'
       disbursement_in_progress: ['partially_settled', 'settled', 'failed'],
       partially_settled: ['settled', 'failed'],
       failed: ['disbursement_in_progress', 'voided'],
@@ -553,7 +1160,170 @@ export class SettlementsService {
     settlement.settlement_status = dto.status;
     settlement.updated_by = user?.id;
 
+    // Save payment details when marking as settled
+    // Bank details are accessed via store.bankDetail relationship
+    if (dto.status.toLowerCase() === 'settled') {
+      if (dto.settlement_reference_id) settlement.settlement_reference_id = dto.settlement_reference_id;
+      if (dto.payment_mode) settlement.payment_mode = dto.payment_mode;
+      settlement.settled_at = new Date();
+    }
+
     await this.storeSettlementRepository.save(settlement);
+
+    // Get all order IDs in this settlement (needed for both settled and voided)
+    const settlementWithDetails = await this.storeSettlementRepository.findOne({
+      where: { id },
+      relations: ['details', 'details.order'],
+    });
+
+    // ✅ NEW: When marking as SETTLED, update order_settlement records
+    if (dto.status.toLowerCase() === 'settled') {
+      if (settlementWithDetails?.details && settlementWithDetails.details.length > 0) {
+        const orderIds = settlementWithDetails.details.map(d => d.order.id);
+        console.log(`🔍 [SETTLED] Updating order_settlement for order IDs:`, orderIds);
+
+        // ✅ CRITICAL: Filter by settled_by_type: 'store' to update the correct order_settlement records
+        // An order can have multiple order_settlement records (one for logistics, one for store)
+        // We need to update only the STORE settlement records
+        const existingRecords = await this.orderSettlementRepository.find({
+          where: { 
+            order: { id: In(orderIds) },
+            settled_by_type: SettledByType.STORE, // ✅ Only get store settlement records
+          },
+          relations: ['order'],
+        });
+
+        console.log(`📊 Found ${existingRecords.length} order_settlement records:`,
+          existingRecords.map(r => ({
+            id: r.id,
+            orderId: r.order.id,
+            settled_by: r.settled_by,
+            current_status: r.settled_status
+          }))
+        );
+
+        if (existingRecords.length === 0) {
+          console.warn(`⚠️ No order_settlement records found for these orders. They need to be created first.`);
+        } else {
+          // Update order_settlement status to 'settled'
+          // Update records where settled_by_type = 'STORE' (store settlement records)
+          const updateResult = await this.orderSettlementRepository
+            .createQueryBuilder()
+            .update()
+            .set({
+              settled_status: 'settled',
+              updated_at: new Date()
+            })
+            .where('orderId IN (:...orderIds)', { orderIds })
+            .andWhere('settled_by_type = :settledByType', { settledByType: 'store' })
+            .execute();
+
+          console.log(`✅ Updated ${updateResult.affected} order_settlement record(s) to 'settled' for store settlements`);
+        }
+      }
+
+      // Generate PDF invoice and Excel report, then send email notification
+      try {
+        // Fetch full settlement with all relations needed for email
+        const fullSettlement = await this.storeSettlementRepository.findOne({
+          where: { id },
+          relations: ['store', 'store.bankDetail', 'store.config', 'store.address', 'details', 'details.order'],
+        });
+
+        if (fullSettlement) {
+          // Generate PDF invoice
+          const pdfPath = await this.generateInvoiceForSettlement(fullSettlement);
+
+          // Generate Excel report
+          const excelPath = await this.generateSettlementExcelReport(fullSettlement);
+
+          // Prepare email details
+          const store = fullSettlement.store;
+          const orderCount = fullSettlement.details?.length || 0;
+          const settlementDate = fullSettlement.settled_at
+            ? new Date(fullSettlement.settled_at).toLocaleDateString('en-GB', {
+                day: '2-digit',
+                month: 'short',
+                year: 'numeric',
+              })
+            : new Date().toLocaleDateString('en-GB', {
+                day: '2-digit',
+                month: 'short',
+                year: 'numeric',
+              });
+
+          // For testing: use test email; in production, use store email
+          // TODO: Uncomment the line below for production and comment out the test email line
+          const recipientEmail = store.address?.email || store.owner_email || 'support@valardigital.in';
+          
+
+          const settlementDetails = {
+            orgCode: store.organization_code || 'valar',
+            storeName: store.name || store.display_name || 'Store',
+            settlementId: fullSettlement.id,
+            settlementReferenceId: fullSettlement.settlement_reference_id || `SN${String(fullSettlement.id).padStart(3, '0')}`,
+            settlementDate,
+            paymentMode: fullSettlement.payment_mode || 'NEFT',
+            orderCount,
+            grossAmount: parseFloat(fullSettlement.gross_amount?.toString() || '0').toFixed(2),
+            settlementAmount: parseFloat(fullSettlement.settlement_amount?.toString() || '0').toFixed(2),
+          };
+
+          // Send email with attachments
+          await this.mailService.settlementNotification(
+            recipientEmail,
+            settlementDetails,
+            [
+              {
+                filename: `settlement-invoice-${fullSettlement.id}.pdf`,
+                path: pdfPath,
+              },
+              {
+                filename: `settlement-report-${fullSettlement.id}.xlsx`,
+                path: excelPath,
+              },
+            ],
+          );
+
+          console.log(`✅ Settlement notification email sent to ${recipientEmail}`);
+        }
+      } catch (error) {
+        console.error(`❌ Failed to send settlement notification email:`, error);
+        // Don't throw error - settlement status update should succeed even if email fails
+      }
+    }
+
+    // ✅ NEW: When marking as VOIDED, release orders and reset order_settlement
+    if (dto.status.toLowerCase() === 'voided') {
+      if (settlementWithDetails?.details && settlementWithDetails.details.length > 0) {
+        const orderIds = settlementWithDetails.details.map(d => d.order.id);
+        console.log(`🔍 [VOIDED] Releasing orders and resetting status for IDs:`, orderIds);
+
+        // Delete store_settlement_detail records to release orders
+        await this.storeSettlementDetailRepository
+          .createQueryBuilder()
+          .delete()
+          .where('settlementId = :settlementId', { settlementId: id })
+          .execute();
+
+        console.log(`🗑️ Deleted store_settlement_detail records for settlement ${id}`);
+
+        // Reset order_settlement back to 'pending' so orders become eligible again
+        const resetResult = await this.orderSettlementRepository
+          .createQueryBuilder()
+          .update()
+          .set({
+            settled_status: 'pending',
+            updated_at: new Date()
+          })
+          .where('orderId IN (:...orderIds)', { orderIds })
+          .andWhere('settled_by = :settledBy', { settledBy: 'store' })
+          .execute();
+
+        console.log(`✅ Reset ${resetResult.affected} order_settlement record(s) to 'pending'`);
+        console.log(`✅ Orders are now eligible for new settlements`);
+      }
+    }
 
     return {
       message: `Settlement #${id} status updated to '${dto.status}'`,
@@ -564,59 +1334,454 @@ export class SettlementsService {
   async generateSettlementInvoice(id: number) {
     const settlement = await this.storeSettlementRepository.findOne({
       where: { id: id },
-      relations: ['store', 'details', 'details.order'],
+      relations: ['store', 'store.bankDetail', 'store.address', 'store.config', 'details', 'details.order'],
     });
 
     if (!settlement) throw new NotFoundException(`Settlement with id ${id} not found`);
 
-    if (settlement.settlement_status !== 'invoiced')
+    // Allow invoice generation for invoiced and post-invoiced statuses
+    const allowedStatuses = ['invoiced', 'disbursement_in_progress', 'partially_settled', 'settled'];
+    if (!allowedStatuses.includes(settlement.settlement_status))
       throw new NotFoundException(`Settlement ${id} cannot generate invoice because status is '${settlement.settlement_status}'`);
+
+    // ✅ VALIDATION: Check if any orders are already settled or in other invoiced settlements
+    const orderIds = settlement.details.map((d) => d.order.id);
+
+    const ordersInOtherInvoicedSettlements = await this.storeSettlementDetailRepository
+      .createQueryBuilder('detail')
+      .innerJoin('detail.settlement', 's')
+      .where('detail.orderId IN (:...orderIds)', { orderIds })
+      .andWhere('s.id != :settlementId', { settlementId: id })
+      .andWhere('s.settlement_status IN (:...statuses)', {
+        statuses: ['invoiced', 'disbursement_in_progress', 'partially_settled', 'settled']
+      })
+      .select(['detail.orderId', 's.id', 's.settlement_status'])
+      .getRawMany();
+
+    if (ordersInOtherInvoicedSettlements.length > 0) {
+      const conflictDetails = ordersInOtherInvoicedSettlements.map(
+        (o) => `Order ${o.detail_orderId} in Settlement #${o.s_id} (${o.s_settlement_status})`
+      );
+      throw new BadRequestException(
+        `Cannot generate invoice - Orders already in other settlements: ${conflictDetails.join(', ')}`
+      );
+    }
+
+    // ✅ Only check for orders settled in OTHER settlements (store settlements only)
+    // If this settlement is already "Settled", allow invoice generation (orders will be marked as settled)
+    if (settlement.settlement_status !== 'settled') {
+      const alreadySettledOrders = await this.orderSettlementRepository.find({
+        where: {
+          order: { id: In(orderIds) },
+          settled_status: 'settled',
+          settled_by_type: SettledByType.STORE, // ✅ Only check store settlement records
+        },
+        relations: ['order'],
+      });
+
+      if (alreadySettledOrders.length > 0) {
+        const settledOrderIds = alreadySettledOrders.map((os) => os.order.id);
+        throw new BadRequestException(
+          `Cannot generate invoice - Orders already settled: ${settledOrderIds.join(', ')}`
+        );
+      }
+    }
 
     const pdfPath = await this.generateInvoiceForSettlement(settlement);
 
     return pdfPath;
   }
 
+  /**
+   * Safely convert TypeORM decimal/string/number to number for formatting
+   */
+  private toNumber(value: any): number {
+    if (value == null) return 0;
+    if (typeof value === 'number') return value;
+    if (typeof value === 'string') return parseFloat(value) || 0;
+    // Handle TypeORM Decimal type or other objects
+    const num = Number(value);
+    return isNaN(num) ? 0 : num;
+  }
+
   private async generateInvoiceForSettlement(settlement: StoreSettlement) {
     const invoiceNumber = `INV-${settlement.id}-${Date.now()}`;
     const invoiceDate = new Date().toLocaleDateString();
 
-    const store = await this.storeRepository.findOne({
-      where: { id: settlement.store.id },
-      relations: ['address', 'kycDocument'],
-    });
+    // Always fetch store with all necessary relations to ensure data is available
+    const storeId = settlement.store?.id;
+    if (!storeId) {
+      throw new NotFoundException(`Store ID not found for settlement ID ${settlement.id}`);
+    }
+
+    // Use query builder to ensure all relations are loaded
+    const store = await this.storeRepository
+      .createQueryBuilder('store')
+      .leftJoinAndSelect('store.address', 'address')
+      .leftJoinAndSelect('store.kycDocument', 'kycDocument')
+      .leftJoinAndSelect('store.config', 'config')
+      .leftJoinAndSelect('store.bankDetail', 'bankDetail')
+      .where('store.id = :storeId', { storeId })
+      .getOne();
 
     if (!store) {
       throw new NotFoundException(`Store not found for settlement ID ${settlement.id}`);
     }
 
+    // Debug logging - comprehensive check
+    console.log('📄 Invoice Generation - Store Data:', {
+      storeId: store.id,
+      hasAddress: !!store.address,
+      addressPhone: store.address?.phone_number,
+      ownerPhone: store.owner_phone_number,
+      hasBankDetail: !!store.bankDetail,
+      bankDetailPan: store.bankDetail?.pan_number,
+      hasKycDocument: !!store.kycDocument,
+      kycPanCard: store.kycDocument?.pan_card, // Should NOT be used - this is a URL
+      kycOwnerPanCard: store.kycDocument?.owner_pan_card, // Should NOT be used - this is a URL
+    });
+
+    // Get commission rate from store config, default to 8% if not set
+    const commissionRate = Number(store.config?.order_commission_percentage ?? 8);
+
     const orderIds = settlement.details.map((d) => d.order.id);
+    
+    // ✅ Fetch orders directly to ensure we have complete and accurate data
+    const fetchedOrders = await this.orderRepository.find({
+      where: { id: In(orderIds) },
+    });
+    const orderMap = new Map(fetchedOrders.map((o) => [o.id, o]));
+    
+    // ✅ CRITICAL: Filter by settled_by_type: 'store' to get the correct order_settlement record
+    // An order can have multiple order_settlement records (one for logistics, one for store)
+    // We need the STORE settlement record for invoice generation
     const orderSettlements = await this.orderSettlementRepository.find({
-      where: { order: { id: In(orderIds) } },
+      where: { 
+        order: { id: In(orderIds) },
+        settled_by_type: SettledByType.STORE, // ✅ Only get store settlement records
+      },
       relations: ['order'],
     });
 
+    // Calculate total delivery charges and tip amounts across all orders (excluding cancelled)
+    let totalDeliveryCharges = 0;
+    let totalTipAmount = 0;
+    settlement.details.forEach((d) => {
+      const order = d.order;
+      // Exclude cancelled orders from delivery charges and tip amount calculations
+      if (!order || order.status === 'cancelled') {
+        return;
+      }
+      const deliveryCharges = parseFloat(order.shipping_charge?.toString() || '0');
+      const tipAmount = parseFloat(order.tip_amount?.toString() || '0');
+      totalDeliveryCharges += deliveryCharges;
+      totalTipAmount += tipAmount;
+    });
+
+    // Use the actual settlement totals from database
+    // gross_amount in DB already excludes tip amount (after our update)
+    // But for invoice, we need to calculate from order totals (excluding cancelled orders)
+    const totalGrossWithDeliveryAndTip = settlement.details.reduce((sum, d) => {
+      const order = d.order;
+      // Exclude cancelled orders from gross amount calculation
+      if (!order || order.status === 'cancelled') {
+        return sum;
+      }
+      return sum + parseFloat(order.total_amount?.toString() || '0');
+    }, 0);
+    const totalNetPayout = parseFloat(settlement.settlement_amount?.toString() || '0');
+    
+    // Product value (gross excluding delivery and tip) - this is what deductions are calculated on
+    // Exclude cancelled orders from calculations
+    const totalGross = totalGrossWithDeliveryAndTip - totalDeliveryCharges - totalTipAmount;
+    
+    // Calculate breakdown for each order for display in table
+    // ✅ Use order_settlement as authoritative source for all values
     const orders = settlement.details.map((d) => {
-      const os = orderSettlements.find((o) => o.order.id === d.order.id);
+      // ✅ Use order from orderMap (directly fetched) instead of d.order (might be incomplete)
+      const order = orderMap.get(d.order.id) || d.order;
+      const orderId = order?.id || d.order.id;
+      // ✅ CRITICAL: Find order_settlement with settled_by_type: 'store' (already filtered above)
+      // Use the fetched order's ID to ensure we get the correct order_settlement
+      const os = orderSettlements.find((o) => o.order.id === orderId && o.settled_by_type === SettledByType.STORE);
+      
+      if (!order) {
+        const commissionAmount = this.toNumber(os?.commission_amount || 0);
+        const taxAmount = this.toNumber(os?.tax_amount || 0);
+        const tcsAmount = this.toNumber(os?.tcs_amount || 0);
+        const charges = taxAmount + tcsAmount; // For backward compatibility
+        const netPayout = this.toNumber(os?.net_payout || 0);
+        const productSubtotal = 0;
+        // ✅ Platform Commission is directly available from commission_amount
+        const platformCommission = commissionAmount;
+        return {
+          orderId: d.order.id,
+          grossAmount: '0.00', // Gross Amount
+          productValue: '0.00', // Product Value
+          charges: charges.toFixed(2), // ✅ Charges (Commission GST + TCS combined)
+          netPayout: netPayout.toFixed(2), // ✅ Use order_settlement.net_payout directly
+          settledBy: os?.settled_by ?? '-',
+          paymentType: os?.payment_type ?? '-',
+          // raw values for accurate aggregation
+          rawPlatformCommission: platformCommission,
+          rawCharges: charges,
+          rawTaxAmount: taxAmount,
+          rawTcsAmount: tcsAmount,
+        };
+      }
+
+      // If order is cancelled, return all zeros but still include the order
+      if (order.status === 'cancelled') {
+        return {
+          orderId: orderId, // ✅ Use the fetched order's ID
+          grossAmount: '0.00', // Gross Amount should be 0 for cancelled orders
+          productValue: '0.00', // Product Value should be 0
+          charges: '0.00', // Charges should be 0
+          netPayout: '0.00', // Net Payout should be 0
+          settledBy: os?.settled_by ?? '-',
+          paymentType: os?.payment_type ?? '-',
+          // raw values for accurate aggregation (all zeros)
+          rawPlatformCommission: 0,
+          rawCharges: 0,
+          rawTaxAmount: 0,
+          rawTcsAmount: 0,
+        };
+      }
+
+      // ✅ Use order_settlement as authoritative source if available
+      if (os && os.net_payout !== null && os.net_payout !== undefined) {
+        // Product subtotal (tax-free product value) - base for commission calculation
+        const productSubtotal = parseFloat(order.sub_total?.toString() || '0') || 0;
+        // Product GST (CGST + SGST) - stored separately (not used for Product Value display)
+        const productGst = parseFloat(order.tax_amount?.toString() || '0') || 0;
+        
+        // ✅ Use authoritative values from order_settlement
+        // For STORE settlement: commission_amount = platformCommission, tax_amount = commissionGst
+        const commissionAmount = parseFloat(os.commission_amount?.toString() || '0');
+        const taxAmount = parseFloat(os.tax_amount?.toString() || '0');
+        const tcsAmount = parseFloat(os.tcs_amount?.toString() || '0');
+        // charges = tax_amount + tcs_amount (for backward compatibility in PDF)
+        const charges = taxAmount + tcsAmount;
+        
+        // ✅ Platform Commission is directly available from commission_amount
+        const platformCommission = commissionAmount;
+        const netPayout = parseFloat(os.net_payout?.toString() || '0');
+        
+        // ✅ Gross Amount = order.total_gross_amount (if available), otherwise total_amount - tip_amount
+        const orderGrossAmount = parseFloat(order.total_gross_amount?.toString() || '0') || 0;
+        let grossAmount = 0;
+        if (orderGrossAmount > 0) {
+          grossAmount = orderGrossAmount;
+        } else {
+          const totalOrderAmount = parseFloat(order.total_amount?.toString() || '0') || 0;
+          const tipAmount = parseFloat(order.tip_amount?.toString() || '0') || 0;
+          grossAmount = Math.max(0, totalOrderAmount - tipAmount);
+        }
+        
+        // ✅ Product Value = sub_total only (not sub_total + tax_amount)
+        const productValueForInvoice = Math.max(0, productSubtotal); // Product Value = sub_total
+        
+        // Debug logging
+        console.log(`📄 Invoice Order ${orderId}:`, {
+          orderGrossAmount: orderGrossAmount > 0 ? orderGrossAmount : 'calculated',
+          grossAmount,
+          productSubtotal, // Product Value = sub_total only
+          productGst,
+          productValue: productValueForInvoice, // This is sub_total
+          commissionAmount, // From order_settlement.commission_amount
+          taxAmount, // From order_settlement.tax_amount
+          tcsAmount, // From order_settlement.tcs_amount
+          platformCommission, // Should equal commissionAmount
+          netPayout, // From order_settlement.net_payout
+        });
+
+        // Round values to 2 decimal places for display
+        // ✅ Gross Amount from order table: total_amount - tip_amount
+        const roundedGrossAmount = Math.round(grossAmount * 100) / 100;
+        // ✅ Product Value = sub_total only
+        const roundedProductValue = Math.round(productValueForInvoice * 100) / 100;
+        // ✅ Charges from order_settlement (TCS + Commission GST combined)
+        const roundedCharges = Math.round(charges * 100) / 100;
+        // ✅ Net Payout from order_settlement.net_payout (authoritative source)
+        const roundedNet = Math.round(netPayout * 100) / 100;
+        // ✅ Platform Commission = net_payout + charges - subtotal
+        const roundedPlatformCommission = Math.round(platformCommission * 100) / 100;
+
+        return {
+          orderId: orderId, // ✅ Use the fetched order's ID from order table
+          grossAmount: roundedGrossAmount.toFixed(2), // ✅ Gross Amount: total_amount - tip_amount
+          productValue: roundedProductValue.toFixed(2), // ✅ Product Value: sub_total
+          charges: roundedCharges.toFixed(2), // ✅ From order_settlement.charges (TCS + Commission GST combined)
+          netPayout: roundedNet.toFixed(2), // ✅ From order_settlement.net_payout
+          settledBy: os?.settled_by ?? '-',
+          paymentType: os?.payment_type ?? '-',
+          // raw values for accurate aggregation
+          rawPlatformCommission: roundedPlatformCommission, // ✅ Platform Commission
+          rawCharges: charges, // ✅ Charges (TCS + Commission GST combined)
+          rawTaxAmount: taxAmount, // ✅ Commission GST (tax_amount)
+          rawTcsAmount: tcsAmount, // ✅ TCS (tcs_amount)
+        };
+      }
+
+      // Fallback: Calculate breakdown if order_settlement doesn't exist
+      // ✅ Use values directly from order table
+      // Product subtotal (tax-free product value) - base for commission calculation
+      const productSubtotal = parseFloat(order.sub_total?.toString() || '0') || 0;
+      // Product GST (CGST + SGST) - stored separately (not used for Product Value display)
+      const productGst = parseFloat(order.tax_amount?.toString() || '0') || 0;
+      
+      // ✅ Gross Amount = order.total_gross_amount (if available), otherwise total_amount - tip_amount
+      const orderGrossAmount = parseFloat(order.total_gross_amount?.toString() || '0') || 0;
+      let grossAmount = 0;
+      if (orderGrossAmount > 0) {
+        grossAmount = orderGrossAmount;
+      } else {
+        const totalOrderAmount = parseFloat(order.total_amount?.toString() || '0') || 0;
+        const tipAmount = parseFloat(order.tip_amount?.toString() || '0') || 0;
+        grossAmount = Math.max(0, totalOrderAmount - tipAmount);
+      }
+      
+      // ✅ Calculate Platform Commission using commission rate from store config (defaults to 8%)
+      const platformCommission = (productSubtotal * commissionRate) / 100; // Commission rate from store config
+      const commissionGst = (platformCommission * 18) / 100; // Commission GST = Platform Commission * 18%
+      const tcs = (productSubtotal * 1) / 100;
+      
+      // ✅ Charges = Commission GST + TCS (combined)
+      const charges = commissionGst + tcs;
+      const totalDeductions = platformCommission + charges;
+      // ✅ Match Settlement Summary: Net Payout = Product Value (sub_total) - Platform Commission - Charges
+      const netPayout = productSubtotal - totalDeductions;
+
+      // ✅ Product Value = sub_total only (not sub_total + tax_amount)
+      const productValue = productSubtotal;
+
+      // Round values to 2 decimal places for display
+      const roundedGrossAmount = Math.round(grossAmount * 100) / 100; // ✅ Gross Amount: total_amount - tip_amount
+      const roundedProductValue = Math.round(productValue * 100) / 100; // ✅ Product Value = sub_total only
+      const roundedCharges = Math.round(charges * 100) / 100; // ✅ Charges (Commission GST + TCS combined)
+      const roundedNet = Math.round(netPayout * 100) / 100;
+      // ✅ Platform Commission = net_payout + charges - subtotal
+      const calculatedPlatformCommission = netPayout + charges - productSubtotal;
+      const roundedPlatformCommission = Math.round(calculatedPlatformCommission * 100) / 100;
+
       return {
-        orderId: d.order.id,
-        orderAmount: d.settle_amount,
-        gross: os?.gross ?? 0,
-        charges: os?.charges ?? 0,
-        tcsAmount: os?.tcs_amount ?? 0,
-        netPayout: os?.net_payout ?? 0,
+        orderId: orderId, // ✅ Use the fetched order's ID
+        grossAmount: roundedGrossAmount.toFixed(2), // ✅ Gross Amount: total_amount - tip_amount
+        productValue: roundedProductValue.toFixed(2), // ✅ Product Value: sub_total
+        charges: roundedCharges.toFixed(2), // ✅ Charges (Commission GST + TCS combined)
+        netPayout: roundedNet.toFixed(2), // ✅ Calculated net payout (fallback when order_settlement not available)
         settledBy: os?.settled_by ?? '-',
         paymentType: os?.payment_type ?? '-',
+        // raw values for accurate aggregation
+        rawPlatformCommission: roundedPlatformCommission, // ✅ Platform Commission
+        rawCharges: charges, // ✅ Charges (Commission GST + TCS combined)
+        rawTaxAmount: commissionGst, // ✅ Commission GST
+        rawTcsAmount: tcs, // ✅ TCS
       };
     });
 
-    const totalGross = orders.reduce((sum, o) => sum + Number(o.gross), 0);
-    const totalCharges = orders.reduce((sum, o) => sum + Number(o.charges), 0);
-    const totalTcsAmount = orders.reduce((sum, o) => sum + Number(o.tcsAmount), 0);
-    const totalNetPayout = orders.reduce((sum, o) => sum + Number(o.netPayout), 0);
+    // ✅ Calculate totals directly from the 'orders' array used in the table
+    // This ensures totals match exactly what's displayed in the invoice table
+    let totalPlatformCommissionFromOrders = 0;
+    let totalChargesFromOrders = 0;
+    let totalTaxAmountFromOrders = 0;
+    let totalTcsAmountFromOrders = 0;
+    let totalNetPayoutFromOrders = 0;
+
+    let totalGrossAmountFromOrders = 0;
+    let totalProductValueFromOrders = 0;
+
+    orders.forEach((o) => {
+      // Only count non-cancelled orders (cancelled orders have productValue = '0.00')
+      const productValue = parseFloat(o.productValue || '0');
+      if (productValue > 0) {
+        totalGrossAmountFromOrders += parseFloat(o.grossAmount || '0'); // ✅ Gross Amount
+        totalProductValueFromOrders += productValue; // ✅ Product Value
+        totalNetPayoutFromOrders += parseFloat(o.netPayout || '0');
+        totalPlatformCommissionFromOrders += Number(o.rawPlatformCommission || 0); // ✅ Platform Commission
+        totalChargesFromOrders += Number(o.rawCharges || 0); // ✅ Charges (TCS + Commission GST combined)
+        totalTaxAmountFromOrders += Number(o.rawTaxAmount || 0); // ✅ Commission GST (tax_amount)
+        totalTcsAmountFromOrders += Number(o.rawTcsAmount || 0); // ✅ TCS (tcs_amount)
+      }
+    });
+
+    // Round to 2 decimal places
+    const roundedPlatformCommission = Math.round(totalPlatformCommissionFromOrders * 100) / 100;
+    const roundedCharges = Math.round(totalChargesFromOrders * 100) / 100;
+    const roundedTaxAmount = Math.round(totalTaxAmountFromOrders * 100) / 100;
+    const roundedTcsAmount = Math.round(totalTcsAmountFromOrders * 100) / 100;
+    const roundedGrossAmountFromOrders = Math.round(totalGrossAmountFromOrders * 100) / 100;
+    const roundedProductValueFromOrders = Math.round(totalProductValueFromOrders * 100) / 100;
+    const roundedNetPayoutFromOrders = Math.round(totalNetPayoutFromOrders * 100) / 100;
+
+    // ✅ Use totals from orders array (matches what's shown in table)
+    const finalTotalGrossAmount = roundedGrossAmountFromOrders; // ✅ Gross Amount
+    const finalTotalProductValue = roundedProductValueFromOrders; // ✅ Product Value
+    const finalTotalNetPayout = roundedNetPayoutFromOrders;
 
     const address = store.address;
     const kyc = store.kycDocument;
+    const bankDetail = store.bankDetail;
+
+    // Get phone number from store.owner_phone_number (primary source)
+    let phoneNumber = '-';
+    if (store.owner_phone_number) {
+      const ownerPhone = String(store.owner_phone_number).trim();
+      // Only use if it's a valid phone number (not a URL, not empty, looks like a phone number)
+      if (ownerPhone && !ownerPhone.startsWith('http') && !ownerPhone.includes('/') && ownerPhone.length >= 10) {
+        phoneNumber = ownerPhone;
+      }
+    }
+    
+    // Get PAN number from store_bank_details.pan_number (primary source)
+    // CRITICAL: Do NOT use kycDocument.pan_card or kycDocument.owner_pan_card (those are URLs)
+    // Only use bankDetail.pan_number which should contain the actual PAN number
+    let panNumber = '-';
+    if (bankDetail?.pan_number) {
+      const pan = String(bankDetail.pan_number).trim();
+      // Validate: PAN should be alphanumeric, 10 characters, and NOT a URL/path
+      // Check if it's a URL/path first (reject immediately)
+      const isUrl = pan.startsWith('http') || 
+                    pan.includes('/') || 
+                    pan.includes('\\') || 
+                    pan.includes('.jpeg') || 
+                    pan.includes('.jpg') || 
+                    pan.includes('.png') ||
+                    pan.includes('linodeobjects.com') ||
+                    pan.includes('sqc-bucket');
+      
+      if (!isUrl && pan.length === 10) {
+        // PAN format: 5 letters + 4 digits + 1 letter (case-insensitive)
+        const panRegex = /^[A-Za-z]{5}[0-9]{4}[A-Za-z]{1}$/;
+        if (panRegex.test(pan)) {
+          panNumber = pan.toUpperCase();
+        } else {
+          console.warn(`⚠️ PAN format invalid: "${pan}" - should be 5 letters + 4 digits + 1 letter`);
+        }
+      } else if (isUrl) {
+        console.warn(`⚠️ PAN appears to be a URL/path: "${pan.substring(0, 50)}..." - rejecting`);
+      } else {
+        console.warn(`⚠️ PAN length invalid: "${pan}" - should be 10 characters, got ${pan.length}`);
+      }
+    } else {
+      console.warn('⚠️ bankDetail.pan_number is missing or null');
+    }
+    
+    // If bankDetail pan_number is not valid, do NOT fallback to kycDocument fields (they are URLs)
+    if (panNumber === '-') {
+      console.error('❌ PAN number not found or invalid in bankDetail.pan_number. kycDocument fields contain URLs and should NOT be used.');
+    }
+
+    console.log('📄 Invoice Data - Contact Info:', {
+      phoneNumber,
+      panNumber,
+      email: address?.email,
+      ownerPhone: store.owner_phone_number, // Primary source for phone
+      hasBankDetail: !!bankDetail,
+      bankDetailPan: bankDetail?.pan_number, // Primary source for PAN
+      kycPanCard: kyc?.pan_card, // This should NOT be used (contains URL)
+      kycOwnerPanCard: kyc?.owner_pan_card, // This should NOT be used (contains URL)
+    });
 
     const invoiceData: any = {
       invoiceNumber,
@@ -626,9 +1791,10 @@ export class SettlementsService {
       merchant_id: store.organization_code,
       restaurant_id: store.id,
       gstin: store.gst_no ?? '-',
-      pan: kyc?.owner_pan_card ?? kyc?.pan_card ?? '-',
+      pan: panNumber, // Use PAN number from bankDetail, not document path
       cin: store.udhayam_id ?? '-',
       email: address?.email ?? '-',
+      phone_number: phoneNumber, // Add phone number from address or owner
       address: `${address?.address1 ?? ''}, ${address?.address2 ?? ''}, ${address?.city ?? ''} - ${address?.pincode ?? ''}`,
       state: address?.state ?? '-',
       state_code: this.getStateCode(address?.state),
@@ -638,10 +1804,13 @@ export class SettlementsService {
       storeId: store.id,
       settlementType: settlement.settlement_type,
       orders,
-      grossAmount: totalGross.toFixed(2),
-      totalCharges: totalCharges.toFixed(2),
-      totalTcsAmount: totalTcsAmount.toFixed(2),
-      settlementAmount: totalNetPayout.toFixed(2),
+      grossAmount: finalTotalGrossAmount.toFixed(2), // ✅ Gross Amount: total_amount - tip_amount
+      productValue: finalTotalProductValue.toFixed(2), // ✅ Product Value: sub_total
+      totalPlatformCommission: roundedPlatformCommission.toFixed(2), // ✅ Platform Commission
+      totalCommissionGst: roundedTaxAmount.toFixed(2), // ✅ Commission GST (tax_amount)
+      totalTcs: roundedTcsAmount.toFixed(2), // ✅ TCS (tcs_amount)
+      totalCharges: roundedCharges.toFixed(2), // ✅ Total Charges (TCS + Commission GST combined)
+      settlementAmount: finalTotalNetPayout.toFixed(2),
     };
 
     const pdf = new PdfService();
@@ -649,6 +1818,40 @@ export class SettlementsService {
     await pdf.generatePdfFromTemplate("settlement-invoice", invoiceData, undefined, outputPath);
 
     return outputPath;
+  }
+
+  /**
+   * Calculate the actual settlement amount for a store based on order details
+   * Applies commission, GST, and TCS deductions
+   * Returns 0 if order is cancelled
+   */
+  private calculateSettlementAmount(order: Order, commissionRate: number = 8): number {
+    // If order is cancelled, store payout should be zero
+    if (order.status === 'cancelled') {
+      console.log(`🚫 Order ${order.id} is cancelled - returning settlement amount 0`);
+      return 0;
+    }
+
+    // Product subtotal (tax-free product value) - base for commission calculation
+    const productSubtotal = parseFloat(order.sub_total?.toString() || '0');
+    // Product GST (CGST + SGST) - stored separately
+    const productGst = parseFloat(order.tax_amount?.toString() || '0');
+
+    // Platform commission from store config - calculated on tax-free subtotal
+    const platformCommission = (productSubtotal * commissionRate) / 100;
+
+    // Commission GST (18% on commission)
+    const commissionGst = (platformCommission * 18) / 100;
+
+    // TCS (1% of tax-free product subtotal)
+    const tcs = (productSubtotal * 1) / 100;
+
+    // Store settlement amount calculation
+    // Store payout = Product Subtotal (tax-free) - Platform Commission - Commission GST (18%) - TCS (1%)
+    const sellerTotalDeductions = platformCommission + commissionGst + tcs;
+    const settlementAmount = productSubtotal - platformCommission - commissionGst - tcs;
+
+    return parseFloat(settlementAmount.toFixed(2));
   }
 
   private getStateCode(stateName?: string): string {
@@ -685,5 +1888,268 @@ export class SettlementsService {
       'West Bengal': '19',
     };
     return stateCodes[stateName] ?? '-';
+  }
+
+  /**
+   * Generate Excel report for a settlement
+   * Creates 3 sheets: Settlement Summary, Per-Order Breakdown, Settlement Details
+   */
+  private async generateSettlementExcelReport(settlement: StoreSettlement): Promise<string> {
+    const workbook = XLSX.utils.book_new();
+
+    // Get commission rate from store config
+    const commissionRate = Number(settlement.store?.config?.order_commission_percentage ?? 8);
+
+    // Calculate settlement breakup (summary)
+    const details = settlement.details || [];
+    let totalDeliveryCharges = 0;
+    let totalTipAmount = 0;
+    
+    details.forEach((d) => {
+      if (d.order) {
+        const deliveryCharges = parseFloat(d.order.shipping_charge?.toString() || '0');
+        const tipAmount = parseFloat(d.order.tip_amount?.toString() || '0');
+        totalDeliveryCharges += deliveryCharges;
+        totalTipAmount += tipAmount;
+      }
+    });
+
+    const orderCount = details.length;
+    // Calculate total from order amounts (gross_amount in DB already excludes tip after our update)
+    const totalGrossWithDeliveryAndTip = details.reduce((sum, d) => {
+      if (d.order && d.order.status !== 'cancelled') {
+        return sum + parseFloat(d.order?.total_amount?.toString() || '0');
+      }
+      return sum;
+    }, 0);
+    const totalNetPayout = parseFloat(settlement.settlement_amount?.toString() || '0');
+    
+    // ✅ Match Invoice: Total Gross = Sum of Product Value (Tax Excluded) = Sum of sub_total
+    // This matches the invoice calculation where Gross = productSubtotal
+    const totalGross = details.reduce((sum, d) => {
+      if (d.order && d.order.status !== 'cancelled') {
+        return sum + parseFloat(d.order?.sub_total?.toString() || '0');
+      }
+      return sum;
+    }, 0);
+
+    // ✅ Fetch order_settlement records for accurate breakdown
+    const orderIds = details.map((d) => d.order?.id).filter(Boolean) as number[];
+    const orderSettlements = await this.orderSettlementRepository.find({
+      where: { 
+        order: { id: In(orderIds) },
+        settled_by_type: SettledByType.STORE,
+      },
+      relations: ['order'],
+    });
+    const orderSettlementMap = new Map(orderSettlements.map((os) => [os.order.id, os]));
+
+    // Calculate breakdown for each order using order_settlement data
+    const orders = details.map((d) => {
+      const order = d.order;
+      if (!order || order.status === 'cancelled') {
+        return {
+          rawPlatformCommission: 0,
+          rawCommissionGst: 0,
+          rawTcs: 0,
+          productSubtotal: 0,
+        };
+      }
+
+      // Product subtotal (tax-free product value)
+      const productSubtotal = parseFloat(order.sub_total?.toString() || '0');
+
+      // ✅ Use order_settlement as authoritative source
+      const os = orderSettlementMap.get(order.id);
+      if (os) {
+        const platformCommission = parseFloat(os.commission_amount?.toString() || '0');
+        const commissionGst = parseFloat(os.tax_amount?.toString() || '0');
+        const tcs = parseFloat(os.tcs_amount?.toString() || '0');
+        
+        return {
+          rawPlatformCommission: platformCommission,
+          rawCommissionGst: commissionGst,
+          rawTcs: tcs,
+          productSubtotal: productSubtotal,
+        };
+      }
+
+      // Fallback: Calculate if order_settlement not available
+      const platformCommission = (productSubtotal * commissionRate) / 100;
+      const commissionGst = (platformCommission * 18) / 100;
+      const tcs = (productSubtotal * 1) / 100;
+
+      return {
+        rawPlatformCommission: platformCommission,
+        rawCommissionGst: commissionGst,
+        rawTcs: tcs,
+        productSubtotal: productSubtotal,
+      };
+    });
+
+    // Calculate totals from raw per-order values
+    const totalPlatformCommission = orders.reduce(
+      (sum, o) => sum + Number(o.rawPlatformCommission ?? 0),
+      0,
+    );
+    const totalCommissionGst = orders.reduce(
+      (sum, o) => sum + Number(o.rawCommissionGst ?? 0),
+      0,
+    );
+    const totalTcsAmount = orders.reduce(
+      (sum, o) => sum + Number(o.rawTcs ?? 0),
+      0,
+    );
+
+    // Round to 2 decimal places
+    const roundedPlatformCommission = Math.round(totalPlatformCommission * 100) / 100;
+    const roundedCommissionGst = Math.round(totalCommissionGst * 100) / 100;
+    const roundedTcs = Math.round(totalTcsAmount * 100) / 100;
+
+    // Sheet 1: Settlement Summary Breakup
+    const orderIdsString = orderIds.map(id => String(id)).join(', ');
+    const breakupData: Array<{ key: string; value: string }> = [
+      { key: 'Total Orders', value: String(orderCount) },
+      { key: 'Order IDs', value: orderIdsString || '-' },
+      { key: 'Total Gross Amount (Incl. Delivery & Tips)', value: totalGrossWithDeliveryAndTip.toFixed(2) },
+      { key: 'Total Delivery Charges', value: totalDeliveryCharges.toFixed(2) },
+      { key: 'Total Tips Amount', value: totalTipAmount.toFixed(2) },
+      { key: 'Total Product Value (Tax Excluded)', value: totalGross.toFixed(2) },
+      { key: 'Platform Commission', value: roundedPlatformCommission.toFixed(2) },
+      { key: 'Commission GST', value: roundedCommissionGst.toFixed(2) },
+      { key: 'TCS', value: roundedTcs.toFixed(2) },
+      { key: 'Net Settlement Amount', value: totalNetPayout.toFixed(2) },
+    ];
+
+    const breakupArray = breakupData.map((item) => ({
+      'Settlement Breakup': item.key,
+      'Amount (₹)': item.value,
+    }));
+
+    const breakupSheet = XLSX.utils.json_to_sheet(breakupArray);
+    breakupSheet['!cols'] = [{ wch: 35 }, { wch: 20 }];
+    XLSX.utils.book_append_sheet(workbook, breakupSheet, 'Settlement Summary');
+
+    // Sheet 2: Per-Order Breakdown
+    const perOrderData: any[] = [];
+
+    details.forEach((d) => {
+      const order = d.order;
+      if (!order) return;
+
+      const totalCustomerPayment = parseFloat(order.total_amount?.toString() || '0');
+      const deliveryChargesInclusive = parseFloat(order.shipping_charge?.toString() || '0');
+      const tipAmount = parseFloat(order.tip_amount?.toString() || '0');
+
+      // Product subtotal (tax-free product value)
+      const productSubtotal = parseFloat(order.sub_total?.toString() || '0');
+      // Product GST (CGST + SGST) - stored separately
+      const productGst = parseFloat(order.tax_amount?.toString() || '0');
+
+      // ✅ Use order_settlement as authoritative source
+      const os = orderSettlementMap.get(order.id);
+      let platformCommission = 0;
+      let commissionGst = 0;
+      let tcs = 0;
+      let netPayout = 0;
+
+      if (os) {
+        platformCommission = parseFloat(os.commission_amount?.toString() || '0');
+        commissionGst = parseFloat(os.tax_amount?.toString() || '0');
+        tcs = parseFloat(os.tcs_amount?.toString() || '0');
+        netPayout = parseFloat(os.net_payout?.toString() || '0');
+      } else {
+        // Fallback: Calculate if order_settlement not available
+        platformCommission = (productSubtotal * commissionRate) / 100;
+        commissionGst = (platformCommission * 18) / 100;
+        tcs = (productSubtotal * 1) / 100;
+      const totalDeductions = platformCommission + commissionGst + tcs;
+        netPayout = productSubtotal - totalDeductions;
+      }
+
+      const totalDeductions = platformCommission + commissionGst + tcs;
+      
+      // ✅ Match Invoice: Gross = Product Value (Tax Excluded) = sub_total
+      const productValue = productSubtotal; // Product Value (Tax Excluded)
+
+      // Round values to 2 decimal places
+      const roundedGross = Math.round(productValue * 100) / 100;
+      const roundedPlatformCommission = Math.round(platformCommission * 100) / 100;
+      const roundedCommissionGst = Math.round(commissionGst * 100) / 100;
+      const roundedTcs = Math.round(tcs * 100) / 100;
+      const roundedCharges = Math.round(totalDeductions * 100) / 100;
+      const roundedNet = Math.round(netPayout * 100) / 100;
+
+      perOrderData.push({
+        'Order ID': order.id,
+        'Order Amount (Incl. Delivery & Tips)': totalCustomerPayment.toFixed(2),
+        'Delivery Charges': deliveryChargesInclusive.toFixed(2),
+        'Tips Amount': tipAmount.toFixed(2),
+        'Product Value (Tax Excluded)': roundedGross.toFixed(2),
+        'Platform Commission': roundedPlatformCommission.toFixed(2),
+        'Commission GST': roundedCommissionGst.toFixed(2),
+        'TCS': roundedTcs.toFixed(2),
+        'Total Charges': roundedCharges.toFixed(2),
+        'Net Payout': roundedNet.toFixed(2),
+      });
+    });
+
+    if (perOrderData.length > 0) {
+      const perOrderSheet = XLSX.utils.json_to_sheet(perOrderData);
+      perOrderSheet['!cols'] = [
+        { wch: 12 }, // Order ID
+        { wch: 25 }, // Order Amount (Incl. Delivery)
+        { wch: 18 }, // Delivery Charges
+        { wch: 28 }, // Product Value (Excl. Delivery)
+        { wch: 20 }, // Platform Commission
+        { wch: 18 }, // Commission GST
+        { wch: 12 }, // TCS
+        { wch: 18 }, // Total Charges
+        { wch: 15 }, // Net Payout
+      ];
+      XLSX.utils.book_append_sheet(workbook, perOrderSheet, 'Per-Order Breakdown');
+    }
+
+    // Sheet 3: Settlement Details (Payment Info)
+    const bankDetail = settlement.store?.bankDetail;
+    const paymentMode = settlement.payment_mode || 'NEFT';
+    const isUPI = paymentMode?.toUpperCase() === 'UPI';
+
+    const paymentDetails = {
+      'Settlement ID': settlement.settlement_reference_id || `SN${String(settlement.id).padStart(3, '0')}`,
+      'Beneficiary Name': bankDetail?.account_holder_name || '-',
+      'Bank Name': bankDetail?.bank_name || '-',
+      'Settlement Type': paymentMode,
+      'IFSC Code': bankDetail?.ifsc_code || '-',
+      'Bank Account No': bankDetail?.account_number || '-',
+      'UPI ID': isUPI ? (bankDetail?.upi_id || '-') : '-',
+      'Settlement Amount': totalNetPayout.toFixed(2),
+    };
+
+    const paymentArray = [paymentDetails];
+    const paymentSheet = XLSX.utils.json_to_sheet(paymentArray);
+    paymentSheet['!cols'] = [
+      { wch: 15 }, // Settlement ID
+      { wch: 30 }, // Beneficiary Name
+      { wch: 20 }, // Bank Name
+      { wch: 15 }, // Settlement Type
+      { wch: 20 }, // IFSC Code
+      { wch: 25 }, // Account No
+      { wch: 20 }, // UPI ID
+      { wch: 18 }, // Settlement Amount
+    ];
+    XLSX.utils.book_append_sheet(workbook, paymentSheet, 'Settlement Details');
+
+    // Write to file
+    const outputPath = path.resolve(process.cwd(), 'out', `settlement-report-${settlement.id}.xlsx`);
+    await fs.mkdir(path.dirname(outputPath), { recursive: true });
+    
+    const buffer = XLSX.write(workbook, {
+      type: 'buffer',
+      bookType: 'xlsx',
+    });
+
+    await fs.writeFile(outputPath, buffer);
+    return outputPath;
   }
 }

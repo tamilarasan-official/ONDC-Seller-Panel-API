@@ -57,6 +57,7 @@ import * as path from 'path';
 import * as XLSX from 'xlsx-js-style';
 import { Review } from 'src/reviews/entities/review.entity';
 import { ExcelErrorHandler } from './utils/excel-error-handler.util';
+import { OndcService } from 'src/ondc/ondc.service';
 
 interface ProductRow {
   [key: string]: string | number;
@@ -133,6 +134,8 @@ export class ProductsService {
 
     @InjectRepository(Review)
     private readonly reviewRepository: Repository<Review>,
+
+    private readonly ondcService: OndcService,
 
     private dataSource: DataSource,
   ) { }
@@ -2128,6 +2131,12 @@ export class ProductsService {
       // commit transaction
       await queryRunner.commitTransaction();
 
+      this.syncMenuToOndcSafe(store_id).catch((err) => {
+        this.logger.error(
+          `ONDC sync failed for store ${store_id}: ${err.message}`,
+        );
+      });
+
       const plainMenu = instanceToPlain(menu, { enableCircularCheck: true });
 
       return new ResponseDto(true, 'Menu created successfully', 201, plainMenu);
@@ -3060,6 +3069,12 @@ export class ProductsService {
         ],
       });
 
+      this.syncMenuToOndcSafe(menu?.store.id).catch((err) => {
+        this.logger.error(
+          `ONDC sync failed for store ${menu.store.id}: ${err.message}`,
+        );
+      });
+
       const plainMenu = instanceToPlain(updatedMenu, { enableCircularCheck: true });
 
       // Clean product response to remove all circular references
@@ -3607,6 +3622,9 @@ export class ProductsService {
 
       await qr.commitTransaction();
 
+      // 🔥 Fire-and-forget ONDC sync AFTER successful DB commit
+      this.syncMenuToOndcSafe(store.id);
+
       return new ResponseDto(
         true,
         `F&B Bulk Upload completed successfully. ${savedProducts.length} products processed.`,
@@ -3722,6 +3740,31 @@ export class ProductsService {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       disposition: `attachment; filename="products-store-${storeId}.xlsx"`,
     });
+  }
+
+  private async syncMenuToOndcSafe(storeId: number) {
+    try {
+      const store = await this.storeRepository.findOne({
+        where: { id: storeId },
+        relations: ['config'],
+      });
+
+      if (!store) return;
+
+      const shouldSync =
+        store.status === 'active' &&
+        store.config?.is_ondc_enabled === true &&
+        store.organization_code === 'tazty';
+
+      if (!shouldSync) return;
+
+      await this.ondcService.syncStoreToTazty(store.id);
+    } catch (error) {
+      this.logger.error(
+        `[ONDC_SYNC] Bulk upload sync failed for store ${storeId}`,
+        error.stack || error.message,
+      );
+    }
   }
 
 }

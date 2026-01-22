@@ -1,4 +1,4 @@
-import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Inject, Injectable } from '@nestjs/common';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -405,30 +405,45 @@ export class UsersService {
     }
   }
 
-  async findAll(page: number = 1, limit: number = 10, user: any, orgCode: string) {
+  async findAll(
+    page: number,
+    limit: number,
+    user: any,
+    orgCode: string,
+    search?: string,
+    roleId?: number,
+  ) {
     const query = this.userRepository
       .createQueryBuilder('user')
+      .leftJoinAndSelect(
+        'user.stores',
+        'stores'
+      )
+      .leftJoinAndSelect(
+        'stores.store',
+        'store',
+        'store.organization_code = :orgCode', // << filter only inside join
+        { orgCode },
+      )
       .leftJoinAndSelect('user.roles', 'roles')
-      .leftJoinAndSelect('user.stores', 'stores')
-      .leftJoinAndSelect('stores.store', 'store')
-      .where('store.organization_code = :orgCode', { orgCode })
-      .orderBy('user.id', 'DESC')
-      .skip((page - 1) * limit)
-      .take(limit);
+      .orderBy('user.id', 'DESC');
 
-    if ([3, 4].some((roleId) => user.roles.includes(roleId))) {
-      if (user.stores && user.stores.length > 0) {
-        query.andWhere('store.id IN (:...storeIds)', { storeIds: user.stores });
-      } else {
-        throw new BadRequestException(
-          new ResponseDto(
-            false,
-            'No stores mapped for the logged in user',
-            400,
-          ),
-        );
-      }
+    if (roleId) {
+      query.andWhere('roles.id = :roleId', { roleId });
     }
+
+    if (search) {
+      const keyword = `%${search.toLowerCase()}%`;
+      query.andWhere(
+        `(LOWER(user.name) LIKE :keyword
+        OR LOWER(user.email) LIKE :keyword
+        OR user.phone_number LIKE :keyword
+        OR LOWER(user.status) LIKE :keyword)`,
+        { keyword },
+      );
+    }
+
+    query.skip((page - 1) * limit).take(limit);
 
     const [results, total] = await query.getManyAndCount();
 
@@ -720,7 +735,7 @@ export class UsersService {
     // 1. Soft delete user account (anonymize sensitive data)
     await manager.update(User, user.id, {
       status: 'deleted',
-      email: `deleted_${user.id}_${Date.now()}@deleted.local`,
+      email: `deleted_${user.id}_${Date.now()} @deleted.local`,
       phone_number: null,
       password: 'DELETED',
       reset_token: null,
@@ -742,7 +757,7 @@ export class UsersService {
     try {
       // This assumes you have some form of audit logging
       // Adjust based on your actual audit system
-      console.log(`Account deleted: User ID ${user.id}, Email: ${user.email}, Time: ${deletionTimestamp}`);
+      console.log(`Account deleted: User ID ${user.id}, Email: ${user.email}, Time: ${deletionTimestamp} `);
     } catch (error) {
       console.error('Error logging account deletion:', error);
       // Don't fail the deletion process for logging errors
@@ -984,5 +999,33 @@ export class UsersService {
       success: true,
       message: 'Password resent successfully',
     };
+  }
+
+  async listUsersForStoreAdmin(storeInput: any) {
+    const isStoreAdmin =
+      Array.isArray(storeInput?.roles) &&
+      storeInput.roles.includes(3);
+
+    if (!isStoreAdmin) {
+      throw new ForbiddenException("Only Store Admins are allowed to access this resource");
+    }
+
+    const storeIds = Array.isArray(storeInput?.stores)
+      ? storeInput.stores
+      : [storeInput?.stores];
+
+    return this.userRepository
+      .createQueryBuilder("u")
+      .innerJoin("u.stores", "us")
+      .where(`us."storeId" IN (:...storeIds)`, { storeIds })
+      .select([
+        "u.id",
+        "u.name",
+        "u.email",
+        "u.phone_number",
+        "u.status",
+      ])
+      .distinct(true)
+      .getMany();
   }
 }

@@ -120,6 +120,7 @@ export enum UserRole {
   SuperUser = 2,
   StoreAdmin = 3,
   StoreUser = 4,
+  SupportAdmin = 5
 }
 
 export const STORE_STATUS = [

@@ -22,8 +22,7 @@ export class Order {
   @PrimaryGeneratedColumn()
   id: number;
 
-  @Column({ type: 'varchar' })
-  @Generated('uuid')
+  @Column({ type: 'varchar', unique: true })
   order_code: string;
 
   @ManyToOne(() => Store, (store) => store.orders, {
@@ -86,6 +85,15 @@ export class Order {
 
   @Column({ type: 'decimal', precision: 10, scale: 2, nullable: false })
   shipping_charge: number;
+
+  @Column({ type: 'decimal', precision: 10, scale: 2, nullable: false, default: 0 })
+  platform_fee: number;
+
+  @Column({ type: 'decimal', precision: 10, scale: 2, nullable: false, default: 0 })
+  delivery_fee_tax: number;
+
+  @Column({ type: 'decimal', precision: 10, scale: 2, nullable: false, default: 0 })
+  platform_fee_tax: number;
 
   @Column({ type: 'decimal', precision: 10, scale: 2, nullable: false, default: 0 })
   tip_amount: number;
@@ -172,11 +180,24 @@ export class Order {
     settlement_basis: string;
     settlement_window: string;
     withholding_amount?: string;
+    platform_fee?: string;
+    platform_fee_tax?: string;
+    platform_percent?: string;
+    buyer_app_charges?: number;
+    settlement_amount?: string;
+    settlement_done_by?: string;
+    buyer_app_charges_tax?: number;
+    payment_gateway_charges?: string;
+    total_buyer_app_charges?: number;
+    payment_gateway_charges_percent?: string;
   };
-  
+
   @CreateDateColumn({ type: 'timestamp' })
   created_at: Date;
 
   @UpdateDateColumn({ type: 'timestamp' })
   updated_at: Date;
+
+  @Column({ type: 'decimal', precision: 10, scale: 2, nullable: false })
+  total_gross_amount: number;
 }

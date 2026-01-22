@@ -67,6 +67,8 @@ export class DtoFactory {
     dto.address1 = store.address?.address1;
     dto.address2 = store.address?.address2;
     dto.address3 = store.address?.address3;
+    dto.latitude = store.address.latitude;
+    dto.longitude = store.address.longitude;
     dto.city = store.address?.city;
     dto.phone_number = store.address?.phone_number;
     dto.email = store.address?.email;
@@ -286,6 +288,7 @@ export class DtoFactory {
   static orderListDto(order: Order): OrderListResponseDto {
     return {
       id: order.id,
+      order_code: order.order_code,
       order_date: order.created_at,
       total_amount: order.total_amount,
       status: order.status,
@@ -293,6 +296,7 @@ export class DtoFactory {
       order_through: order.order_through,
       delivery_type: order.delivery_type,
       payment_status: order.payment_status,
+      invoice_payment_status: order.invoices?.[0]?.payment_status ?? null,
       preparation_time: order.preparation_time,
       instructions: order.instructions,
       external_order_id: order.external_order_id,
@@ -301,6 +305,7 @@ export class DtoFactory {
       sub_total: order.sub_total,
       shipping_charge: order.shipping_charge,
       tip_amount: order.tip_amount || 0,
+      delivery_fee_tax: order.delivery_fee_tax || 0,
       cgst: order.cgst,
       sgst: order.sgst,
       igst: order.igst,
@@ -318,15 +323,46 @@ export class DtoFactory {
           id: order.store.id,
           name: order.store.name,
           config: {
-            delivery_charge_type: order.store.config?.delivery_charge_type,
+            delivery_charge_type:
+              order.store.config?.delivery_charge_type,
           },
+          address: order.store.address
+            ? {
+              id: order.store.address.id,
+              address_line_1: order.store.address.address1,
+              address_line_2: order.store.address.address2,
+              address_line_3: order.store.address.address3,
+              city: order.store.address.city,
+              state: order.store.address.state,
+              pincode: order.store.address.pincode,
+              latitude: order.store.address.latitude,
+              longitude: order.store.address.longitude,
+              phone_number: order.store.address.phone_number
+            }
+            : null,
         }
         : undefined,
     };
   }
 
   static orderListDtoArray(orders: Order[]): OrderListResponseDto[] {
-    return orders.map((order) => this.orderListDto(order));
+    return orders.map((order) => {
+      const dto = this.orderListDto(order);
+      const deliveryChargeType = order.store?.config?.delivery_charge_type;
+      // Calculate order total excluding shipping charges and delivery fee tax
+      if (deliveryChargeType !== 1) {
+        const shippingCharge = parseFloat(Number(order.shipping_charge || 0).toFixed(2));
+        const deliveryFeeTax = parseFloat(Number(order.delivery_fee_tax || 0).toFixed(2));
+        const tipAmount = parseFloat(Number(order.tip_amount || 0).toFixed(2));
+        const shippingChargeTotal = shippingCharge + deliveryFeeTax + tipAmount;
+        const orderTotal = parseFloat(Number(order.total_amount || 0).toFixed(2)) - shippingChargeTotal;
+        dto.shipping_charge = 0.00;
+        dto.delivery_fee_tax = 0.00;
+        dto.tip_amount = 0.00;
+        dto.total_amount = orderTotal;
+      }
+      return dto;
+    });
   }
 
   static orderItemDto(orderItem: OrderItem): OrderItemResponseDto {
@@ -361,6 +397,32 @@ export class DtoFactory {
   }
 
   static orderDto(order: Order): OrderResponseDto {
+
+    const deliveryChargeType = order.store?.config?.delivery_charge_type;
+
+    let finalTotalAmount = parseFloat(
+      Number(order.total_amount || 0).toFixed(2),
+    );
+
+    let shippingCharge = parseFloat(
+      Number(order.shipping_charge || 0).toFixed(2),
+    );
+    let deliveryFeeTax = parseFloat(
+      Number(order.delivery_fee_tax || 0).toFixed(2),
+    );
+    let tipAmount = parseFloat(
+      Number(order.tip_amount || 0).toFixed(2),
+    );
+
+    if (deliveryChargeType !== 1) {
+      const excludedCharges = shippingCharge + deliveryFeeTax + tipAmount;
+      finalTotalAmount = finalTotalAmount - excludedCharges;
+
+      shippingCharge = 0.0;
+      deliveryFeeTax = 0.0;
+      tipAmount = 0.0;
+    }
+
     return {
       id: order.id,
       order_code: order.order_code,
@@ -390,7 +452,7 @@ export class DtoFactory {
       cgst: order.cgst,
       sgst: order.sgst,
       igst: order.igst,
-      total_amount: order.total_amount,
+      total_amount: parseFloat(finalTotalAmount.toFixed(2)),
       order_items: this.orderItemDtoArray(order.order_items),
     };
   }
@@ -481,23 +543,27 @@ export class DtoFactory {
     // Use stored tip_amount and shipping_charge if available (preferred for performance)
     // Fallback to calculation for backward compatibility with existing invoices
     let shippingCharge: number;
+    let deliveryFeeTax: number;
     let tipAmount: number;
 
     if (invoice.shipping_charge !== undefined && invoice.tip_amount !== undefined) {
       // Use stored values (new invoices)
       shippingCharge = Number(invoice.shipping_charge) || 0;
+      deliveryFeeTax = Number(invoice.delivery_fee_tax) || 0;
       tipAmount = Number(invoice.tip_amount) || 0;
     } else {
       // Calculate dynamically (backward compatibility for old invoices without stored values)
       const charges = await this.calculateOrderLevelCharges(invoice);
       shippingCharge = charges.shippingCharge;
+      deliveryFeeTax = charges.deliveryFeeTax;
       tipAmount = charges.tipAmount;
     }
 
     // Calculate total amount including order-level charges
     const totalAmount = Math.round(
-      (summary.total + shippingCharge + tipAmount) * 100
+      (summary.total + shippingCharge + tipAmount + deliveryFeeTax) * 100
     ) / 100;
+    // console.log('invoice.order.store: ', invoice.order.store);
 
     return {
       id: invoice.id,
@@ -517,14 +583,16 @@ export class DtoFactory {
       invoice_date: invoice.created_at,
       type: invoice.type,
       status: invoice.status,
-      sub_total: summary.sub_total,
-      tax_amount: summary.total_tax,
-      discount_amount: summary.discount_total,
-      cgst: summary.cgst,
-      sgst: summary.sgst,
-      shipping_charge: shippingCharge,
-      tip_amount: tipAmount,
-      total_amount: totalAmount,
+      payment_status: invoice.payment_status,
+      sub_total: Number(summary.sub_total.toFixed(2)),
+      tax_amount: Number(summary.total_tax.toFixed(2)),
+      discount_amount: Number(summary.discount_total.toFixed(2)),
+      cgst: Number(summary.cgst.toFixed(2)),
+      sgst: Number(summary.sgst.toFixed(2)),
+      shipping_charge: Number(shippingCharge.toFixed(2)),
+      delivery_fee_tax: Number(deliveryFeeTax.toFixed(2)),
+      tip_amount: Number(tipAmount.toFixed(2)),
+      total_amount: Number(totalAmount.toFixed(2)),
       cancel_reason: await this.orderCancelReasonDto(invoice.cancel_reason),
       items: await Promise.all(
         invoiceItems.map((item) => this.invoiceItemDto(item)),
@@ -536,19 +604,55 @@ export class DtoFactory {
       delivery_reference_id: invoice.delivery_reference_id,
       tracking_id: invoice.tracking_id,
       agent_details: invoice.agent_details,
+      store_config: invoice.order.store
+        ? {
+          id: invoice.order.store.id,
+          name: invoice.order.store.name,
+          config: {
+            delivery_charge_type: invoice.order.store.config.delivery_charge_type,
+          }
+        } : null,
       pickup_code: invoice.pickup_code,
-      delivery_code: invoice.delivery_code
+      delivery_code: invoice.delivery_code,
+      platform_fee_tax: invoice.order.platform_fee_tax,
+      platform_fee: invoice.order.platform_fee,
+      total_gross_amount: invoice.order.total_gross_amount
     };
   }
 
   static async invoiceDtoArray(
     invoices: Invoice[],
+    isOverall?: boolean,
   ): Promise<InvoiceResponseDto[]> {
-    return Promise.all(invoices.map((invoice) => this.invoiceDto(invoice)));
+    return Promise.all(invoices.map(async (invoice) => {
+      const dto = await this.invoiceDto(invoice);
+      const deliveryChargeType = invoice.order.store?.config?.delivery_charge_type;
+      const shippingCharge = parseFloat(Number(dto.shipping_charge || 0).toFixed(2));
+      const deliveryFeeTax = parseFloat(Number(dto.delivery_fee_tax || 0).toFixed(2));
+      const tipAmount = parseFloat(Number(dto.tip_amount || 0).toFixed(2));
+      const shippingChargeTotal = shippingCharge + deliveryFeeTax + tipAmount;
+
+      console.log('isOverall: ', isOverall);
+      console.log('deliveryChargeType: ', deliveryChargeType);
+      console.log('shippingChargeTotal: ', shippingChargeTotal);
+      if (isOverall === false && deliveryChargeType !== 1) {
+        console.log('inside if');
+        console.log('dto.total_amount: ', dto.total_amount);
+        console.log('shippingChargeTotal: ', shippingChargeTotal);
+        const orderTotal = parseFloat(Number(dto.total_amount || 0).toFixed(2)) - shippingChargeTotal;
+        dto.shipping_charge = 0.00;
+        dto.delivery_fee_tax = 0.00;
+        dto.tip_amount = 0.00;
+        dto.total_amount = orderTotal;
+        console.log('dto.total_amount: ', dto.total_amount);
+      } 
+      return dto;
+    }));
   }
 
   static async invoiceListDto(
     invoice: Invoice,
+    isPacked: boolean,
   ): Promise<InvoiceListResponseDto> {
     const invoiceItems = invoice.invoice_items || [];
     const { summary } = await this.itemPriceCalculation(invoiceItems);
@@ -556,27 +660,44 @@ export class DtoFactory {
     // Use stored tip_amount and shipping_charge if available (preferred for performance)
     // Fallback to calculation for backward compatibility with existing invoices
     let shippingCharge: number;
+    let deliveryFeeTax: number;
     let tipAmount: number;
 
     if (invoice.shipping_charge !== undefined && invoice.tip_amount !== undefined) {
       // Use stored values (new invoices)
       shippingCharge = Number(invoice.shipping_charge) || 0;
+      deliveryFeeTax = Number(invoice.delivery_fee_tax) || 0;
       tipAmount = Number(invoice.tip_amount) || 0;
     } else {
       // Calculate dynamically (backward compatibility for old invoices without stored values)
       const charges = await this.calculateOrderLevelCharges(invoice);
       shippingCharge = charges.shippingCharge;
+      deliveryFeeTax = charges.deliveryFeeTax;
       tipAmount = charges.tipAmount;
     }
 
+    const deliveryChargeType = invoice.order.store?.config?.delivery_charge_type;
+    let totalAmount: number;
     // Calculate total amount including order-level charges
-    const totalAmount = Math.round(
-      (summary.total + shippingCharge + tipAmount) * 100
-    ) / 100;
+    if (deliveryChargeType !== 1) {
+      const shippingChargeTotal = shippingCharge + deliveryFeeTax + tipAmount;
+      totalAmount =
+        parseFloat(Number(invoice.order.total_amount || 0).toFixed(2)) -
+        shippingChargeTotal;
+      shippingCharge = 0.0;
+      deliveryFeeTax = 0.0;
+      tipAmount = 0.0;
+    } else {
+      totalAmount = Math.round(
+        (summary.total + shippingCharge + deliveryFeeTax + tipAmount) * 100
+      ) / 100;
+    }
 
     return {
       id: invoice.id,
       order_id: invoice.order.id,
+      order_code: invoice.order.order_code,
+      external_order_id: invoice.order.external_order_id,
       payment_method: invoice.order.payment_method,
       invoice_date: invoice.created_at,
       status: invoice.status,
@@ -589,6 +710,7 @@ export class DtoFactory {
       sgst: summary.sgst,
       shipping_charge: shippingCharge,
       tip_amount: tipAmount,
+      delivery_fee_tax: deliveryFeeTax,
       items: await Promise.all(invoiceItems.map((item) => this.invoiceItemDto(item))),
       customer: {
         id: invoice.order.customer.id,
@@ -612,17 +734,41 @@ export class DtoFactory {
             delivery_charge_type:
               invoice.order.store.config?.delivery_charge_type ?? null,
           },
+          address: invoice.order.store.address
+            ? {
+              id: invoice.order.store.address.id,
+              address_line_1: invoice.order.store.address.address1,
+              address_line_2: invoice.order.store.address.address2,
+              address_line_3: invoice.order.store.address.address3,
+              city: invoice.order.store.address.city,
+              state: invoice.order.store.address.state,
+              pincode: invoice.order.store.address.pincode,
+              latitude: invoice.order.store.address.latitude,
+              longitude: invoice.order.store.address.longitude,
+              phone_number: invoice.order.store.address.phone_number
+            }
+            : null,
+
         }
-        : null,
+        : undefined,
       pickup_code: invoice.pickup_code,
-      delivery_code: invoice.delivery_code
+      delivery_code: invoice.delivery_code,
+      isPacked: isPacked,
     };
   }
 
   static async invoiceListDtoArray(
     invoices: Invoice[],
+    packedMap: Map<number, boolean>,
   ): Promise<InvoiceListResponseDto[]> {
-    return Promise.all(invoices.map((invoice) => this.invoiceListDto(invoice)));
+    return Promise.all(
+      invoices.map((invoice) =>
+        this.invoiceListDto(
+          invoice,
+          packedMap.get(invoice.id) ?? false
+        )
+      )
+    );
   }
 
   static productPriceDto(product: Product): productPriceResponseDto {
@@ -755,10 +901,10 @@ export class DtoFactory {
    * - BILL invoices: Include tip/shipping only if no other invoices (bill or cancel) exist
    * - RETURN invoices: Never include tip/shipping (returns happen after billing)
    */
-  static async calculateOrderLevelCharges(invoice: Invoice): Promise<{ shippingCharge: number; tipAmount: number }> {
+  static async calculateOrderLevelCharges(invoice: Invoice): Promise<{ shippingCharge: number; tipAmount: number; deliveryFeeTax: number }> {
     // Safety check: ensure order exists
     if (!invoice.order) {
-      return { shippingCharge: 0, tipAmount: 0 };
+      return { shippingCharge: 0, tipAmount: 0, deliveryFeeTax: 0 };
     }
 
     const order = invoice.order;
@@ -766,16 +912,18 @@ export class DtoFactory {
 
     // RETURN invoices: Never include tip/shipping (returns happen after billing)
     if (invoice.type === 'return') {
-      return { shippingCharge: 0, tipAmount: 0 };
+      return { shippingCharge: 0, tipAmount: 0, deliveryFeeTax: 0 };
     }
 
     // CANCEL invoices: Always include tip/shipping (cancellation happens before billing)
     if (invoice.type === 'cancel') {
       const shippingCharge = Number(order.shipping_charge) || 0;
+      const deliveryFeeTax = Number(order.delivery_fee_tax) || 0;
       const tipAmount = Number(order.tip_amount) || 0;
       return {
         shippingCharge: Math.round(shippingCharge * 100) / 100,
-        tipAmount: Math.round(tipAmount * 100) / 100
+        tipAmount: Math.round(tipAmount * 100) / 100,
+        deliveryFeeTax: Math.round(deliveryFeeTax * 100) / 100
       };
     }
 
@@ -789,15 +937,17 @@ export class DtoFactory {
     // If other invoices (bill or cancel) exist, this BILL invoice shouldn't get tip/shipping
     // This ensures only the first invoice gets the order-level charges
     if (otherInvoices.length > 0) {
-      return { shippingCharge: 0, tipAmount: 0 };
+      return { shippingCharge: 0, tipAmount: 0, deliveryFeeTax: 0 };
     }
 
     // This is the first invoice (no other bill or cancel invoices exist), include full tip/shipping
     const shippingCharge = Number(order.shipping_charge) || 0;
+    const deliveryFeeTax = Number(order.delivery_fee_tax) || 0;
     const tipAmount = Number(order.tip_amount) || 0;
     return {
       shippingCharge: Math.round(shippingCharge * 100) / 100,
-      tipAmount: Math.round(tipAmount * 100) / 100
+      tipAmount: Math.round(tipAmount * 100) / 100,
+      deliveryFeeTax: Math.round(deliveryFeeTax * 100) / 100
     };
   }
 
