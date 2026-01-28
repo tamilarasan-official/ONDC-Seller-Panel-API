@@ -95,6 +95,8 @@ import { ExotelModule } from './exotel/exotel.module';
         synchronize: false,
         logging: ['error', 'warn'], // 'query'
         maxQueryExecutionTime: configService.get<number>('DB_SLOW_QUERY_MS', 5000),
+        ssl: { rejectUnauthorized: false },
+        keepConnectionAlive: true,
         extra: {
           // API connection pool - separate from worker pool
           // Increased default since workers now use separate pool
@@ -104,6 +106,7 @@ import { ExotelModule } from './exotel/exotel.module';
             configService.get<number>('DB_IDLE_TIMEOUT_MS') ?? 30000,
           connectionTimeoutMillis:
             configService.get<number>('DB_CONNECTION_TIMEOUT_MS') ?? 5000,
+            ssl: { rejectUnauthorized: false },
         },
       }),
     }),
