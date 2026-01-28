@@ -24,6 +24,8 @@ import { join } from 'path';
         synchronize: false,
         logging: ['error', 'warn'],
         maxQueryExecutionTime: configService.get<number>('DB_SLOW_QUERY_MS', 5000),
+        ssl: { rejectUnauthorized: false },
+        keepConnectionAlive: true,
         extra: {
           // Separate pool for workers - smaller pool since they run in background
           max: configService.get<number>('DB_WORKER_POOL_MAX') ?? 20,
@@ -32,6 +34,7 @@ import { join } from 'path';
             configService.get<number>('DB_WORKER_IDLE_TIMEOUT_MS') ?? 30000,
           connectionTimeoutMillis:
             configService.get<number>('DB_WORKER_CONNECTION_TIMEOUT_MS') ?? 5000,
+          ssl: { rejectUnauthorized: false },
         },
       }),
     }),
