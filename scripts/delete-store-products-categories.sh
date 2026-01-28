@@ -104,27 +104,29 @@ echo ""
 export PGPASSWORD="$POSTGRES_PASSWORD"
 
 # ============================================================
-# Pre-check: Block deletion if any orders exist for this store
+# Pre-check: Block deletion if any ACTIVE orders exist
+# (allow deletion when there are no orders, or all are completed/cancelled)
 # ============================================================
 ORDER_CHECK_SQL=$(cat <<EOF
-SELECT COUNT(*) 
+SELECT COUNT(*)
 FROM "order"
-WHERE "storeId" = $STORE_ID;
+WHERE "storeId" = $STORE_ID
+  AND status NOT IN ('completed', 'cancelled');
 EOF
 )
 
-ORDER_COUNT_RAW=$(psql -h "$POSTGRES_HOST" -p "$POSTGRES_PORT" -U "$POSTGRES_USER" -d "$POSTGRES_DB" -t -c "$ORDER_CHECK_SQL" 2>/dev/null | tr -d '[:space:]')
+OPEN_ORDER_COUNT_RAW=$(psql -h "$POSTGRES_HOST" -p "$POSTGRES_PORT" -U "$POSTGRES_USER" -d "$POSTGRES_DB" -t -c "$ORDER_CHECK_SQL" 2>/dev/null | tr -d '[:space:]')
 
-if [ -z "$ORDER_COUNT_RAW" ]; then
+if [ -z "$OPEN_ORDER_COUNT_RAW" ]; then
     echo -e "${RED}Error: Unable to check existing orders for store $STORE_ID.${NC}"
     echo -e "${YELLOW}Aborting to avoid accidental data loss. Please verify DB connectivity and try again.${NC}"
     exit 1
 fi
 
-if [ "$ORDER_COUNT_RAW" -gt 0 ]; then
+if [ "$OPEN_ORDER_COUNT_RAW" -gt 0 ]; then
     echo ""
-    echo -e "${YELLOW}Found $ORDER_COUNT_RAW order(s) for store ID $STORE_ID.${NC}"
-    echo -e "${RED}Product and category deletion is blocked when orders exist for the store.${NC}"
+    echo -e "${YELLOW}Found $OPEN_ORDER_COUNT_RAW active order(s) for store ID $STORE_ID (status not completed/cancelled).${NC}"
+    echo -e "${RED}Product and category deletion is blocked while active orders exist for the store.${NC}"
     echo -e "${YELLOW}No products or categories were deleted.${NC}"
     exit 0
 fi
