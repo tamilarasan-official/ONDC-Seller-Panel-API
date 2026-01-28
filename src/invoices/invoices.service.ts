@@ -988,6 +988,7 @@ export class InvoicesService {
     store_id?: number,
     group?: string,
     isPacked?: boolean,
+    organizationCode?: string,
   ) {
     const query = this.invoiceRepository
       .createQueryBuilder('invoice')
@@ -1013,6 +1014,14 @@ export class InvoicesService {
   `,
         'is_packed',
       );
+
+    if (!organizationCode) {
+      throw new BadRequestException('Organization code is required');
+    }
+
+    query.andWhere('store.organization_code = :organizationCode', {
+      organizationCode,
+    });
 
     switch (type) {
       case 'return':

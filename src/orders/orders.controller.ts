@@ -8,6 +8,7 @@ import {
   Delete,
   Query,
   Logger,
+  Req,
 } from '@nestjs/common';
 import { OrdersService } from './orders.service';
 import { CreateOrderDto } from './dto/create-order.dto';
@@ -37,8 +38,10 @@ export class OrdersController {
     @Query('limit') limit: number,
     @Query('store_id') storeId: number,
     @Query() filters,
+    @Req() req,
   ) {
-    return this.ordersService.findAll(page, limit, filters, storeId);
+    const orgCode = req.headers['org-code'] || '';
+    return this.ordersService.findAll(page, limit, filters, storeId, orgCode);
   }
 
   @Get(':id')
