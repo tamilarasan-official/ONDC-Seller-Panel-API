@@ -691,3 +691,10 @@ export class RegisterStoreDto {
   @IsString()
   owner_email: string;
 }
+
+export class BulkDeleteStoreImagesDto {
+  @IsArray()
+  @ArrayNotEmpty()
+  @IsString({ each: true })
+  image_urls: string[];
+}
