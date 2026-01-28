@@ -876,6 +876,7 @@ export class OrdersService {
     limit: number = 10,
     filters?: FilterDto,
     storeId?: number,
+    organizationCode?: string,
   ) {
     const query = this.orderRepository
       .createQueryBuilder('order')
@@ -891,6 +892,14 @@ export class OrdersService {
     if (storeId) {
       query.andWhere('order.storeId = :storeId', { storeId: storeId });
     }
+
+    if (!organizationCode) {
+      throw new BadRequestException('Organization code is required');
+    }
+
+    query.andWhere('store.organization_code = :organizationCode', {
+      organizationCode,
+    });
 
     if (filters?.status?.length) {
       query.andWhere('order.status IN (:...status)', {
