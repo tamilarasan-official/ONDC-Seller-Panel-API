@@ -2528,6 +2528,63 @@ export class StoresService {
     return true;
   }
 
+  /**
+   * Bulk delete arbitrary image URLs from the S3 bucket.
+   * This is intended for manual cleanup of product/store images.
+   */
+  async bulkDeleteImages(urls: string[]): Promise<ResponseDto<any>> {
+    if (!urls || urls.length === 0) {
+      throw new BadRequestException(
+        new ResponseDto(false, 'No image URLs provided', 400),
+      );
+    }
+
+    const results: { url: string; status: 'deleted' | 'skipped' | 'failed'; message?: string }[] = [];
+    let successCount = 0;
+    let failureCount = 0;
+
+    for (const url of urls) {
+      try {
+        // Reuse existing validation + delete logic
+        const deleted = await this.deleteDocument(url);
+        if (deleted) {
+          successCount++;
+          results.push({ url, status: 'deleted' });
+        } else {
+          // deleteDocument currently throws on failure, but keep this for safety
+          failureCount++;
+          results.push({ url, status: 'failed', message: 'Unknown delete status' });
+        }
+      } catch (err: any) {
+        failureCount++;
+        results.push({
+          url,
+          status: 'failed',
+          message: err?.message ?? 'Failed to delete image',
+        });
+      }
+    }
+
+    const allDeleted = failureCount === 0;
+    const message = allDeleted
+      ? 'All images deleted successfully'
+      : successCount === 0
+        ? 'Failed to delete all images'
+        : 'Some images deleted successfully';
+
+    return new ResponseDto(
+      allDeleted,
+      message,
+      allDeleted ? 200 : 207, // 207: multi-status / partial success
+      {
+        total: urls.length,
+        deleted: successCount,
+        failed: failureCount,
+        results,
+      },
+    );
+  }
+
   async getOwnerPhoneNumbersList() {
     const owner_phone_number = await this.storeRepository
       .createQueryBuilder('store')
