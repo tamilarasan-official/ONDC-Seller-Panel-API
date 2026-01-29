@@ -55,47 +55,63 @@ export class ExotelService {
     } catch (error) {
       this.logger.error(
         `❌ Exotel call failed (orderId: ${orderId})`,
-        error.stack,
+        error?.stack || error,
       );
 
       if ((error as AxiosError).isAxiosError) {
         const axiosError = error as AxiosError;
-
         const status = axiosError.response?.status || 500;
         const exotelResponse = axiosError.response?.data;
 
-        /**
-         * Typical Exotel error responses:
-         * 400 → Invalid request / number format
-         * 401 → Auth failed
-         * 402 → Insufficient balance
-         * 403 → Caller ID not allowed
-         * 404 → API path issue
-         * 5xx → Exotel internal issue
-         */
+        let userMessage = 'Calling is temporarily unavailable. Please try again later.';
+        let httpStatus = HttpStatus.BAD_GATEWAY;
+
+        switch (status) {
+          case 400:
+            userMessage =
+              'We couldn’t place the call. Please check the phone number and try again.';
+            httpStatus = HttpStatus.BAD_REQUEST;
+            break;
+
+          case 401:
+          case 403:
+          case 404:
+            userMessage =
+              'Calling is temporarily unavailable. Something went wrong on our side. Please try again later.';
+            httpStatus = HttpStatus.SERVICE_UNAVAILABLE;
+            break;
+
+          case 402:
+            userMessage =
+              'Calling is temporarily unavailable. Please contact support.';
+            httpStatus = HttpStatus.PAYMENT_REQUIRED;
+            break;
+
+          case 500:
+          default:
+            userMessage =
+              'We’re having trouble connecting the call. Please try again in a few minutes.';
+            httpStatus = HttpStatus.BAD_GATEWAY;
+            break;
+        }
 
         throw new HttpException(
           {
             success: false,
-            message: 'Exotel call failed',
+            message: userMessage,
             orderId,
             exotel_status: status,
-            exotel_error: exotelResponse, // XML error comes here
+            exotel_error: exotelResponse,
           },
-          status === 401
-            ? HttpStatus.UNAUTHORIZED
-            : status === 400
-              ? HttpStatus.BAD_REQUEST
-              : status === 402
-                ? HttpStatus.PAYMENT_REQUIRED
-                : HttpStatus.BAD_GATEWAY,
+          httpStatus,
         );
       }
 
       throw new HttpException(
         {
           success: false,
-          message: 'Unknown error while calling Exotel',
+          message:
+            'We’re having trouble connecting the call. Please try again in a few minutes.',
           orderId,
         },
         HttpStatus.INTERNAL_SERVER_ERROR,
