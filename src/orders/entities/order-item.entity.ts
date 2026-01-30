@@ -25,8 +25,8 @@ export class OrderItem {
   order: Order;
 
   @ManyToOne(() => Product, {
-    nullable: false,
-    onDelete: 'CASCADE',
+    nullable: true,
+    onDelete: 'SET NULL',
   })
   @JoinColumn({ name: 'product_id' })
   product: Product;
