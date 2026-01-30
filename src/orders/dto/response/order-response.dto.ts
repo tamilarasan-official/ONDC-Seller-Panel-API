@@ -42,6 +42,7 @@ export class OrderListResponseDto {
     };
     address: StoreAddressDto | null;
   };
+  total_gross_amount: number;
 }
 
 export class ShippingAddressResponseDto {

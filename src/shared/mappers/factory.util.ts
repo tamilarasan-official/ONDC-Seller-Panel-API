@@ -318,6 +318,7 @@ export class DtoFactory {
       shipping_address: order.shipping_address_snapshot,
       billing_address: order.billing_address_snapshot,
       order_items: this.orderItemDtoArray(order.order_items),
+      total_gross_amount: order.total_gross_amount,
       store: order.store
         ? {
           id: order.store.id,
@@ -754,6 +755,7 @@ export class DtoFactory {
       pickup_code: invoice.pickup_code,
       delivery_code: invoice.delivery_code,
       isPacked: isPacked,
+      total_gross_amount: invoice.order.total_gross_amount,
     };
   }
 
