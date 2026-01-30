@@ -64,7 +64,7 @@ export class ReviewService {
     }
 
     if (dto.food_quality?.length) {
-      const productIdsInOrder = order.order_items.map(i => i.product.id);
+      const productIdsInOrder = order.order_items.map(i => i.product_id);
 
       for (const item of dto.food_quality) {
         if (!productIdsInOrder.map(Number).includes(Number(item.product_id))) {
