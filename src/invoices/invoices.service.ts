@@ -247,7 +247,7 @@ export class InvoicesService {
             if (!orderItem.is_cancellable) {
               throw new ResponseDto(
                 false,
-                `Product with id ${orderItem.product?.id || orderItem.id} is not cancellable`,
+                `Product with id ${orderItem.product_id || orderItem.id} is not cancellable`,
                 400,
               );
             }
@@ -290,7 +290,7 @@ export class InvoicesService {
 
         // Handle items - either from items array or all order items if cancel_entire_order
         const itemsToProcess = cancel_entire_order && type === 'cancel'
-          ? order.order_items.map(oi => ({ item_id: oi.id, product_id: oi.product?.id || oi.fid, quantity: oi.quantity }))
+          ? order.order_items.map(oi => ({ item_id: oi.id, product_id: oi.product_id || oi.fid, quantity: oi.quantity }))
           : items || [];
 
         // Batch create all invoice items (optimization: use already loaded order items, batch save)
@@ -996,7 +996,7 @@ export class InvoicesService {
       .leftJoinAndSelect('order.invoices', 'order_invoices')
       .leftJoinAndSelect('invoice.invoice_items', 'invoice_items')
       .leftJoinAndSelect('invoice_items.order_item', 'order_item')
-      .leftJoinAndSelect('order_item.product', 'product')
+      // .leftJoinAndSelect('order_item.product', 'product')
       .leftJoinAndSelect('order.customer', 'customer')
       .leftJoinAndSelect('invoice.cancel_reason', 'cancel_reason')
       .leftJoinAndSelect('order.store', 'store')
@@ -1506,7 +1506,7 @@ export class InvoicesService {
     const billedQuantities = new Map<number, number>();
     billedInvoices.forEach((inv) => {
       inv.invoice_items.forEach((item) => {
-        const productId = item.order_item.product.id;
+        const productId = item.order_item.product_id;
         billedQuantities.set(
           productId,
           (billedQuantities.get(productId) || 0) + item.quantity,
@@ -1564,7 +1564,7 @@ export class InvoicesService {
       const orderItem = await this.orderItemRepository.findOne({
         where: {
           order: { id: order.id },
-          product: { id: product.id },
+          product_id: product.id,
           ...(addon ? { product_addon: { id: addon.id } } : {}),
           ...(variant ? { product_variant: { id: variant.id } } : {}),
         },
@@ -1735,7 +1735,7 @@ export class InvoicesService {
       .leftJoinAndSelect('store.config', 'store_config')
       .leftJoinAndSelect('invoice.invoice_items', 'invoice_items')
       .leftJoinAndSelect('invoice_items.order_item', 'order_item')
-      .leftJoinAndSelect('order_item.product', 'product')
+      // .leftJoinAndSelect('order_item.product', 'product')
       .leftJoinAndSelect('invoice.cancel_reason', 'cancel_reason')
       .leftJoinAndSelect('invoice_items.return_reason', 'return_reason')
       .leftJoinAndSelect('order.customer', 'customer')

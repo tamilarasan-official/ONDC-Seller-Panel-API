@@ -24,12 +24,8 @@ export class OrderItem {
   @JoinColumn({ name: 'order_id' })
   order: Order;
 
-  @ManyToOne(() => Product, {
-    nullable: false,
-    onDelete: 'CASCADE',
-  })
-  @JoinColumn({ name: 'product_id' })
-  product: Product;
+  @Column({ type: 'int', nullable: true })
+  product_id: number;
 
   @ManyToOne(() => ProductVariant, {
     nullable: true,
@@ -47,6 +43,9 @@ export class OrderItem {
 
   @Column({ type: 'varchar', length: 255, nullable: true })
   fid: string;
+
+  @Column({ type: 'text', nullable: true })
+  product_image?: string;
 
   @Column({ type: 'varchar', length: 255 })
   product_name: string;
@@ -93,9 +92,9 @@ export class OrderItem {
   @Column({ type: 'integer', default: 0 })
   return_window: number;
 
-  @Column({ type: 'boolean', default: false})
+  @Column({ type: 'boolean', default: false })
   is_returnable: boolean;
 
-  @Column({ type: 'boolean', default: false})
+  @Column({ type: 'boolean', default: false })
   is_cancellable: boolean;
 }

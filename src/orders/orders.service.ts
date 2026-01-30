@@ -787,7 +787,7 @@ export class OrdersService {
           order_id: savedOrder.id,
           items: orderItems.map((item) => ({
             item_id: item.id,
-            product_id: item.product.id,
+            product_id: item.product_id,
             quantity: item.quantity,
           })),
           cancel_entire_order: false,
@@ -883,7 +883,7 @@ export class OrdersService {
       .leftJoinAndSelect('order.customer', 'customer')
       .leftJoinAndSelect('customer.billing_address', 'billing_address')
       .leftJoinAndSelect('order.order_items', 'order_items')
-      .leftJoinAndSelect('order_items.product', 'order_product')
+      // .leftJoinAndSelect('order_items.product', 'order_product')
       .leftJoinAndSelect('order.store', 'store')
       .leftJoinAndSelect('store.config', 'store_config')
       .leftJoinAndSelect('store.address', 'store_address')
@@ -1622,7 +1622,7 @@ export class OrdersService {
 
     for (const item of returnInvoiceDto.items) {
       const orderItem = order.order_items.find(
-        (detail) => detail.product.id === item.product_id,
+        (detail) => detail.product_id === item.product_id,
       );
 
       if (!orderItem) {

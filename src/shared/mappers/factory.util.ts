@@ -170,15 +170,15 @@ export class DtoFactory {
 
   static productBasicDto(product: Product): ProductBasicResponseDto {
     return {
-      id: product.id,
-      name: product.name,
-      thumbnail_image: product.thumbnail_image,
-      original_price: product.original_price,
-      discount_type: product.discount_type,
-      discount_value: product.discount_value,
-      price: product.price,
-      stock: product.stock_quantity,
-      status: product.status,
+      id: product?.id,
+      name: product?.name,
+      thumbnail_image: product?.thumbnail_image,
+      original_price: product?.original_price,
+      discount_type: product?.discount_type,
+      discount_value: product?.discount_value,
+      price: product?.price,
+      stock: product?.stock_quantity,
+      status: product?.status,
     };
   }
 
@@ -219,7 +219,7 @@ export class DtoFactory {
 
   static productIdDto(product: Product): ProductIdResponseDto {
     return {
-      id: product.id,
+      id: product?.id,
     };
   }
 
@@ -367,12 +367,12 @@ export class DtoFactory {
   }
 
   static orderItemDto(orderItem: OrderItem): OrderItemResponseDto {
-    const productData = this.productBasicDto(orderItem.product);
+    // const productData = this.productBasicDto(orderItem.product_id);
 
     return {
       id: orderItem.id,
       product_id: orderItem.fid,
-      product_image: productData.thumbnail_image,
+      product_image: orderItem.product_image,
       product_name: orderItem.product_name,
       product_type: orderItem.product_type,
       quantity: orderItem.quantity,
@@ -790,7 +790,7 @@ export class DtoFactory {
     invoiceItem: InvoiceItem,
   ): Promise<InvoiceItemResponseDto> {
     const orderItemDto = this.orderItemDto(invoiceItem.order_item);
-    const productIdDto = this.productIdDto(invoiceItem.order_item.product);
+    // const productIdDto = this.productIdDto(invoiceItem.order_item.product);
 
     const { items } = await this.itemPriceCalculation(invoiceItem);
     const priceData = items[0];
