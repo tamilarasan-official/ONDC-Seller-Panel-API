@@ -170,15 +170,15 @@ export class DtoFactory {
 
   static productBasicDto(product: Product): ProductBasicResponseDto {
     return {
-      id: product.id,
-      name: product.name,
-      thumbnail_image: product.thumbnail_image,
-      original_price: product.original_price,
-      discount_type: product.discount_type,
-      discount_value: product.discount_value,
-      price: product.price,
-      stock: product.stock_quantity,
-      status: product.status,
+      id: product?.id,
+      name: product?.name,
+      thumbnail_image: product?.thumbnail_image,
+      original_price: product?.original_price,
+      discount_type: product?.discount_type,
+      discount_value: product?.discount_value,
+      price: product?.price,
+      stock: product?.stock_quantity,
+      status: product?.status,
     };
   }
 
@@ -219,7 +219,7 @@ export class DtoFactory {
 
   static productIdDto(product: Product): ProductIdResponseDto {
     return {
-      id: product.id,
+      id: product?.id,
     };
   }
 
