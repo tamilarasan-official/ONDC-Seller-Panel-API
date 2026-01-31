@@ -515,7 +515,7 @@ export class OrdersService {
 
 
           const orderItem = queryRunner.manager.create(OrderItem, {
-            product,
+            product_id: product.id,
             product_variant: variant ?? undefined,
             product_addon: addon ?? undefined,
             fid: variant ? variant.fid : addon ? addon.fid : product.fid,
@@ -816,7 +816,7 @@ export class OrdersService {
         .createQueryBuilder('order')
         .leftJoinAndSelect('order.customer', 'customer')
         .leftJoinAndSelect('order.order_items', 'order_items')
-        .leftJoinAndSelect('order_items.product', 'product')
+        .leftJoin(Product, 'product', 'product.id = order_items.product_id')
         .leftJoinAndSelect('order_items.product_variant', 'product_variant')
         .leftJoinAndSelect('product_variant.product', 'variant_product')
         .leftJoinAndSelect('order_items.product_addon', 'product_addon')
@@ -992,7 +992,7 @@ export class OrdersService {
       .leftJoinAndSelect('order.customer', 'customer')
       .leftJoinAndSelect('customer.billing_address', 'billing_address')
       .leftJoinAndSelect('order.order_items', 'order_items')
-      .leftJoinAndSelect('order_items.product', 'product')
+      .leftJoin(Product, 'product', 'product.id = order_items.product_id')
       .leftJoinAndSelect('order_items.product_variant', 'product_variant')
       .leftJoinAndSelect('product_variant.product', 'variant_product')
       .leftJoinAndSelect('order_items.product_addon', 'product_addon')
