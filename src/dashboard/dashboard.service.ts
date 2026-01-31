@@ -1103,7 +1103,7 @@ export class DashboardService {
 
   async getKpiSummary(user: any, filter: string, orgCode?: string) {
     const allowedRoles = [1, 2, 5];
-    
+
     const hasAccess = user.roles.some((r: number) => allowedRoles.includes(r));
 
     if (!hasAccess) {
@@ -1271,15 +1271,31 @@ export class DashboardService {
   ORDER BY gmv_7 ASC;
 `, [orgCode]);
 
+    // const profitability = await this.orderRepository
+    // .createQueryBuilder('o')
+    // .leftJoin('o.order_items', 'oi')
+    // .leftJoin('o.store', 's')
+    // .leftJoin('oi.product', 'p')
+    // .select('p.id', 'product_id')
+    // .addSelect('p.name', 'product_name')
+    // .addSelect('COALESCE(SUM(oi.total_price + oi.gst_price), 0)', 'gmv')
+    // .where('o.status IN (:...statuses)', { statuses: ['completed'] })
+    // .andWhere('s.organization_code = :orgCode', { orgCode })
+    // .groupBy('p.id')
+    // .addGroupBy('p.name')
+    // .orderBy('gmv', 'DESC')
+    // .limit(5)
+    // .getRawMany();
+
     const profitability = await this.orderRepository
       .createQueryBuilder('o')
-      .leftJoin('o.order_items', 'oi')
-      .leftJoin('o.store', 's')
-      .leftJoin('oi.product', 'p')
+      .innerJoin('o.order_items', 'oi')
+      .innerJoin('o.store', 's')
+      .innerJoin(Product, 'p', 'p.id = oi.product_id')
       .select('p.id', 'product_id')
       .addSelect('p.name', 'product_name')
       .addSelect('COALESCE(SUM(oi.total_price + oi.gst_price), 0)', 'gmv')
-      .where('o.status IN (:...statuses)', { statuses: ['completed'] })
+      .where("o.status = 'completed'")
       .andWhere('s.organization_code = :orgCode', { orgCode })
       .groupBy('p.id')
       .addGroupBy('p.name')
@@ -1291,7 +1307,7 @@ export class DashboardService {
       .createQueryBuilder('o')
       .leftJoin('o.store', 's')
       .innerJoin('o.order_items', 'oi')
-      .innerJoin('oi.product', 'p')
+      .innerJoin(Product, 'p', 'p.id = oi.product_id')
       .innerJoin('p.category', 'c')
       .where('s.organization_code = :orgCode', { orgCode })
       .select('c.id', 'category_id')
@@ -1306,7 +1322,7 @@ export class DashboardService {
       .createQueryBuilder('o')
       .leftJoin('o.store', 's')
       .innerJoin('o.order_items', 'oi')
-      .innerJoin('oi.product', 'p')
+      .innerJoin(Product, 'p', 'p.id = oi.product_id')
       .where('s.organization_code = :orgCode', { orgCode })
       .select('p.id', 'product_id')
       .addSelect('p.name', 'product_name')
@@ -1325,7 +1341,7 @@ export class DashboardService {
       .createQueryBuilder('o')
       .leftJoin('o.store', 's')
       .innerJoin('o.order_items', 'oi')
-      .innerJoin('oi.product', 'p')
+      .innerJoin(Product, 'p', 'p.id = oi.product_id')
       .where('s.organization_code = :orgCode', { orgCode })
       .select('p.id', 'product_id')
       .addSelect('p.name', 'product_name')
