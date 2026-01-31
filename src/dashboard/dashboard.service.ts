@@ -1016,7 +1016,7 @@ export class DashboardService {
     let topSellingQuery = this.orderRepository
       .createQueryBuilder('o')
       .leftJoin('o.order_items', 'oi')
-      .leftJoin('oi.product', 'product')
+      .innerJoin(Product, 'product', 'product.id = oi.product_id')
       .leftJoin('o.store', 'store')
       .select([
         'product.id as product_id',
@@ -1103,7 +1103,7 @@ export class DashboardService {
 
   async getKpiSummary(user: any, filter: string, orgCode?: string) {
     const allowedRoles = [1, 2, 5];
-    
+
     const hasAccess = user.roles.some((r: number) => allowedRoles.includes(r));
 
     if (!hasAccess) {
@@ -1564,7 +1564,7 @@ export class DashboardService {
       .createQueryBuilder('o')
       .innerJoin('o.store', 's')
       .leftJoin('o.order_items', 'oi')
-      .leftJoin('oi.product', 'p')
+      .innerJoin(Product, 'p', 'p.id = oi.product_id')
       .select('p.id', 'product_id')
       .addSelect('p.name', 'product_name')
       .addSelect('COALESCE(SUM(oi.total_price + oi.gst_price), 0)', 'gmv')
@@ -1580,7 +1580,7 @@ export class DashboardService {
       .createQueryBuilder('o')
       .innerJoin('o.store', 's')
       .innerJoin('o.order_items', 'oi')
-      .innerJoin('oi.product', 'p')
+      .innerJoin(Product, 'p', 'p.id = oi.product_id')
       .innerJoin('p.category', 'c')
       .select('c.id', 'category_id')
       .addSelect('c.name', 'category_name')
@@ -1595,7 +1595,7 @@ export class DashboardService {
       .createQueryBuilder('o')
       .innerJoin('o.store', 's')
       .innerJoin('o.order_items', 'oi')
-      .innerJoin('oi.product', 'p')
+      .innerJoin(Product, 'p', 'p.id = oi.product_id')
       .select('p.id', 'product_id')
       .addSelect('p.name', 'product_name')
       .addSelect(`SUM(CASE WHEN o.status='cancelled' THEN 1 ELSE 0 END)`, 'cancelled')
@@ -1614,7 +1614,7 @@ export class DashboardService {
       .createQueryBuilder('o')
       .innerJoin('o.store', 's')
       .innerJoin('o.order_items', 'oi')
-      .innerJoin('oi.product', 'p')
+      .innerJoin(Product, 'p', 'p.id = oi.product_id')
       .select('p.id', 'product_id')
       .addSelect('p.name', 'product_name')
       .addSelect('SUM(oi.returned_quantity)', 'returned')
