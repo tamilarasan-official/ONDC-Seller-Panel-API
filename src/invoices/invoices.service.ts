@@ -131,7 +131,7 @@ export class InvoicesService {
         // Load order with relations (no locking needed, advisory lock handles concurrency)
         const order = await orderRepo.findOne({
           where: { id: order_id },
-          relations: ['order_items', 'order_items.product'],
+          relations: ['order_items'],
         });
 
         if (!order) {
