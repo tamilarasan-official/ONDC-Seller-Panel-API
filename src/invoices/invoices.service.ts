@@ -1327,8 +1327,31 @@ export class InvoicesService {
         );
       }
 
+
       if (!updateInvoiceStatusDto.cancel_reason_id) {
         return new ResponseDto(false, 'Cancel reason is required', 400);
+      }
+
+      for (const invoiceItem of invoice.invoice_items) {
+        const orderItem = invoiceItem.order_item;
+        if (!orderItem) continue;
+
+        const cancelQty = invoiceItem.quantity ?? 0;
+
+        orderItem.billed_quantity = Math.max(
+          0,
+          (orderItem.billed_quantity || 0) - cancelQty
+        );
+
+        orderItem.cancelled_quantity =
+          (orderItem.cancelled_quantity || 0) + cancelQty;
+
+        const maxAllowed = orderItem.quantity;
+        if (orderItem.cancelled_quantity > maxAllowed) {
+          orderItem.cancelled_quantity = maxAllowed;
+        }
+
+        await this.orderItemRepository.save(orderItem);
       }
 
       const cancelReason = await this.orderCancelReasonRepository.findOne({
@@ -1342,7 +1365,7 @@ export class InvoicesService {
       invoice.status = 'cancelled';
       invoice.type = 'cancel';
       invoice.cancel_reason = cancelReason;
-      invoice.cancel_reason_text = updateInvoiceStatusDto.cancel_reason_text || cancelReason.reason; 
+      invoice.cancel_reason_text = updateInvoiceStatusDto.cancel_reason_text || cancelReason.reason;
 
       const updatedInvoice = await this.invoiceRepository.save(invoice);
 
