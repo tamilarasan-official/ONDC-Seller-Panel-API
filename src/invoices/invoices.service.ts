@@ -1373,7 +1373,26 @@ export class InvoicesService {
       invoice.cancel_reason = cancelReason;
       invoice.cancel_reason_text = updateInvoiceStatusDto.cancel_reason_text || cancelReason.reason;
 
+      // Set user context for audit log
+      const userId = user?.id ?? null;
+      this.logger.log(`[CANCEL_INVOICE] Invoice ID: ${invoice.id}, Status: ${currentStatus} -> cancelled, User ID: ${userId}`);
+
+      // Store user ID temporarily on the entity itself
+      (invoice as any).__auditUserId = userId;
+      this.logger.debug(`[CANCEL_INVOICE] Set __auditUserId property on invoice: ${userId}`);
+
+      AuditLogContext.setUserId(invoice, userId);
+      this.logger.debug(`[CANCEL_INVOICE] Set AuditLogContext for invoice: ${userId}`);
+
       const updatedInvoice = await this.invoiceRepository.save(invoice);
+      this.logger.debug(`[CANCEL_INVOICE] Invoice saved. Entity reference changed: ${updatedInvoice !== invoice}`);
+
+      // Also set context on saved invoice if reference changed
+      if (updatedInvoice !== invoice) {
+        (updatedInvoice as any).__auditUserId = userId;
+        AuditLogContext.setUserId(updatedInvoice, userId);
+        this.logger.debug(`[CANCEL_INVOICE] Copied context to savedInvoice: ${userId}`);
+      }
 
       // Update order status after invoice cancel
       await this.orderService.updateOrderStatus(invoice.order.id, user);
