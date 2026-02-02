@@ -236,7 +236,7 @@ export class InvoicesService {
             if (item.quantity + totalInvoicedQuantity > orderItem.quantity) {
               throw new ResponseDto(
                 false,
-                `Total quantity for item ${item.item_id} exceeds available quantity`,
+                `The order item - "${orderItem.product_name}" already processed all quantities. Could not exceeds available quantity`,
                 400,
                 [],
               );
@@ -289,26 +289,32 @@ export class InvoicesService {
         // Set user context for audit log (if user is available - manual generation)
         // Auto-invoice will have user as undefined/null, so updated_by will be null
         const userId = user?.id ?? null;
-        
+        this.logger.log(`[GENERATE_INVOICE] Invoice for order ${order_id}, User ID: ${userId}`);
+
         // Store user ID temporarily on the entity itself (non-persisted property)
         // This ensures the subscriber can access it even if entity reference changes
         (invoice as any).__auditUserId = userId;
-        
+        this.logger.debug(`[GENERATE_INVOICE] Set __auditUserId property on invoice: ${userId}`);
+
         // Also set context using the utility (for object reference and ID-based lookup)
         AuditLogContext.setUserId(invoice, userId);
-        
+        this.logger.debug(`[GENERATE_INVOICE] Set AuditLogContext for invoice: ${userId}`);
+
         savedInvoice = await invoiceRepo.save(invoice);
         savedInvoiceId = savedInvoice.id; // Store invoice ID to avoid re-fetching
-        
+        this.logger.debug(`[GENERATE_INVOICE] Invoice saved. Entity reference changed: ${savedInvoice !== invoice}`);
+
         // Also set context on saved invoice in case entity reference changed
         // The ID-based fallback in AuditLogContext will help if reference changed
         AuditLogContext.setUserId(savedInvoice, userId);
-        
+        this.logger.debug(`[GENERATE_INVOICE] Set AuditLogContext for savedInvoice: ${userId}`);
+
         // Copy the temporary property to saved invoice if reference changed
         if (savedInvoice !== invoice && (invoice as any).__auditUserId !== undefined) {
           (savedInvoice as any).__auditUserId = (invoice as any).__auditUserId;
+          this.logger.debug(`[GENERATE_INVOICE] Copied __auditUserId to savedInvoice: ${userId}`);
         }
-        
+
         // Note: Context will be cleared by the subscriber after audit log is created
 
         // Handle items - either from items array or all order items if cancel_entire_order
@@ -1370,7 +1376,7 @@ export class InvoicesService {
       const updatedInvoice = await this.invoiceRepository.save(invoice);
 
       // Update order status after invoice cancel
-      await this.orderService.updateOrderStatus(invoice.order.id);
+      await this.orderService.updateOrderStatus(invoice.order.id, user);
 
       return new ResponseDto(
         true,
@@ -1477,9 +1483,24 @@ export class InvoicesService {
 
     // Set user context for audit log
     const userId = user?.id ?? null;
+    this.logger.log(`[UPDATE_INVOICE_STATUS] Invoice ID: ${invoice.id}, Status: ${currentStatus} -> ${newStatus}, User ID: ${userId}`);
+
+    // Store user ID temporarily on the entity itself
+    (invoice as any).__auditUserId = userId;
+    this.logger.debug(`[UPDATE_INVOICE_STATUS] Set __auditUserId property on invoice: ${userId}`);
+
     AuditLogContext.setUserId(invoice, userId);
+    this.logger.debug(`[UPDATE_INVOICE_STATUS] Set AuditLogContext for invoice: ${userId}`);
 
     const updatedInvoice = await this.invoiceRepository.save(invoice);
+    this.logger.debug(`[UPDATE_INVOICE_STATUS] Invoice saved. Entity reference changed: ${updatedInvoice !== invoice}`);
+
+    // Also set context on saved invoice if reference changed
+    if (updatedInvoice !== invoice) {
+      (updatedInvoice as any).__auditUserId = userId;
+      AuditLogContext.setUserId(updatedInvoice, userId);
+      this.logger.debug(`[UPDATE_INVOICE_STATUS] Copied context to savedInvoice: ${userId}`);
+    }
 
     if (!updatedInvoice) {
       throw new Error(`Error updating invoice`);

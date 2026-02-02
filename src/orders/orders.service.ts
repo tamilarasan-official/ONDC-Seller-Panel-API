@@ -1306,6 +1306,7 @@ export class OrdersService {
 
   async generateInvoice(generateInvoiceDto: GenerateInvoiceDto, user?: any) {
     this.logger.log("generateInvoiceDto", JSON.stringify(generateInvoiceDto));
+    this.logger.log(`[GENERATE_INVOICE] User received: ${user ? `ID=${user.id}, Email=${user.email}` : 'null/undefined'}`);
 
     const order = await this.orderRepository.findOne({
       where: { id: generateInvoiceDto.order_id },
@@ -1342,7 +1343,7 @@ export class OrdersService {
     const savedInvoice = invoiceResponse.data?.invoice;
     const savedInvoiceItems = invoiceResponse.data?.invoice_items;
 
-    const updateOrderStatus = await this.updateOrderStatus(order.id);
+    const updateOrderStatus = await this.updateOrderStatus(order.id, user);
 
     if (!updateOrderStatus) {
       throw new Error(`Error updating order status`);
@@ -1431,6 +1432,7 @@ export class OrdersService {
         'invoices',
         'invoices.invoice_items',
         'invoices.invoice_items.order_item',
+        'store', // Include store to avoid reload in subscriber
       ],
     });
 
@@ -1607,9 +1609,30 @@ export class OrdersService {
 
     // Set user context for audit log
     const userId = user?.id ?? null;
-    AuditLogContext.setUserId(order, userId);
+    this.logger.log(`[UPDATE_ORDER_STATUS] Order ID: ${order.id}, Status: ${order.status} -> ${newOrderStatus}, User ID: ${userId}`);
 
-    await this.orderRepository.save(order);
+    // Store user ID temporarily on the entity itself (non-persisted property)
+    // This ensures the subscriber can access it even if entity reference changes
+    (order as any).__auditUserId = userId;
+    this.logger.debug(`[UPDATE_ORDER_STATUS] Set __auditUserId property on order: ${userId}`);
+
+    // Also set context using the utility (for object reference and ID-based lookup)
+    AuditLogContext.setUserId(order, userId);
+    this.logger.debug(`[UPDATE_ORDER_STATUS] Set AuditLogContext for order: ${userId}`);
+
+    const savedOrder = await this.orderRepository.save(order);
+    this.logger.debug(`[UPDATE_ORDER_STATUS] Order saved. Entity reference changed: ${savedOrder !== order}`);
+
+    // Also set context on saved order in case entity reference changed
+    // The ID-based fallback in AuditLogContext will help if reference changed
+    AuditLogContext.setUserId(savedOrder, userId);
+    this.logger.debug(`[UPDATE_ORDER_STATUS] Set AuditLogContext for savedOrder: ${userId}`);
+
+    // Copy the temporary property to saved order if reference changed
+    if (savedOrder !== order && (order as any).__auditUserId !== undefined) {
+      (savedOrder as any).__auditUserId = (order as any).__auditUserId;
+      this.logger.debug(`[UPDATE_ORDER_STATUS] Copied __auditUserId to savedOrder: ${userId}`);
+    }
 
     return new ResponseDto(true, 'Status updated successfully', 200);
   }
