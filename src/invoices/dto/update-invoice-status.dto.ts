@@ -15,7 +15,7 @@ export class UpdateInvoiceStatusDto {
   
   @ValidateIf(o => o.status === 'cancelled')
   @IsString()
-  @IsNotEmpty()
+  @IsOptional()
   cancel_reason_text?: string;
 
   @Transform(({ value }) => value === 'true' || value === true)
