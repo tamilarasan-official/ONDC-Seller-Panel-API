@@ -74,7 +74,11 @@ export class AuditLogSubscriber implements EntitySubscriberInterface<any> {
       audit.invoice = invoice;
 
       // Get user ID from context if available
-      const userId = AuditLogContext.getUserId(invoice);
+      // Try multiple methods: temporary property, context utility (object ref), context utility (ID-based)
+      let userId = (invoice as any).__auditUserId ?? null;
+      if (!userId) {
+        userId = AuditLogContext.getUserId(invoice);
+      }
       if (userId) {
         audit.updated_by = { id: userId } as User;
       }
@@ -83,6 +87,10 @@ export class AuditLogSubscriber implements EntitySubscriberInterface<any> {
 
       // Clear context after use
       AuditLogContext.clearUserId(invoice);
+      // Clear temporary property
+      if ((invoice as any).__auditUserId !== undefined) {
+        delete (invoice as any).__auditUserId;
+      }
     }
   }
 

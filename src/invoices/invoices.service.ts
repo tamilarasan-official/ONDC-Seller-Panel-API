@@ -289,13 +289,27 @@ export class InvoicesService {
         // Set user context for audit log (if user is available - manual generation)
         // Auto-invoice will have user as undefined/null, so updated_by will be null
         const userId = user?.id ?? null;
+        
+        // Store user ID temporarily on the entity itself (non-persisted property)
+        // This ensures the subscriber can access it even if entity reference changes
+        (invoice as any).__auditUserId = userId;
+        
+        // Also set context using the utility (for object reference and ID-based lookup)
         AuditLogContext.setUserId(invoice, userId);
-
+        
         savedInvoice = await invoiceRepo.save(invoice);
         savedInvoiceId = savedInvoice.id; // Store invoice ID to avoid re-fetching
-
-        // Clear context after save (subscriber will have already used it)
-        AuditLogContext.clearUserId(invoice);
+        
+        // Also set context on saved invoice in case entity reference changed
+        // The ID-based fallback in AuditLogContext will help if reference changed
+        AuditLogContext.setUserId(savedInvoice, userId);
+        
+        // Copy the temporary property to saved invoice if reference changed
+        if (savedInvoice !== invoice && (invoice as any).__auditUserId !== undefined) {
+          (savedInvoice as any).__auditUserId = (invoice as any).__auditUserId;
+        }
+        
+        // Note: Context will be cleared by the subscriber after audit log is created
 
         // Handle items - either from items array or all order items if cancel_entire_order
         const itemsToProcess = cancel_entire_order && type === 'cancel'
