@@ -38,6 +38,7 @@ import { MailService } from 'src/shared/mail.service';
 import { NotificationsService } from 'src/notifications/notifications.service';
 import { StoreConfig } from 'src/stores/entities/store-config.entity';
 import { OrderSettlement, SettledByType } from 'src/settlements/entities/order-settlement.entity';
+import { AuditLogContext } from 'src/audit-logs/audit-log-context.util';
 
 @Injectable()
 export class OrdersService {
@@ -1302,7 +1303,7 @@ export class OrdersService {
     });
   }
 
-  async generateInvoice(generateInvoiceDto: GenerateInvoiceDto) {
+  async generateInvoice(generateInvoiceDto: GenerateInvoiceDto, user?: any) {
     this.logger.log("generateInvoiceDto", JSON.stringify(generateInvoiceDto));
 
     const order = await this.orderRepository.findOne({
@@ -1331,7 +1332,7 @@ export class OrdersService {
 
     this.logger.log("proceeding to generate invoice");
 
-    const invoiceResponse: any = await this.invoiceService.generate(generateInvoiceDto);
+    const invoiceResponse: any = await this.invoiceService.generate(generateInvoiceDto, user);
 
     if (!invoiceResponse.success) {
       return new ResponseDto(false, invoiceResponse.message, invoiceResponse.statusCode);
@@ -1404,7 +1405,7 @@ export class OrdersService {
 
   }
 
-  async updateOrderStatus(order_id: number) {
+  async updateOrderStatus(order_id: number, user?: any) {
     const statusFlow = [
       'billed',
       'agent-assigned',
@@ -1602,6 +1603,11 @@ export class OrdersService {
     }
 
     order.status = newOrderStatus;
+
+    // Set user context for audit log
+    const userId = user?.id ?? null;
+    AuditLogContext.setUserId(order, userId);
+
     await this.orderRepository.save(order);
 
     return new ResponseDto(true, 'Status updated successfully', 200);

@@ -521,6 +521,14 @@ export class DtoFactory {
   }
 
   static auditLogDto(auditLog: AuditLog): AuditLogResponseDto {
+    // Handle both cases: when updated_by is a number (from loadRelationIds) or an object (from full relation load)
+    let updatedById: number | null = null;
+    if (auditLog.updated_by) {
+      updatedById = typeof auditLog.updated_by === 'number' 
+        ? auditLog.updated_by 
+        : (auditLog.updated_by as any)?.id ?? null;
+    }
+    
     return {
       id: auditLog.id,
       type: auditLog.type,
@@ -528,6 +536,7 @@ export class DtoFactory {
       order_id: auditLog.order?.id,
       invoice_id: auditLog.invoice?.id,
       status: auditLog.status,
+      updated_by: updatedById,
       created_at: auditLog.created_at,
       updated_at: auditLog.updated_at,
     };

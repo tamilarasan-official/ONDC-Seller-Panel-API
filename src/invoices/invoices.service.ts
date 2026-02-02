@@ -39,6 +39,7 @@ import { ProductAddon } from 'src/products/entities/product-addon.entity';
 import { FilterDto } from 'src/filters/dto/create-filter.dto';
 import { PdfService, InvoiceData } from 'src/shared/utils/pdf.service';
 import { AppLoggerService } from 'src/shared/services/logger.service';
+import { AuditLogContext } from 'src/audit-logs/audit-log-context.util';
 const logger = new AppLoggerService();
 
 @Injectable()
@@ -80,7 +81,7 @@ export class InvoicesService {
     private readonly configService: ConfigService,
   ) { }
 
-  async generate(generateInvoiceDto: GenerateInvoiceDto) {
+  async generate(generateInvoiceDto: GenerateInvoiceDto, user?: any) {
     this.logger.log("generateInvoiceDto", JSON.stringify(generateInvoiceDto));
     const { order_id, items, cancel_reason_id, type, preparation_time, cancel_entire_order } = generateInvoiceDto;
 
@@ -285,8 +286,16 @@ export class InvoicesService {
           invoice.preparation_time = order.preparation_time;
         }
 
+        // Set user context for audit log (if user is available - manual generation)
+        // Auto-invoice will have user as undefined/null, so updated_by will be null
+        const userId = user?.id ?? null;
+        AuditLogContext.setUserId(invoice, userId);
+
         savedInvoice = await invoiceRepo.save(invoice);
         savedInvoiceId = savedInvoice.id; // Store invoice ID to avoid re-fetching
+
+        // Clear context after save (subscriber will have already used it)
+        AuditLogContext.clearUserId(invoice);
 
         // Handle items - either from items array or all order items if cancel_entire_order
         const itemsToProcess = cancel_entire_order && type === 'cancel'
@@ -1399,13 +1408,18 @@ export class InvoicesService {
 
     // Update invoice status and save to trigger audit log subscriber
     invoice.status = newStatus;
+
+    // Set user context for audit log
+    const userId = user?.id ?? null;
+    AuditLogContext.setUserId(invoice, userId);
+
     const updatedInvoice = await this.invoiceRepository.save(invoice);
 
     if (!updatedInvoice) {
       throw new Error(`Error updating invoice`);
     }
 
-    const order = await this.orderService.updateOrderStatus(invoice.order.id);
+    const order = await this.orderService.updateOrderStatus(invoice.order.id, user);
 
     if (!order) {
       throw new Error(`Error updating order status`);
@@ -1744,6 +1758,7 @@ export class InvoicesService {
       .leftJoinAndSelect('order.timeline', 'timeline')
       // Keep timeline's store relation if needed, but with a different alias
       .leftJoinAndSelect('timeline.store', 'timeline_store')
+      .leftJoinAndSelect('timeline.updated_by', 'timeline_updated_by')
       .where('order.id = :orderId', { orderId })
       .orderBy('invoice.created_at', 'DESC')
       .getMany();
