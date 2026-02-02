@@ -1303,6 +1303,35 @@ export class InvoicesService {
           403,
         );
       }
+
+      if (!updateInvoiceStatusDto.cancel_reason_id) {
+        return new ResponseDto(false, 'Cancel reason is required', 400);
+      }
+
+      const cancelReason = await this.orderCancelReasonRepository.findOne({
+        where: { id: updateInvoiceStatusDto.cancel_reason_id },
+      });
+
+      if (!cancelReason) {
+        return new ResponseDto(false, 'Invalid cancel reason', 404);
+      }
+
+      invoice.status = 'cancelled';
+      invoice.type = 'cancel';
+      invoice.cancel_reason = cancelReason;
+      invoice.cancel_reason_text = updateInvoiceStatusDto.cancel_reason_text || cancelReason.reason; 
+
+      const updatedInvoice = await this.invoiceRepository.save(invoice);
+
+      // Update order status after invoice cancel
+      await this.orderService.updateOrderStatus(invoice.order.id);
+
+      return new ResponseDto(
+        true,
+        'Invoice cancelled successfully',
+        200,
+        { updatedInvoice },
+      );
     }
 
     if (normalStatusFlow.includes(currentStatus)) {

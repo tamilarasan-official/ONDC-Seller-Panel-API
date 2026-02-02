@@ -783,6 +783,7 @@ export class OrdersService {
 
       // Auto-generate invoice if enabled
       if (store.config.is_auto_invoice) {
+        console.log('store.config.is_auto_invoice: ', store.config.is_auto_invoice);
         const generateInvoiceDto: GenerateInvoiceDto = {
           order_id: savedOrder.id,
           items: orderItems.map((item) => ({
