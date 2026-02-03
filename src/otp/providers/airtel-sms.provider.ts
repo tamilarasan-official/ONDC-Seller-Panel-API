@@ -98,9 +98,7 @@ export class AirtelSmsProvider {
 
       // Get timeout from config, default to 30 seconds (30000ms)
       const smsTimeout = this.configService.get<number>('SMS_API_TIMEOUT_MS', 30000);
-      console.log('smsTimeout: ', smsTimeout);
       const maxRetries = this.configService.get<number>('SMS_API_MAX_RETRIES', 2);
-      console.log('maxRetries: ', maxRetries);
 
       const response = await firstValueFrom(
         this.httpService
@@ -171,7 +169,6 @@ export class AirtelSmsProvider {
       );
 
       const responseData: AirtelSmsResponse = response.data;
-      console.log('responseData: ', responseData);
 
       this.logger.log('SMS sent successfully via Airtel', {
         phoneNumber: cleanPhoneNumber,
