@@ -1881,35 +1881,80 @@ export class OrdersService {
       }
 
 
-      const order = await this.orderRepository.findOne({
+      // Try to find order - first with order_through restriction, then without
+      let order = await this.orderRepository.findOne({
         where: { order_code: external_ref, order_through: 'tazty' },
         relations: ['invoices', 'store'],
       });
 
+      // If not found with 'tazty', try without order_through restriction
       if (!order) {
+        this.logger.warn(`Order ${external_ref} not found with order_through='tazty', trying without restriction`);
+        order = await this.orderRepository.findOne({
+          where: { order_code: external_ref },
+          relations: ['invoices', 'store'],
+        });
+      }
+
+      if (!order) {
+        this.logger.error(`Order with external_ref ${external_ref} not found in database`);
         return new ResponseDto(false, `Order with external_ref ${external_ref} not found`, 404);
       }
 
+      // Build invoice where clause - make delivery_reference_id optional
+      const invoiceWhere: any = {
+        order: { id: order.id },
+        type: 'bill',
+      };
+
+      // Only add delivery_reference_id condition if it's provided
+      if (delivery_reference_id) {
+        invoiceWhere.delivery_reference_id = String(delivery_reference_id);
+        this.logger.log(`Looking for invoice with delivery_reference_id: ${delivery_reference_id}`);
+      } else {
+        this.logger.warn(`No delivery_reference_id provided in webhook, finding most recent bill invoice`);
+      }
+
+      // Find invoice - if multiple exist, get the most recent one
       const invoice = await this.invoiceRepository.findOne({
-        where: {
-          order: { id: order.id },
-          type: 'bill',
-          delivery_reference_id: delivery_reference_id
-            ? String(delivery_reference_id)
-            : undefined,
-        },
+        where: invoiceWhere,
+        order: { created_at: 'DESC' },
       });
 
-      if (!invoice) {
-        return new ResponseDto(false, `Invoice with delivery reference id ${String(delivery_reference_id)} not found`, 404);
+      let invoiceToUse = invoice;
+
+      if (!invoiceToUse) {
+        this.logger.error(`Invoice not found for order ${order.id}, type: bill, delivery_reference_id: ${delivery_reference_id || 'null'}`);
+        // Try to find any bill invoice for this order as fallback
+        const fallbackInvoice = await this.invoiceRepository.findOne({
+          where: {
+            order: { id: order.id },
+            type: 'bill',
+          },
+          order: { created_at: 'DESC' },
+        });
+
+        if (fallbackInvoice) {
+          this.logger.warn(`Using fallback invoice ${fallbackInvoice.id} (delivery_reference_id: ${fallbackInvoice.delivery_reference_id || 'null'})`);
+          // Update the fallback invoice with delivery_reference_id if provided
+          if (delivery_reference_id && !fallbackInvoice.delivery_reference_id) {
+            fallbackInvoice.delivery_reference_id = String(delivery_reference_id);
+            await this.invoiceRepository.save(fallbackInvoice);
+            this.logger.log(`Updated fallback invoice ${fallbackInvoice.id} with delivery_reference_id: ${delivery_reference_id}`);
+          }
+          invoiceToUse = fallbackInvoice;
+        } else {
+          return new ResponseDto(false, `Invoice with delivery reference id ${String(delivery_reference_id || 'null')} not found for order ${order.id}`, 404);
+        }
       }
 
       agent_details.estimated_pickup_at = estimated_pickup_at;
 
-      invoice.agent_details = agent_details;
-      invoice.tracking_id = tracking_url;
+      invoiceToUse.agent_details = agent_details;
+      invoiceToUse.tracking_id = tracking_url;
 
-      await this.invoiceRepository.save(invoice);
+      await this.invoiceRepository.save(invoiceToUse);
+      this.logger.log(`Saved agent_details for invoice ${invoiceToUse.id}: ${JSON.stringify(agent_details)}`);
 
       // Map delivery partner status to our invoice status
       const statusMapping: Record<string, string> = {
@@ -1931,21 +1976,23 @@ export class OrdersService {
 
       if (status) {
         const mappedStatus = statusMapping[status];
-        console.log('mappedStatus: ', mappedStatus);
+        this.logger.log(`Mapping status: ${status} -> ${mappedStatus} for invoice ${invoiceToUse.id}`);
 
-        const updatedInvoice = await this.invoiceService.updateInvoiceStatus(invoice.id, { status: mappedStatus });
+        const updatedInvoice = await this.invoiceService.updateInvoiceStatus(invoiceToUse.id, { status: mappedStatus });
 
         if (updatedInvoice.success) {
-          invoice.status = mappedStatus;
+          invoiceToUse.status = mappedStatus;
         } else {
+          this.logger.error(`Failed to update invoice status: ${updatedInvoice.message}`);
           return new ResponseDto(false, updatedInvoice.message, updatedInvoice.statusCode);
         }
 
-        await this.invoiceRepository.save(invoice);
+        await this.invoiceRepository.save(invoiceToUse);
 
+        this.logger.log(`Successfully updated rider assignment for order ${order.order_code}, invoice ${invoiceToUse.id}, status: ${mappedStatus}`);
         return new ResponseDto(true, 'Delivery partner rider status updated successfully', 200, {
           order_id: order.id,
-          invoice_id: invoice.id,
+          invoice_id: invoiceToUse.id,
           status: mappedStatus
         });
       }

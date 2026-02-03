@@ -468,6 +468,7 @@ export class InvoicesService {
 
       const data = await response.json().catch(() => ({}));
       if (!response.ok) {
+        logger.error(`Delivery partner API failed for order ${order.order_code}: ${response.status} - ${JSON.stringify(data)}`);
         return new ResponseDto(
           false,
           data?.message || `Delivery partner API failed with ${response.status}`,
@@ -477,13 +478,21 @@ export class InvoicesService {
       }
 
       // Store delivery partner response data in invoice
-      const delivery_order: any = data?.data?.order;
-      if (delivery_order) {
+      // Try multiple response structure patterns
+      const delivery_order: any = data?.data?.order || data?.order || data?.data;
+
+      if (delivery_order?.id) {
         invoice.delivery_reference_id = delivery_order.id.toString();
         invoice.pickup_code = pickup_code;
         invoice.delivery_code = delivery_code;
+        await this.invoiceRepository.save(invoice);
+        logger.log(`Successfully saved delivery_reference_id ${invoice.delivery_reference_id} for invoice ${invoice.id}, order ${order.order_code}`);
+      } else {
+        logger.error(`Delivery partner API response structure unexpected for order ${order.order_code}. Response: ${JSON.stringify(data)}`);
+        // Still save invoice but log the issue
+        await this.invoiceRepository.save(invoice);
+        logger.warn(`Invoice ${invoice.id} saved without delivery_reference_id - webhook lookup may fail`);
       }
-      await this.invoiceRepository.save(invoice);
 
       return new ResponseDto(true, 'Order sent to delivery partner', 200, data);
     } catch (error) {
