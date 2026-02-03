@@ -1766,8 +1766,8 @@ export class OrdersService {
       else if (delivery_partner_status === 'picked_up') {
         status = delivery_partner_status;
       }
-      else if (delivery_partner_status === 'out_for_delivery') {
-        status = delivery_partner_status;
+      else if (delivery_partner_status === 'out_for_delivery' || delivery_partner_status === 'in_transit') {
+        status = 'out_for_delivery';
       }
 
       // Find order by external_order_id
