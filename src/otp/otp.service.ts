@@ -347,7 +347,32 @@ export class OtpService {
           );
         }
 
-      } else {
+      }
+      else if (purpose === OtpPurpose.PASSWORD_RESET && email) {
+        const user = await this.userRepository.findOne({
+          where: { email: email.toLowerCase() },
+        });
+
+        if (!user || !user.reset_token) {
+          return {
+            success: false,
+            message: 'Invalid password reset request',
+            verified: false,
+            email,
+            timestamp: new Date(),
+          };
+        }
+
+        return {
+          success: true,
+          message: 'OTP verified successfully',
+          verified: true,
+          email,
+          reset_token: user.reset_token,
+          timestamp: new Date(),
+        };
+      }
+      else {
         const attemptsRemaining = otpRecord.max_attempts - otpRecord.attempts;
 
         this.logger.warn(
