@@ -1394,7 +1394,13 @@ export class OrdersService {
           price: Number(item?.order_item?.total_price) || 0,
         })) || [];
 
-        await this.invoiceService.pushtoDeliveryPartner(order, savedInvoice, deliveryItems);
+        this.logger.log(`[GENERATE_INVOICE] Attempting to push order ${order.order_code} to delivery partner`);
+        const pushResult = await this.invoiceService.pushtoDeliveryPartner(order, savedInvoice, deliveryItems);
+        if (!pushResult.success) {
+          this.logger.error(`[GENERATE_INVOICE] Failed to push order ${order.order_code} to delivery partner: ${pushResult.message}. This may cause assignment not to be created.`);
+        } else {
+          this.logger.log(`[GENERATE_INVOICE] Successfully pushed order ${order.order_code} to delivery partner. Assignment should be created in delivery partner system.`);
+        }
       }
       else if (generateInvoiceDto.type === 'cancel') {
         const invoice = invoiceResponse.data.invoice;
