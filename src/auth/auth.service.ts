@@ -11,7 +11,7 @@ import {
   generateRefreshToken,
   verifyRefreshToken,
 } from '../shared/utils/jwt';
-import { UserLoginDto } from './dto/login.dto';
+import { LoginWithOtpDto, UserLoginDto } from './dto/login.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { ResponseDto } from 'src/shared/response.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
@@ -85,6 +85,65 @@ export class AuthService {
         refresh_token: generateRefreshToken(payload),
       });
     }
+  }
+
+  async loginWithOtp(loginWithOtpDto: LoginWithOtpDto, orgCode: string) {
+    const otpVerificationResult = await this.otpService.verifyOtp({
+      phone_number: loginWithOtpDto.phone_number,
+      email: loginWithOtpDto.email,
+      otp: loginWithOtpDto.otp,
+      purpose: OtpPurpose.LOGIN,
+    });
+
+    if (!otpVerificationResult.success || !otpVerificationResult.verified) {
+      throw new ResponseDto(
+        false,
+        otpVerificationResult.message || 'OTP verification failed',
+        400,
+      );
+    }
+
+    const user = await this.usersService.findByEmailOrMobile(
+      orgCode,
+      loginWithOtpDto.email,
+      loginWithOtpDto.phone_number,
+    );
+    
+    if (!user) {
+      throw new ResponseDto(false, 'User not found', 400);
+    }
+
+    if (user.status !== 'active') {
+      throw new ResponseDto(
+        false,
+        'Access denied. User account is inactive.',
+        400,
+      );
+    }
+
+    await this.userRepository.update(user.id, {
+      last_login_at: new Date(),
+    });
+
+    const payload = {
+      id: user.id,
+      email: user.email,
+      roles: user.roles ?? [],
+      stores: user.store_ids ?? [],
+    };
+
+    if (user.store_ids.length === 0 && [3, 4].includes(user.roles[0])) {
+      throw new ResponseDto(
+        false,
+        'Access denied. User does not belong to any store. Please contact support.',
+        400,
+      );
+    }
+
+    return new ResponseDto(true, 'Authenticated successfully', 200, {
+      access_token: generateAccessToken(payload),
+      refresh_token: generateRefreshToken(payload),
+    });
   }
 
   async refreshToken(refreshTokenDto: RefreshTokenDto) {
