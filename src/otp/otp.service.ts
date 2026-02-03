@@ -105,7 +105,7 @@ export class OtpService {
           },
         });
 
-        if (otpRecord.length >= 2) {
+        if (otpRecord.length >= 5) {
           // if(otpRecord.attempts >= otpRecord.max_attempts && otpRecord.updated_at < new Date(Date.now() - 5 * 60 * 1000)){
           console.log('OTP multiple retries exceeded');
           const response: OtpResponseDto = {
