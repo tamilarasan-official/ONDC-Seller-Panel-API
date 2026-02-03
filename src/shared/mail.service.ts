@@ -4,8 +4,8 @@ import { MailerService } from '@nestjs-modules/mailer';
 @Injectable()
 export class MailService {
   private readonly logger = new Logger(MailService.name);
-  
-  constructor(private readonly mailerService: MailerService) {}
+
+  constructor(private readonly mailerService: MailerService) { }
 
   async storeCreation(to: string, storeDetails: any) {
     try {
@@ -22,6 +22,25 @@ export class MailService {
       this.logger.log(`Store creation email sent successfully to ${to}`);
     } catch (error) {
       this.logger.error(`Failed to send store creation email to ${to}:`, error);
+    }
+  }
+
+  async loginOtp(to: string, userDetails: any) {
+    try {
+      await this.mailerService.sendMail({
+        to,
+        subject: 'Your Login OTP',
+        template: 'login-otp',
+        context: {
+          otp: userDetails.otp,
+          userName: userDetails.userName || 'User',
+        },
+      });
+
+      this.logger.log(`Login OTP email sent successfully to ${to}`);
+    } catch (error) {
+      this.logger.error(`Failed to send login OTP email to ${to}:`, error);
+      throw error;
     }
   }
 

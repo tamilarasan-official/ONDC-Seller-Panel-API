@@ -7,6 +7,7 @@ import { OtpService } from './otp.service';
 import { AirtelSmsProvider } from './providers/airtel-sms.provider';
 import { OtpVerification } from './entities/otp-verification.entity';
 import { User } from 'src/users/entities/user.entity';
+import { MailService } from 'src/shared/mail.service';
 
 @Module({
   imports: [
@@ -23,7 +24,7 @@ import { User } from 'src/users/entities/user.entity';
     ConfigModule,
   ],
   controllers: [OtpController],
-  providers: [OtpService, AirtelSmsProvider],
+  providers: [OtpService, AirtelSmsProvider, MailService],
   exports: [OtpService],
 })
 export class OtpModule {}
