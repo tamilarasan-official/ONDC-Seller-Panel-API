@@ -35,6 +35,7 @@ export class OtpService {
    * Send OTP for phone number verification
    */
   async sendOtp(sendOtpDto: SendOtpDto): Promise<OtpResponseDto> {
+    console.log('sendOtpDto: ', sendOtpDto);
     try {
       const { phone_number = undefined, email = undefined, purpose = OtpPurpose.REGISTRATION } = sendOtpDto;
 
@@ -130,6 +131,7 @@ export class OtpService {
 
       let smsResponse;
       if (cleanPhoneNumber) {
+        console.log('cleanPhoneNumber: ', cleanPhoneNumber);
         // Send SMS via Airtel
         smsResponse = await this.airtelSmsProvider.sendSms(
           cleanPhoneNumber,
