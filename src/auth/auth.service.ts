@@ -108,18 +108,25 @@ export class AuthService {
       loginWithOtpDto.email,
       loginWithOtpDto.phone_number,
     );
-    
+
     if (!user) {
       throw new ResponseDto(false, 'User not found', 400);
     }
 
-    if (user.status !== 'active') {
+    if (!['pending', 'active'].includes(user.status)) {
       throw new ResponseDto(
         false,
         'Access denied. User account is inactive.',
         400,
       );
     }
+
+    const isFirstLogin = user.status === 'pending';
+
+    await this.userRepository.update(user.id, {
+      last_login_at: new Date(),
+      ...(isFirstLogin && { status: 'active' }),
+    });
 
     await this.userRepository.update(user.id, {
       last_login_at: new Date(),
