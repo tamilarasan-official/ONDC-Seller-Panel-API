@@ -74,13 +74,22 @@ export class OtpService {
 
       }
       else if (purpose === OtpPurpose.LOGIN) {
-        user = await this.userRepository.findOne({
-          where: [
-            email ? { email } : {},
-            cleanPhoneNumber ? { phone_number: cleanPhoneNumber } : {},
-            { status: 'active' },
-          ],
-        });
+        console.log('email: ', email);
+        const qb = this.userRepository.createQueryBuilder('user');
+
+        qb.where('user.status = :status', { status: 'active' });
+
+        if (email) {
+          qb.andWhere('LOWER(user.email) = LOWER(:email)', { email });
+        }
+
+        if (cleanPhoneNumber) {
+          qb.andWhere('user.phone_number = :phone', {
+            phone: cleanPhoneNumber,
+          });
+        }
+
+        user = await qb.getOne();
 
         if (!user) {
           throw new BadRequestException('User not found or inactive');
@@ -105,7 +114,7 @@ export class OtpService {
           },
         });
 
-        if (otpRecord.length >= 2) {
+        if (otpRecord.length >= 5) {
           // if(otpRecord.attempts >= otpRecord.max_attempts && otpRecord.updated_at < new Date(Date.now() - 5 * 60 * 1000)){
           console.log('OTP multiple retries exceeded');
           const response: OtpResponseDto = {
