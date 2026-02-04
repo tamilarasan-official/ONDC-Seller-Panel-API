@@ -77,7 +77,7 @@ export class OtpService {
         console.log('email: ', email);
         const qb = this.userRepository.createQueryBuilder('user');
 
-        qb.where('user.status = :status', { status: 'active' });
+        // qb.where('user.status = :status', { status: 'active' });
 
         if (email) {
           qb.andWhere('LOWER(user.email) = LOWER(:email)', { email });
@@ -92,7 +92,7 @@ export class OtpService {
         user = await qb.getOne();
 
         if (!user) {
-          throw new BadRequestException('User not found or inactive');
+          throw new BadRequestException('User not found');
         }
 
         let query: any = {
