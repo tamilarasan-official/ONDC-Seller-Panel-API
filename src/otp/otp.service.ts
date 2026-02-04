@@ -74,13 +74,22 @@ export class OtpService {
 
       }
       else if (purpose === OtpPurpose.LOGIN) {
-        user = await this.userRepository.findOne({
-          where: [
-            email ? { email } : {},
-            cleanPhoneNumber ? { phone_number: cleanPhoneNumber } : {},
-            { status: 'active' },
-          ],
-        });
+        console.log('email: ', email);
+        const qb = this.userRepository.createQueryBuilder('user');
+
+        qb.where('user.status = :status', { status: 'active' });
+
+        if (email) {
+          qb.andWhere('LOWER(user.email) = LOWER(:email)', { email });
+        }
+
+        if (cleanPhoneNumber) {
+          qb.andWhere('user.phone_number = :phone', {
+            phone: cleanPhoneNumber,
+          });
+        }
+
+        user = await qb.getOne();
 
         if (!user) {
           throw new BadRequestException('User not found or inactive');
