@@ -1,13 +1,15 @@
-import { Controller, Post, Body, Req } from '@nestjs/common';
+import { Controller, Post, Body, Req, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { OtpService } from './otp.service';
 import { SendOtpDto, VerifyOtpDto } from './dto/send-otp.dto';
 import { OtpResponseDto, SmsResponseDto, VerifyOtpResponseDto } from './dto/otp-response.dto';
 import { ResponseDto } from '../shared/response.dto';
 import { SendSmsDto } from './dto/send-sms.dto';
+import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 
 @ApiTags('OTP Verification')
 @Controller('otp')
+@UseGuards(JwtAuthGuard)
 export class OtpController {
   constructor(private readonly otpService: OtpService) {}
 

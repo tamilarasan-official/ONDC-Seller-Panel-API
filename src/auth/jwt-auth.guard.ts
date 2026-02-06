@@ -17,6 +17,15 @@ export class JwtAuthGuard implements CanActivate {
 
     const orgCode = request.headers['org-code'] || '';
 
+    if(orgCode === ''){
+      const responseData = new ResponseDto(
+        false,
+        'Organization code is required. Please include org-code header.',
+        400,
+      );
+      throw new HttpException(responseData, HttpStatus.BAD_REQUEST);
+    }
+
     // Version check for tazty organization (runs for all routes, including open ones)
     if (orgCode === 'tazty') {
       const deviceInfo = this.deviceDetectionService.extractDeviceInfoFromHeaders(request);
