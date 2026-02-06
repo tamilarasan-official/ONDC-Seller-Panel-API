@@ -27,9 +27,7 @@ export class OtpService {
     @InjectRepository(OtpVerification)
     private readonly otpRepository: Repository<OtpVerification>,
     private readonly airtelSmsProvider: AirtelSmsProvider,
-    private readonly configService: ConfigService,
     private readonly mailService: MailService,
-
     @InjectRepository(User)
     private readonly userRepository: Repository<User>,
   ) { }
@@ -37,7 +35,7 @@ export class OtpService {
   /**
    * Send OTP for phone number verification
    */
-  async sendOtp(sendOtpDto: SendOtpDto): Promise<OtpResponseDto> {
+  async sendOtp(sendOtpDto: SendOtpDto, req?: Request) {
     try {
       const { phone_number = undefined, email = undefined, purpose = OtpPurpose.REGISTRATION } = sendOtpDto;
 

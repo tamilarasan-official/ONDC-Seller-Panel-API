@@ -1,12 +1,14 @@
-import { Controller, Post, Body, Query, Get, Req } from '@nestjs/common';
+import { Controller, Post, Body, Query, Get, Req, UseGuards } from '@nestjs/common';
 import { AuthService } from './auth.service';
 import { LoginWithOtpDto, UserLoginDto } from './dto/login.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
 import { ResponseDto } from 'src/shared/response.dto';
+import { JwtAuthGuard } from './jwt-auth.guard';
 
 @Controller('auth')
+@UseGuards(JwtAuthGuard)
 export class AuthController {
   constructor(private readonly authService: AuthService) { }
 
@@ -22,7 +24,7 @@ export class AuthController {
     if (!loginDto.password) {
       return new ResponseDto(false, 'Password is required', 400);
     }
-    return this.authService.userLogin(loginDto, orgCode);
+    return this.authService.userLogin(loginDto, orgCode, req);
   }
 
   @Post('user-login')
@@ -37,7 +39,7 @@ export class AuthController {
     if (!userLoginDto.password) {
       return new ResponseDto(false, 'Password is required', 400);
     }
-    return this.authService.userLogin(userLoginDto, orgCode);
+    return this.authService.userLogin(userLoginDto, orgCode, req);
   }
 
   @Post('login/otp')
@@ -45,7 +47,7 @@ export class AuthController {
     @Body() dto: LoginWithOtpDto,
     @Req() req) {
     const orgCode = req.headers['org-code'];
-    return this.authService.loginWithOtp(dto, orgCode);
+    return this.authService.loginWithOtp(dto, orgCode, req);
   }
 
   @Post('refresh-token')
