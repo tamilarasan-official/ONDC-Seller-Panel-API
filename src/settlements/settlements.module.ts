@@ -11,11 +11,12 @@ import { StoreSettlementDetail } from './entities/store-settlement-details.entit
 import { StoreSettlement } from './entities/store-settlement.entity';
 import { OrderSettlement } from './entities/order-settlement.entity';
 import { MailService } from 'src/shared/mail.service';
+import { SettlementSchedulerWorker } from './schedulers/settlement-scheduler.worker';
 
 @Module({
   imports: [TypeOrmModule.forFeature([Settlement, Store, Order, Invoice, InvoiceItem, StoreSettlement, StoreSettlementDetail, OrderSettlement])],
   controllers: [SettlementsController],
-  providers: [SettlementsService, MailService],
+  providers: [SettlementsService, MailService, SettlementSchedulerWorker],
   exports: [SettlementsService],
 })
 export class SettlementsModule {}

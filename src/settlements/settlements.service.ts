@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { CreateSettlementDto, CreateStoreSettlementDto, UpdateSettlementStatusDto } from './dto/create-settlement.dto';
 import { UpdateSettlementDto } from './dto/update-settlement.dto';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -47,6 +47,7 @@ export class SettlementsService {
     private readonly orderSettlementRepository: Repository<OrderSettlement>,
 
     private readonly mailService: MailService,
+    private readonly dataSource: DataSource,
   ) { }
 
   async create(createSettlementDto: CreateSettlementDto) {
@@ -218,12 +219,20 @@ export class SettlementsService {
       .andWhere(`al_inv.updated_at + (ii.return_window * interval '1 day') > NOW()`)
       .getQuery();
 
-    // ✅ NEW LOGIC: Only include orders with pending order_settlement records
+    // ✅ NEW LOGIC: Include orders with pending order_settlement records OR orders that were settled (for re-settlement)
     const pendingOrderSettlementSubQuery = mainQB.subQuery()
       .select('1')
       .from('order_settlement', 'os_pending')
       .where('os_pending.orderId = o.id')
       .andWhere('os_pending.settlement_status = :pendingStatus')
+      .getQuery();
+
+    // Allow re-settlement: include orders even if they were previously settled
+    const settledOrderSettlementSubQuery = mainQB.subQuery()
+      .select('1')
+      .from('order_settlement', 'os_settled')
+      .where('os_settled.orderId = o.id')
+      .andWhere('os_settled.settlement_status = :settledStatus')
       .getQuery();
 
     // Exclude orders already in settlement drafts/batches
@@ -237,9 +246,8 @@ export class SettlementsService {
       .andWhere(`NOT EXISTS (${invoiceReturnWindowSubQuery})`)
       .andWhere(`NOT EXISTS (${returnWindowSubQuery})`)
       .andWhere(`NOT EXISTS (${invoiceStatusSubQuery})`)
-      .andWhere(`NOT EXISTS (${settledOrdersSubQuery})`)
       .andWhere(`NOT EXISTS (${ordersInSettlementSubQuery})`)
-      .andWhere(`EXISTS (${pendingOrderSettlementSubQuery})`)
+      .andWhere(`(EXISTS (${pendingOrderSettlementSubQuery}) OR EXISTS (${settledOrderSettlementSubQuery}))`)
       .setParameters({
         type: 'order',
         status: ['completed', 'cancelled'],
@@ -256,7 +264,6 @@ export class SettlementsService {
         'o.external_order_id AS external_order_id',
         'o.status AS order_status',
         'o.total_amount AS total_amount',
-        'o.total_gross_amount AS total_gross_amount',
         'o.sub_total AS sub_total',
         'o.tax_amount AS tax_amount',
         'o.payment_method AS payment_method',
@@ -317,7 +324,6 @@ export class SettlementsService {
         'o.order_code AS order_code',
         'o.external_order_id AS external_order_id',
         'o.total_amount AS total_amount',
-        'o.total_gross_amount AS total_gross_amount',
         'o.payment_method AS payment_method',
         'o."storeId" AS store_id',
         'o.shipping_charge AS shipping_charge',
@@ -469,7 +475,6 @@ export class SettlementsService {
       payment_method: string;
       created_at: Date;
       gross_amount: number;
-      total_gross_amount?: number;
       platform_fee?: number;
       platform_fee_tax?: number;
       delivery_fee_tax?: number;
@@ -546,7 +551,6 @@ export class SettlementsService {
           payment_method: orderItem.payment_method,
           created_at: orderItem.order_created_at,
           gross_amount: 0,
-          total_gross_amount: parseFloat(orderItem.total_gross_amount?.toString() || '0'),
           platform_fee: platformFee,
           platform_fee_tax: platformFeeTax,
           delivery_fee_tax: deliveryFeeTax,
@@ -610,7 +614,6 @@ export class SettlementsService {
           payment_method: invoiceItem.payment_method,
           created_at: invoiceItem.created_at,
           gross_amount: 0,
-          total_gross_amount: parseFloat(invoiceItem.total_gross_amount?.toString() || '0'),
           platform_fee: platformFee,
           platform_fee_tax: platformFeeTax,
           delivery_fee_tax: deliveryFeeTax,
@@ -777,6 +780,15 @@ export class SettlementsService {
       throw new NotFoundException(`Store with id ${storeSettlementCreate.storeId} not found`);
     }
 
+    // ✅ Validate organization_code is 'tazty' (case-insensitive)
+    const storeOrgCode = store.organization_code?.toLowerCase();
+    if (storeOrgCode !== 'tazty') {
+      throw new BadRequestException(
+        `Settlements can only be processed for stores with organization_code 'tazty'. ` +
+        `Store ${store.id} (${store.name}) has organization_code '${store.organization_code}'`
+      );
+    }
+
     // Get commission rate from store config, default to 8% if not set
     const commissionRate = Number(store.config?.order_commission_percentage ?? 8);
 
@@ -908,11 +920,26 @@ export class SettlementsService {
       });
     });
 
+    // Generate Settlement ID: {ORG_CODE}-{YYYYMMDD}-{SEQ}
+    const orgCode = (store.organization_code || 'DEFAULT').toUpperCase();
+    const today = new Date();
+    const dateStr = today.toISOString().split('T')[0].replace(/-/g, ''); // YYYYMMDD
+    
+    // Get count of settlements for this org and date to generate sequence
+    const existingSettlements = await this.storeSettlementRepository
+      .createQueryBuilder('ss')
+      .where('ss.settlement_id LIKE :pattern', { pattern: `${orgCode}-${dateStr}-%` })
+      .getMany();
+    
+    const seq = existingSettlements.length + 1;
+    const settlementId = `${orgCode}-${dateStr}-${String(seq).padStart(3, '0')}`;
+
     const settlement = this.storeSettlementRepository.create({
       store,
       gross_amount: totalGross,
       settlement_amount: totalSettlement,
       settlement_type: storeSettlementCreate.settlement_type,
+      settlement_id: settlementId,
       created_by: user?.id,
       updated_by: user?.id,
     });
@@ -1122,6 +1149,137 @@ export class SettlementsService {
     return updatedSettlement;
   }
 
+  /**
+   * Create automatic settlements for all stores
+   * Processes all eligible orders up to current time (not date-based)
+   * Uses batch processing to split large order sets into multiple settlements
+   */
+  async createAutomaticSettlementsForAllStores(user?: any) {
+    const logger = new Logger('AutomaticSettlements');
+    logger.log('🚀 Starting automatic settlements for all stores...');
+
+    // ✅ Get only active stores with organization_code = 'tazty' (case-insensitive)
+    const stores = await this.storeRepository
+      .createQueryBuilder('store')
+      .where('store.status = :status', { status: 'active' })
+      .andWhere('LOWER(store.organization_code) = :orgCode', { orgCode: 'tazty' })
+      .leftJoinAndSelect('store.config', 'config')
+      .getMany();
+
+    logger.log(`📦 Found ${stores.length} active stores with organization_code 'tazty'`);
+
+    const results = {
+      totalStores: stores.length,
+      processed: 0,
+      skipped: 0,
+      failed: 0,
+      settlementsCreated: 0,
+      details: [] as Array<{ storeId: number; storeName?: string; settlementId?: number; orderCount?: number; error?: string }>,
+    };
+
+    // Get batch size from config (default: 100 orders per settlement)
+    const batchSize = Number(process.env.SETTLEMENT_BATCH_SIZE || 100);
+
+    for (const store of stores) {
+      try {
+        // Get eligible orders for this store (all eligible orders, not date-filtered)
+        const eligibleOrders = await this.getEligibleOrdersForSettlement(store.id);
+        
+        if (!eligibleOrders.data?.settlements || eligibleOrders.data.settlements.length === 0) {
+          logger.log(`⏭️  Store ${store.id} (${store.name}): No eligible orders`);
+          results.skipped++;
+          continue;
+        }
+
+        const ordersToSettle = eligibleOrders.data.settlements;
+        logger.log(`📋 Store ${store.id} (${store.name}): Found ${ordersToSettle.length} eligible orders`);
+
+        // Split orders into batches
+        const orderBatches: any[][] = [];
+        for (let i = 0; i < ordersToSettle.length; i += batchSize) {
+          orderBatches.push(ordersToSettle.slice(i, i + batchSize));
+        }
+
+        logger.log(`📦 Store ${store.id}: Split into ${orderBatches.length} batch(es)`);
+
+        // Use transaction with pessimistic locking to prevent race conditions
+        const queryRunner = this.dataSource.createQueryRunner();
+        await queryRunner.connect();
+        await queryRunner.startTransaction();
+
+        try {
+          // Check for existing DRAFT settlement only (before batching)
+          const existingDraft = await queryRunner.manager
+            .createQueryBuilder(StoreSettlement, 'ss')
+            .setLock('pessimistic_write')
+            .where('ss.storeId = :storeId', { storeId: store.id })
+            .andWhere('ss.settlement_status = :status', { status: 'draft' })
+            .getOne();
+
+          if (existingDraft) {
+            await queryRunner.rollbackTransaction();
+            await queryRunner.release();
+            logger.log(`⏭️  Store ${store.id}: Draft settlement already exists, skipping`);
+            results.skipped++;
+            results.details.push({
+              storeId: store.id,
+              storeName: store.name,
+              error: 'Draft settlement already exists',
+            });
+            continue;
+          }
+
+          // Create one settlement per batch
+          for (const batch of orderBatches) {
+            const createDto: CreateStoreSettlementDto = {
+              storeId: store.id,
+              settlement_type: 'automatic',
+              details: batch.map((order: any) => ({ orderId: order.order_id || order.settlement_id })),
+            };
+
+            const settlement = await this.storeSettlementCreate(createDto, user);
+            
+            if (settlement?.id) {
+              results.settlementsCreated++;
+              results.details.push({
+                storeId: store.id,
+                storeName: store.name,
+                settlementId: settlement.id,
+                orderCount: batch.length,
+              });
+              logger.log(`✅ Store ${store.id}: Created settlement ${settlement.id} with ${batch.length} orders`);
+            }
+          }
+
+          await queryRunner.commitTransaction();
+          results.processed++;
+        } catch (error) {
+          await queryRunner.rollbackTransaction();
+          throw error;
+        } finally {
+          await queryRunner.release();
+        }
+      } catch (error) {
+        logger.error(`❌ Store ${store.id} (${store.name}): Error - ${error.message}`, error.stack);
+        results.failed++;
+        results.details.push({
+          storeId: store.id,
+          storeName: store.name,
+          error: error.message,
+        });
+      }
+    }
+
+    logger.log(`✅ Automatic settlements complete: ${results.settlementsCreated} settlements created, ${results.processed} stores processed, ${results.skipped} skipped, ${results.failed} failed`);
+
+    return new ResponseDto(
+      true,
+      'Automatic settlements processed successfully',
+      200,
+      results,
+    );
+  }
+
   async updateSettlementStatus(id: number, dto: UpdateSettlementStatusDto, user?: any) {
     const settlement = await this.storeSettlementRepository.findOne({
       where: { id },
@@ -1132,8 +1290,7 @@ export class SettlementsService {
     }
 
     const validTransitions: Record<string, string[]> = {
-      draft: ['ready', 'voided'],
-      ready: ['invoiced', 'voided'],
+      draft: ['invoiced', 'voided'],
       invoiced: ['disbursement_in_progress', 'settled', 'failed'], // ✅ Added 'settled'
       disbursement_in_progress: ['partially_settled', 'settled', 'failed'],
       partially_settled: ['settled', 'failed'],
@@ -1235,7 +1392,7 @@ export class SettlementsService {
           const pdfPath = await this.generateInvoiceForSettlement(fullSettlement);
 
           // Generate Excel report
-          const excelPath = await this.generateSettlementExcelReport(fullSettlement);
+          const excelPath = await this.generateSettlementExcelReportInternal(fullSettlement);
 
           // Prepare email details
           const store = fullSettlement.store;
@@ -1252,8 +1409,6 @@ export class SettlementsService {
                 year: 'numeric',
               });
 
-          // For testing: use test email; in production, use store email
-          // TODO: Uncomment the line below for production and comment out the test email line
           const recipientEmail = store.address?.email || store.owner_email || 'support@valardigital.in';
           
 
@@ -1269,20 +1424,27 @@ export class SettlementsService {
             settlementAmount: parseFloat(fullSettlement.settlement_amount?.toString() || '0').toFixed(2),
           };
 
-          // Send email with attachments
+          // Send email with attachments (PDF and Excel)
+          const attachments: Array<{ filename: string; path: string }> = [];
+          
+          if (pdfPath) {
+            attachments.push({
+              filename: `settlement-invoice-${fullSettlement.id}.pdf`,
+              path: pdfPath,
+            });
+          }
+          
+          if (excelPath) {
+            attachments.push({
+              filename: `settlement-report-${fullSettlement.id}.xlsx`,
+              path: excelPath,
+            });
+          }
+          
           await this.mailService.settlementNotification(
             recipientEmail,
             settlementDetails,
-            [
-              {
-                filename: `settlement-invoice-${fullSettlement.id}.pdf`,
-                path: pdfPath,
-              },
-              {
-                filename: `settlement-report-${fullSettlement.id}.xlsx`,
-                path: excelPath,
-              },
-            ],
+            attachments,
           );
 
           console.log(`✅ Settlement notification email sent to ${recipientEmail}`);
@@ -1339,53 +1501,13 @@ export class SettlementsService {
 
     if (!settlement) throw new NotFoundException(`Settlement with id ${id} not found`);
 
-    // Allow invoice generation for invoiced and post-invoiced statuses
-    const allowedStatuses = ['invoiced', 'disbursement_in_progress', 'partially_settled', 'settled'];
+    // Allow invoice generation for draft, invoiced and post-invoiced statuses
+    const allowedStatuses = ['draft', 'invoiced', 'disbursement_in_progress', 'partially_settled', 'settled'];
     if (!allowedStatuses.includes(settlement.settlement_status))
       throw new NotFoundException(`Settlement ${id} cannot generate invoice because status is '${settlement.settlement_status}'`);
 
-    // ✅ VALIDATION: Check if any orders are already settled or in other invoiced settlements
-    const orderIds = settlement.details.map((d) => d.order.id);
-
-    const ordersInOtherInvoicedSettlements = await this.storeSettlementDetailRepository
-      .createQueryBuilder('detail')
-      .innerJoin('detail.settlement', 's')
-      .where('detail.orderId IN (:...orderIds)', { orderIds })
-      .andWhere('s.id != :settlementId', { settlementId: id })
-      .andWhere('s.settlement_status IN (:...statuses)', {
-        statuses: ['invoiced', 'disbursement_in_progress', 'partially_settled', 'settled']
-      })
-      .select(['detail.orderId', 's.id', 's.settlement_status'])
-      .getRawMany();
-
-    if (ordersInOtherInvoicedSettlements.length > 0) {
-      const conflictDetails = ordersInOtherInvoicedSettlements.map(
-        (o) => `Order ${o.detail_orderId} in Settlement #${o.s_id} (${o.s_settlement_status})`
-      );
-      throw new BadRequestException(
-        `Cannot generate invoice - Orders already in other settlements: ${conflictDetails.join(', ')}`
-      );
-    }
-
-    // ✅ Only check for orders settled in OTHER settlements (store settlements only)
-    // If this settlement is already "Settled", allow invoice generation (orders will be marked as settled)
-    if (settlement.settlement_status !== 'settled') {
-      const alreadySettledOrders = await this.orderSettlementRepository.find({
-        where: {
-          order: { id: In(orderIds) },
-          settled_status: 'settled',
-          settled_by_type: SettledByType.STORE, // ✅ Only check store settlement records
-        },
-        relations: ['order'],
-      });
-
-      if (alreadySettledOrders.length > 0) {
-        const settledOrderIds = alreadySettledOrders.map((os) => os.order.id);
-        throw new BadRequestException(
-          `Cannot generate invoice - Orders already settled: ${settledOrderIds.join(', ')}`
-        );
-      }
-    }
+    // Note: For PDF generation (viewing/downloading), we don't validate order conflicts
+    // These validations are only needed when creating/updating settlements, not for viewing documents
 
     const pdfPath = await this.generateInvoiceForSettlement(settlement);
 
@@ -1802,7 +1924,8 @@ export class SettlementsService {
       storeLogo: store.logo ?? '',
       storeName: store.name,
       storeId: store.id,
-      settlementType: settlement.settlement_type,
+      settlementId: settlement.settlement_id || `S-${settlement.id}`,
+      paymentStatus: settlement.settlement_status === 'settled' ? 'Paid' : 'Pending',
       orders,
       grossAmount: finalTotalGrossAmount.toFixed(2), // ✅ Gross Amount: total_amount - tip_amount
       productValue: finalTotalProductValue.toFixed(2), // ✅ Product Value: sub_total
@@ -1894,7 +2017,24 @@ export class SettlementsService {
    * Generate Excel report for a settlement
    * Creates 3 sheets: Settlement Summary, Per-Order Breakdown, Settlement Details
    */
-  private async generateSettlementExcelReport(settlement: StoreSettlement): Promise<string> {
+  async generateSettlementExcelReport(settlementId: number): Promise<string> {
+    const settlement = await this.storeSettlementRepository.findOne({
+      where: { id: settlementId },
+      relations: ['store', 'store.config', 'store.bankDetail', 'details', 'details.order'],
+    });
+
+    if (!settlement) {
+      throw new NotFoundException(`Settlement with id ${settlementId} not found`);
+    }
+
+    return this.generateSettlementExcelReportInternal(settlement);
+  }
+
+  /**
+   * Internal method to generate Excel report for a settlement
+   * Creates 3 sheets: Settlement Summary, Per-Order Breakdown, Settlement Details
+   */
+  private async generateSettlementExcelReportInternal(settlement: StoreSettlement): Promise<string> {
     const workbook = XLSX.utils.book_new();
 
     // Get commission rate from store config
@@ -1902,26 +2042,8 @@ export class SettlementsService {
 
     // Calculate settlement breakup (summary)
     const details = settlement.details || [];
-    let totalDeliveryCharges = 0;
-    let totalTipAmount = 0;
     
-    details.forEach((d) => {
-      if (d.order) {
-        const deliveryCharges = parseFloat(d.order.shipping_charge?.toString() || '0');
-        const tipAmount = parseFloat(d.order.tip_amount?.toString() || '0');
-        totalDeliveryCharges += deliveryCharges;
-        totalTipAmount += tipAmount;
-      }
-    });
-
     const orderCount = details.length;
-    // Calculate total from order amounts (gross_amount in DB already excludes tip after our update)
-    const totalGrossWithDeliveryAndTip = details.reduce((sum, d) => {
-      if (d.order && d.order.status !== 'cancelled') {
-        return sum + parseFloat(d.order?.total_amount?.toString() || '0');
-      }
-      return sum;
-    }, 0);
     const totalNetPayout = parseFloat(settlement.settlement_amount?.toString() || '0');
     
     // ✅ Match Invoice: Total Gross = Sum of Product Value (Tax Excluded) = Sum of sub_total
@@ -2011,9 +2133,6 @@ export class SettlementsService {
     const breakupData: Array<{ key: string; value: string }> = [
       { key: 'Total Orders', value: String(orderCount) },
       { key: 'Order IDs', value: orderIdsString || '-' },
-      { key: 'Total Gross Amount (Incl. Delivery & Tips)', value: totalGrossWithDeliveryAndTip.toFixed(2) },
-      { key: 'Total Delivery Charges', value: totalDeliveryCharges.toFixed(2) },
-      { key: 'Total Tips Amount', value: totalTipAmount.toFixed(2) },
       { key: 'Total Product Value (Tax Excluded)', value: totalGross.toFixed(2) },
       { key: 'Platform Commission', value: roundedPlatformCommission.toFixed(2) },
       { key: 'Commission GST', value: roundedCommissionGst.toFixed(2) },
@@ -2036,10 +2155,6 @@ export class SettlementsService {
     details.forEach((d) => {
       const order = d.order;
       if (!order) return;
-
-      const totalCustomerPayment = parseFloat(order.total_amount?.toString() || '0');
-      const deliveryChargesInclusive = parseFloat(order.shipping_charge?.toString() || '0');
-      const tipAmount = parseFloat(order.tip_amount?.toString() || '0');
 
       // Product subtotal (tax-free product value)
       const productSubtotal = parseFloat(order.sub_total?.toString() || '0');
@@ -2082,9 +2197,6 @@ export class SettlementsService {
 
       perOrderData.push({
         'Order ID': order.id,
-        'Order Amount (Incl. Delivery & Tips)': totalCustomerPayment.toFixed(2),
-        'Delivery Charges': deliveryChargesInclusive.toFixed(2),
-        'Tips Amount': tipAmount.toFixed(2),
         'Product Value (Tax Excluded)': roundedGross.toFixed(2),
         'Platform Commission': roundedPlatformCommission.toFixed(2),
         'Commission GST': roundedCommissionGst.toFixed(2),
@@ -2098,9 +2210,7 @@ export class SettlementsService {
       const perOrderSheet = XLSX.utils.json_to_sheet(perOrderData);
       perOrderSheet['!cols'] = [
         { wch: 12 }, // Order ID
-        { wch: 25 }, // Order Amount (Incl. Delivery)
-        { wch: 18 }, // Delivery Charges
-        { wch: 28 }, // Product Value (Excl. Delivery)
+        { wch: 28 }, // Product Value (Tax Excluded)
         { wch: 20 }, // Platform Commission
         { wch: 18 }, // Commission GST
         { wch: 12 }, // TCS
@@ -2150,6 +2260,190 @@ export class SettlementsService {
     });
 
     await fs.writeFile(outputPath, buffer);
+    return outputPath;
+  }
+
+  /**
+   * Generate NEFT Excel export for selected store settlements (multi-store view)
+   * Filters out stores with zero settlement amounts
+   * Format matches Tazty Vendor Pay.xls template
+   */
+  async generateStoreSettlementsExcelExport(settlementIds?: number[]): Promise<string> {
+    const logger = new Logger('StoreSettlementsExport');
+    
+    // Build query
+    const query = this.storeSettlementRepository
+      .createQueryBuilder('ss')
+      .leftJoinAndSelect('ss.store', 'store')
+      .leftJoinAndSelect('store.bankDetail', 'bankDetail')
+      .leftJoinAndSelect('ss.details', 'details')
+      .leftJoinAndSelect('details.order', 'order');
+
+    if (settlementIds && settlementIds.length > 0) {
+      query.where('ss.id IN (:...ids)', { ids: settlementIds });
+    }
+
+    const settlements = await query.getMany();
+
+    if (!settlements || settlements.length === 0) {
+      throw new NotFoundException('No settlements found for export');
+    }
+
+    // Filter out settlements with zero or near-zero amounts
+    const nonZeroSettlements = settlements.filter(s => {
+      const amount = parseFloat(s.settlement_amount?.toString() || '0');
+      return amount > 0.01; // Filter out zero and negligible amounts
+    });
+
+    logger.log(`Filtered ${settlements.length - nonZeroSettlements.length} zero-amount settlements`);
+
+    if (nonZeroSettlements.length === 0) {
+      throw new BadRequestException('All selected settlements have zero settlement amount');
+    }
+
+    // Create workbook
+    const workbook = XLSX.utils.book_new();
+
+    /**
+     * Build sheet to exactly match `Tazty Vendor Pay.xls`
+     * Columns (0-based index):
+     *  A(0) - Company Code              -> from env SETTLEMENT_COMPANY_CODE
+     *  B(1) - Bank Code                 -> from env SETTLEMENT_BANK_CODE
+     *  C(2) - Payment Mode              -> from env SETTLEMENT_PAYMENT_MODE (e.g. NEFT)
+     *  D(3) - (empty)
+     *  E(4) - Date                      -> today (dd/MM/yyyy)
+     *  F(5) - (empty)
+     *  G(6) - Company A/c No            -> from env SETTLEMENT_COMPANY_ACCOUNT
+     *  H(7) - Amount                    -> settlement_amount
+     *  I(8) - (empty)
+     *  J(9) - (empty)
+     *  K(10) - Vendor Name              -> store.bankDetail.account_holder_name / store.name
+     *  L(11) - (empty)
+     *  M(12) - IFSC Vendor              -> store.bankDetail.ifsc_code
+     *  N(13) - Account Number Vendor    -> store.bankDetail.account_number
+     *  O–W   - (empty)
+     *  X(23) - Narration (Settlement -Id) (Settlement -Date)
+     *  Y(24) - Narration (Payment Status: Pending / Paid)
+     */
+
+    const companyCode = process.env.SETTLEMENT_COMPANY_CODE || '';
+    const bankCode = process.env.SETTLEMENT_BANK_CODE || '';
+    const paymentModeEnv = process.env.SETTLEMENT_PAYMENT_MODE || 'NEFT';
+    const companyAccount = process.env.SETTLEMENT_COMPANY_ACCOUNT || '';
+
+    const today = new Date();
+    const valueDate = today.toLocaleDateString('en-GB'); // dd/MM/yyyy
+
+    const rows: (string | number)[][] = [];
+
+    // Header row to match template
+    const headerRow: (string | number)[] = [];
+    headerRow[0] = 'Company Code';          // A
+    headerRow[1] = 'Bank Code';             // B
+    headerRow[2] = 'Payment Mode';          // C
+    headerRow[3] = '';                      // D
+    headerRow[4] = 'Date';                  // E
+    headerRow[5] = '';                      // F
+    headerRow[6] = 'Company A/c No';        // G
+    headerRow[7] = 'Amount';                // H
+    headerRow[8] = '';                      // I
+    headerRow[9] = '';                      // J
+    headerRow[10] = 'Vendor Name';          // K
+    headerRow[11] = '';                     // L
+    headerRow[12] = 'IFSC Vendor';          // M
+    headerRow[13] = 'Account Number Vendor';// N
+    // O–W blank
+    headerRow[23] = 'Narration (Settlement -Id) (Settlement -Date)'; // X
+    headerRow[24] = 'Narration (Payment Status)';                    // Y
+
+    rows.push(headerRow);
+
+    nonZeroSettlements.forEach((settlement) => {
+      const bankDetail = settlement.store?.bankDetail;
+      const beneficiaryName =
+        bankDetail?.account_holder_name || settlement.store?.name || '';
+      const ifsc = bankDetail?.ifsc_code || '';
+      const beneficiaryAccount = bankDetail?.account_number || '';
+
+      const amount = parseFloat(
+        settlement.settlement_amount?.toString() || '0',
+      );
+
+      const row: (string | number)[] = [];
+      row[0] = companyCode;
+      row[1] = bankCode;
+      row[2] = paymentModeEnv;
+      // row[3] empty
+      row[4] = valueDate;
+      // row[5] empty
+      row[6] = companyAccount;
+      row[7] = Math.round(amount * 100) / 100; // numeric amount
+      // row[8] empty (I)
+      // row[9] empty (J)
+      row[10] = beneficiaryName; // K - Vendor Name
+      // row[11] empty (L)
+      row[12] = ifsc; // M - IFSC Vendor
+      row[13] = beneficiaryAccount; // N - Account Number Vendor
+
+      // Narrations
+      const settlementId = settlement.settlement_id || `S-${settlement.id}`;
+      const statusText =
+        settlement.settlement_status === 'settled' ? 'Paid' : 'Pending';
+
+      // X - Narration (Settlement -Id) (Settlement -Date)
+      row[23] = `Settlement -${settlementId} (${valueDate})`;
+      // Y - Narration (Payment Status: <Status>)
+      row[24] = `Payment Status: ${statusText}`;
+
+      rows.push(row);
+    });
+
+    const worksheet = XLSX.utils.aoa_to_sheet(rows);
+
+    // Optional: column widths roughly matching template spacing
+    worksheet['!cols'] = [
+      { wch: 10 }, // A - Company Code
+      { wch: 8 },  // B - Bank Code
+      { wch: 10 }, // C - Payment Mode
+      { wch: 5 },  // D - empty
+      { wch: 12 }, // E - Date
+      { wch: 5 },  // F - empty
+      { wch: 15 }, // G - Company Account
+      { wch: 10 }, // H - Amount
+      { wch: 5 },  // I - empty
+      { wch: 5 },  // J - empty
+      { wch: 18 }, // K - Vendor Name
+      { wch: 5 },  // L - empty
+      { wch: 15 }, // M - IFSC Vendor
+      { wch: 18 }, // N - Account Number Vendor
+      // rest default
+    ];
+
+    // Set the "Settlement-<Name>" header in column X (index 23) on first row only
+    if (rows.length > 0) {
+      const firstBeneficiary = rows[0][9] || '';
+      const headerCellRef = XLSX.utils.encode_cell({ r: 0, c: 23 }); // X1
+      worksheet[headerCellRef] = {
+        t: 's',
+        v: firstBeneficiary ? `Settlement-${firstBeneficiary}` : 'Settlement',
+      } as any;
+    }
+
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'NEFT Payment');
+
+    // Write to file
+    const outputPath = path.resolve(process.cwd(), 'out', `neft-payment-${Date.now()}.xlsx`);
+    await fs.mkdir(path.dirname(outputPath), { recursive: true });
+    
+    const buffer = XLSX.write(workbook, {
+      type: 'buffer',
+      bookType: 'xlsx',
+      cellStyles: true,
+    });
+
+    await fs.writeFile(outputPath, buffer);
+    logger.log(`NEFT Excel export created: ${outputPath}`);
+    
     return outputPath;
   }
 }
