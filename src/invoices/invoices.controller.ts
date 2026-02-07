@@ -35,8 +35,9 @@ export class InvoicesController {
   constructor(private readonly invoicesService: InvoicesService) { }
 
   @Post('generate')
-  generate(@Body() generateInvoiceDto: GenerateInvoiceDto) {
-    return this.invoicesService.generate(generateInvoiceDto);
+  @UseGuards(JwtAuthGuard)
+  generate(@Body() generateInvoiceDto: GenerateInvoiceDto, @Req() req) {
+    return this.invoicesService.generate(generateInvoiceDto, req.user);
   }
 
   @Post('calculate-rate')

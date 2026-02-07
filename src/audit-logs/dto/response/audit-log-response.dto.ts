@@ -5,6 +5,7 @@ export class AuditLogResponseDto {
   order_id: number;
   invoice_id: number;
   status: string;
+  updated_by: number | null;
   created_at: Date;
   updated_at: Date;
 }

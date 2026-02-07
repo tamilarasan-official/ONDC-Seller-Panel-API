@@ -170,15 +170,15 @@ export class DtoFactory {
 
   static productBasicDto(product: Product): ProductBasicResponseDto {
     return {
-      id: product.id,
-      name: product.name,
-      thumbnail_image: product.thumbnail_image,
-      original_price: product.original_price,
-      discount_type: product.discount_type,
-      discount_value: product.discount_value,
-      price: product.price,
-      stock: product.stock_quantity,
-      status: product.status,
+      id: product?.id,
+      name: product?.name,
+      thumbnail_image: product?.thumbnail_image,
+      original_price: product?.original_price,
+      discount_type: product?.discount_type,
+      discount_value: product?.discount_value,
+      price: product?.price,
+      stock: product?.stock_quantity,
+      status: product?.status,
     };
   }
 
@@ -219,7 +219,7 @@ export class DtoFactory {
 
   static productIdDto(product: Product): ProductIdResponseDto {
     return {
-      id: product.id,
+      id: product?.id,
     };
   }
 
@@ -318,6 +318,7 @@ export class DtoFactory {
       shipping_address: order.shipping_address_snapshot,
       billing_address: order.billing_address_snapshot,
       order_items: this.orderItemDtoArray(order.order_items),
+      total_gross_amount: order.total_gross_amount,
       store: order.store
         ? {
           id: order.store.id,
@@ -366,12 +367,12 @@ export class DtoFactory {
   }
 
   static orderItemDto(orderItem: OrderItem): OrderItemResponseDto {
-    const productData = this.productBasicDto(orderItem.product);
+    // const productData = this.productBasicDto(orderItem.product_id);
 
     return {
       id: orderItem.id,
       product_id: orderItem.fid,
-      product_image: productData.thumbnail_image,
+      product_image: orderItem.product_image,
       product_name: orderItem.product_name,
       product_type: orderItem.product_type,
       quantity: orderItem.quantity,
@@ -520,6 +521,14 @@ export class DtoFactory {
   }
 
   static auditLogDto(auditLog: AuditLog): AuditLogResponseDto {
+    // Handle both cases: when updated_by is a number (from loadRelationIds) or an object (from full relation load)
+    let updatedById: number | null = null;
+    if (auditLog.updated_by) {
+      updatedById = typeof auditLog.updated_by === 'number' 
+        ? auditLog.updated_by 
+        : (auditLog.updated_by as any)?.id ?? null;
+    }
+    
     return {
       id: auditLog.id,
       type: auditLog.type,
@@ -527,6 +536,7 @@ export class DtoFactory {
       order_id: auditLog.order?.id,
       invoice_id: auditLog.invoice?.id,
       status: auditLog.status,
+      updated_by: updatedById,
       created_at: auditLog.created_at,
       updated_at: auditLog.updated_at,
     };
@@ -754,6 +764,7 @@ export class DtoFactory {
       pickup_code: invoice.pickup_code,
       delivery_code: invoice.delivery_code,
       isPacked: isPacked,
+      total_gross_amount: invoice.order.total_gross_amount,
     };
   }
 
@@ -788,7 +799,7 @@ export class DtoFactory {
     invoiceItem: InvoiceItem,
   ): Promise<InvoiceItemResponseDto> {
     const orderItemDto = this.orderItemDto(invoiceItem.order_item);
-    const productIdDto = this.productIdDto(invoiceItem.order_item.product);
+    // const productIdDto = this.productIdDto(invoiceItem.order_item.product);
 
     const { items } = await this.itemPriceCalculation(invoiceItem);
     const priceData = items[0];

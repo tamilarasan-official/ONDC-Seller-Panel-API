@@ -12,3 +12,17 @@ export class UserLoginDto {
   @IsString()
   password: string;
 }
+
+export class LoginWithOtpDto {
+  @IsOptional()
+  @IsEmail()
+  email?: string;
+
+  @IsOptional()
+  @IsString()
+  phone_number?: string;
+
+  @IsString()
+  @IsNotEmpty()
+  otp: string;
+}
