@@ -1,13 +1,15 @@
-import { Controller, Post, Body } from '@nestjs/common';
+import { Controller, Post, Body, Req, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { OtpService } from './otp.service';
 import { SendOtpDto, VerifyOtpDto } from './dto/send-otp.dto';
 import { OtpResponseDto, SmsResponseDto, VerifyOtpResponseDto } from './dto/otp-response.dto';
 import { ResponseDto } from '../shared/response.dto';
 import { SendSmsDto } from './dto/send-sms.dto';
+import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 
 @ApiTags('OTP Verification')
 @Controller('otp')
+@UseGuards(JwtAuthGuard)
 export class OtpController {
   constructor(private readonly otpService: OtpService) {}
 
@@ -27,10 +29,11 @@ export class OtpController {
     description: 'Invalid phone number or rate limit exceeded',
   })
   async sendOtp(
-    @Body() sendOtpDto: SendOtpDto,
+    @Body() sendOtpDto: SendOtpDto, 
+    @Req() req
   ) {
-    const otpResponse: OtpResponseDto = await this.otpService.sendOtp(sendOtpDto);
-    return new ResponseDto(true, 'OTP sent successfully', 200, otpResponse);
+     
+    return await this.otpService.sendOtp(sendOtpDto, req);
   }
 
   @Post('verify')
@@ -49,6 +52,7 @@ export class OtpController {
   })
   async verifyOtp(
     @Body() verifyOtpDto: VerifyOtpDto,
+    @Req() req
   ): Promise<ResponseDto<VerifyOtpResponseDto>> {
     const otpResponse: VerifyOtpResponseDto = await this.otpService.verifyOtp(verifyOtpDto);
     return new ResponseDto(

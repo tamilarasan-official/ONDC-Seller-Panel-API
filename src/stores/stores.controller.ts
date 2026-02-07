@@ -14,7 +14,7 @@ import {
   Req,
 } from '@nestjs/common';
 import { StoresService } from './stores.service';
-import { CreateStoreDto, RegisterStoreDto } from './dto/create-store.dto';
+import { BulkDeleteStoreImagesDto, CreateStoreDto, RegisterStoreDto } from './dto/create-store.dto';
 import { UpdateStoreDto } from './dto/update-store.dto';
 import { AnyFilesInterceptor } from '@nestjs/platform-express';
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
@@ -119,6 +119,26 @@ export class StoresController {
   async deleteImage(@Param('id') id: number, @Param('type') type: string, @Req() req) {
     const orgCode = req.headers['org-code'] || '';
     return this.storesService.deleteImage(id, type, orgCode);
+  }
+
+  /**
+   * Bulk delete arbitrary image URLs from S3 bucket.
+   * Expects an array of absolute image URLs in the request body.
+   *
+   * Example body:
+   * {
+   *   "image_urls": [
+   *     "https://in-maa-1.linodeobjects.com/sqc-bucket/staging/stores/12/products/2348/images/....jpeg",
+   *     "https://in-maa-1.linodeobjects.com/sqc-bucket/preprod/stores/11/products/999/images/....jpg"
+   *   ]
+   * }
+   */
+  @UseGuards(JwtAuthGuard)
+  @Post('bulk-delete-images')
+  async bulkDeleteImages(
+    @Body() body: BulkDeleteStoreImagesDto,
+  ) {
+    return this.storesService.bulkDeleteImages(body.image_urls);
   }
 
   @Post('zone-based')

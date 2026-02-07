@@ -39,6 +39,7 @@ import { ProductAddon } from 'src/products/entities/product-addon.entity';
 import { FilterDto } from 'src/filters/dto/create-filter.dto';
 import { PdfService, InvoiceData } from 'src/shared/utils/pdf.service';
 import { AppLoggerService } from 'src/shared/services/logger.service';
+import { AuditLogContext } from 'src/audit-logs/audit-log-context.util';
 const logger = new AppLoggerService();
 
 @Injectable()
@@ -80,7 +81,7 @@ export class InvoicesService {
     private readonly configService: ConfigService,
   ) { }
 
-  async generate(generateInvoiceDto: GenerateInvoiceDto) {
+  async generate(generateInvoiceDto: GenerateInvoiceDto, user?: any) {
     this.logger.log("generateInvoiceDto", JSON.stringify(generateInvoiceDto));
     const { order_id, items, cancel_reason_id, type, preparation_time, cancel_entire_order } = generateInvoiceDto;
 
@@ -131,7 +132,7 @@ export class InvoicesService {
         // Load order with relations (no locking needed, advisory lock handles concurrency)
         const order = await orderRepo.findOne({
           where: { id: order_id },
-          relations: ['order_items', 'order_items.product'],
+          relations: ['order_items'],
         });
 
         if (!order) {
@@ -235,7 +236,7 @@ export class InvoicesService {
             if (item.quantity + totalInvoicedQuantity > orderItem.quantity) {
               throw new ResponseDto(
                 false,
-                `Total quantity for item ${item.item_id} exceeds available quantity`,
+                `The order item - "${orderItem.product_name}" already processed all quantities. Could not exceeds available quantity`,
                 400,
                 [],
               );
@@ -247,7 +248,7 @@ export class InvoicesService {
             if (!orderItem.is_cancellable) {
               throw new ResponseDto(
                 false,
-                `Product with id ${orderItem.product?.id || orderItem.id} is not cancellable`,
+                `Product with id ${orderItem.product_id || orderItem.id} is not cancellable`,
                 400,
               );
             }
@@ -285,12 +286,40 @@ export class InvoicesService {
           invoice.preparation_time = order.preparation_time;
         }
 
+        // Set user context for audit log (if user is available - manual generation)
+        // Auto-invoice will have user as undefined/null, so updated_by will be null
+        const userId = user?.id ?? null;
+        this.logger.log(`[GENERATE_INVOICE] Invoice for order ${order_id}, User ID: ${userId}`);
+
+        // Store user ID temporarily on the entity itself (non-persisted property)
+        // This ensures the subscriber can access it even if entity reference changes
+        (invoice as any).__auditUserId = userId;
+        this.logger.debug(`[GENERATE_INVOICE] Set __auditUserId property on invoice: ${userId}`);
+
+        // Also set context using the utility (for object reference and ID-based lookup)
+        AuditLogContext.setUserId(invoice, userId);
+        this.logger.debug(`[GENERATE_INVOICE] Set AuditLogContext for invoice: ${userId}`);
+
         savedInvoice = await invoiceRepo.save(invoice);
         savedInvoiceId = savedInvoice.id; // Store invoice ID to avoid re-fetching
+        this.logger.debug(`[GENERATE_INVOICE] Invoice saved. Entity reference changed: ${savedInvoice !== invoice}`);
+
+        // Also set context on saved invoice in case entity reference changed
+        // The ID-based fallback in AuditLogContext will help if reference changed
+        AuditLogContext.setUserId(savedInvoice, userId);
+        this.logger.debug(`[GENERATE_INVOICE] Set AuditLogContext for savedInvoice: ${userId}`);
+
+        // Copy the temporary property to saved invoice if reference changed
+        if (savedInvoice !== invoice && (invoice as any).__auditUserId !== undefined) {
+          (savedInvoice as any).__auditUserId = (invoice as any).__auditUserId;
+          this.logger.debug(`[GENERATE_INVOICE] Copied __auditUserId to savedInvoice: ${userId}`);
+        }
+
+        // Note: Context will be cleared by the subscriber after audit log is created
 
         // Handle items - either from items array or all order items if cancel_entire_order
         const itemsToProcess = cancel_entire_order && type === 'cancel'
-          ? order.order_items.map(oi => ({ item_id: oi.id, product_id: oi.product?.id || oi.fid, quantity: oi.quantity }))
+          ? order.order_items.map(oi => ({ item_id: oi.id, product_id: oi.product_id || oi.fid, quantity: oi.quantity }))
           : items || [];
 
         // Batch create all invoice items (optimization: use already loaded order items, batch save)
@@ -439,6 +468,7 @@ export class InvoicesService {
 
       const data = await response.json().catch(() => ({}));
       if (!response.ok) {
+        logger.error(`Delivery partner API failed for order ${order.order_code}: ${response.status} - ${JSON.stringify(data)}`);
         return new ResponseDto(
           false,
           data?.message || `Delivery partner API failed with ${response.status}`,
@@ -448,13 +478,21 @@ export class InvoicesService {
       }
 
       // Store delivery partner response data in invoice
-      const delivery_order: any = data?.data?.order;
-      if (delivery_order) {
+      // Try multiple response structure patterns
+      const delivery_order: any = data?.data?.order || data?.order || data?.data;
+
+      if (delivery_order?.id) {
         invoice.delivery_reference_id = delivery_order.id.toString();
         invoice.pickup_code = pickup_code;
         invoice.delivery_code = delivery_code;
+        await this.invoiceRepository.save(invoice);
+        logger.log(`Successfully saved delivery_reference_id ${invoice.delivery_reference_id} for invoice ${invoice.id}, order ${order.order_code}`);
+      } else {
+        logger.error(`Delivery partner API response structure unexpected for order ${order.order_code}. Response: ${JSON.stringify(data)}`);
+        // Still save invoice but log the issue
+        await this.invoiceRepository.save(invoice);
+        logger.warn(`Invoice ${invoice.id} saved without delivery_reference_id - webhook lookup may fail`);
       }
-      await this.invoiceRepository.save(invoice);
 
       return new ResponseDto(true, 'Order sent to delivery partner', 200, data);
     } catch (error) {
@@ -988,6 +1026,7 @@ export class InvoicesService {
     store_id?: number,
     group?: string,
     isPacked?: boolean,
+    organizationCode?: string,
   ) {
     const query = this.invoiceRepository
       .createQueryBuilder('invoice')
@@ -995,7 +1034,7 @@ export class InvoicesService {
       .leftJoinAndSelect('order.invoices', 'order_invoices')
       .leftJoinAndSelect('invoice.invoice_items', 'invoice_items')
       .leftJoinAndSelect('invoice_items.order_item', 'order_item')
-      .leftJoinAndSelect('order_item.product', 'product')
+      // .leftJoinAndSelect('order_item.product', 'product')
       .leftJoinAndSelect('order.customer', 'customer')
       .leftJoinAndSelect('invoice.cancel_reason', 'cancel_reason')
       .leftJoinAndSelect('order.store', 'store')
@@ -1013,6 +1052,14 @@ export class InvoicesService {
   `,
         'is_packed',
       );
+
+    if (!organizationCode) {
+      throw new BadRequestException('Organization code is required');
+    }
+
+    query.andWhere('store.organization_code = :organizationCode', {
+      organizationCode,
+    });
 
     switch (type) {
       case 'return':
@@ -1294,6 +1341,77 @@ export class InvoicesService {
           403,
         );
       }
+
+
+      if (!updateInvoiceStatusDto.cancel_reason_id) {
+        return new ResponseDto(false, 'Cancel reason is required', 400);
+      }
+
+      for (const invoiceItem of invoice.invoice_items) {
+        const orderItem = invoiceItem.order_item;
+        if (!orderItem) continue;
+
+        const cancelQty = invoiceItem.quantity ?? 0;
+
+        orderItem.billed_quantity = Math.max(
+          0,
+          (orderItem.billed_quantity || 0) - cancelQty
+        );
+
+        orderItem.cancelled_quantity =
+          (orderItem.cancelled_quantity || 0) + cancelQty;
+
+        const maxAllowed = orderItem.quantity;
+        if (orderItem.cancelled_quantity > maxAllowed) {
+          orderItem.cancelled_quantity = maxAllowed;
+        }
+
+        await this.orderItemRepository.save(orderItem);
+      }
+
+      const cancelReason = await this.orderCancelReasonRepository.findOne({
+        where: { id: updateInvoiceStatusDto.cancel_reason_id },
+      });
+
+      if (!cancelReason) {
+        return new ResponseDto(false, 'Invalid cancel reason', 404);
+      }
+
+      invoice.status = 'cancelled';
+      invoice.type = 'cancel';
+      invoice.cancel_reason = cancelReason;
+      invoice.cancel_reason_text = updateInvoiceStatusDto.cancel_reason_text || cancelReason.reason;
+
+      // Set user context for audit log
+      const userId = user?.id ?? null;
+      this.logger.log(`[CANCEL_INVOICE] Invoice ID: ${invoice.id}, Status: ${currentStatus} -> cancelled, User ID: ${userId}`);
+
+      // Store user ID temporarily on the entity itself
+      (invoice as any).__auditUserId = userId;
+      this.logger.debug(`[CANCEL_INVOICE] Set __auditUserId property on invoice: ${userId}`);
+
+      AuditLogContext.setUserId(invoice, userId);
+      this.logger.debug(`[CANCEL_INVOICE] Set AuditLogContext for invoice: ${userId}`);
+
+      const updatedInvoice = await this.invoiceRepository.save(invoice);
+      this.logger.debug(`[CANCEL_INVOICE] Invoice saved. Entity reference changed: ${updatedInvoice !== invoice}`);
+
+      // Also set context on saved invoice if reference changed
+      if (updatedInvoice !== invoice) {
+        (updatedInvoice as any).__auditUserId = userId;
+        AuditLogContext.setUserId(updatedInvoice, userId);
+        this.logger.debug(`[CANCEL_INVOICE] Copied context to savedInvoice: ${userId}`);
+      }
+
+      // Update order status after invoice cancel
+      await this.orderService.updateOrderStatus(invoice.order.id, user);
+
+      return new ResponseDto(
+        true,
+        'Invoice cancelled successfully',
+        200,
+        { updatedInvoice },
+      );
     }
 
     if (normalStatusFlow.includes(currentStatus)) {
@@ -1390,13 +1508,33 @@ export class InvoicesService {
 
     // Update invoice status and save to trigger audit log subscriber
     invoice.status = newStatus;
+
+    // Set user context for audit log
+    const userId = user?.id ?? null;
+    this.logger.log(`[UPDATE_INVOICE_STATUS] Invoice ID: ${invoice.id}, Status: ${currentStatus} -> ${newStatus}, User ID: ${userId}`);
+
+    // Store user ID temporarily on the entity itself
+    (invoice as any).__auditUserId = userId;
+    this.logger.debug(`[UPDATE_INVOICE_STATUS] Set __auditUserId property on invoice: ${userId}`);
+
+    AuditLogContext.setUserId(invoice, userId);
+    this.logger.debug(`[UPDATE_INVOICE_STATUS] Set AuditLogContext for invoice: ${userId}`);
+
     const updatedInvoice = await this.invoiceRepository.save(invoice);
+    this.logger.debug(`[UPDATE_INVOICE_STATUS] Invoice saved. Entity reference changed: ${updatedInvoice !== invoice}`);
+
+    // Also set context on saved invoice if reference changed
+    if (updatedInvoice !== invoice) {
+      (updatedInvoice as any).__auditUserId = userId;
+      AuditLogContext.setUserId(updatedInvoice, userId);
+      this.logger.debug(`[UPDATE_INVOICE_STATUS] Copied context to savedInvoice: ${userId}`);
+    }
 
     if (!updatedInvoice) {
       throw new Error(`Error updating invoice`);
     }
 
-    const order = await this.orderService.updateOrderStatus(invoice.order.id);
+    const order = await this.orderService.updateOrderStatus(invoice.order.id, user);
 
     if (!order) {
       throw new Error(`Error updating order status`);
@@ -1497,7 +1635,7 @@ export class InvoicesService {
     const billedQuantities = new Map<number, number>();
     billedInvoices.forEach((inv) => {
       inv.invoice_items.forEach((item) => {
-        const productId = item.order_item.product.id;
+        const productId = item.order_item.product_id;
         billedQuantities.set(
           productId,
           (billedQuantities.get(productId) || 0) + item.quantity,
@@ -1555,7 +1693,7 @@ export class InvoicesService {
       const orderItem = await this.orderItemRepository.findOne({
         where: {
           order: { id: order.id },
-          product: { id: product.id },
+          product_id: product.id,
           ...(addon ? { product_addon: { id: addon.id } } : {}),
           ...(variant ? { product_variant: { id: variant.id } } : {}),
         },
@@ -1726,7 +1864,7 @@ export class InvoicesService {
       .leftJoinAndSelect('store.config', 'store_config')
       .leftJoinAndSelect('invoice.invoice_items', 'invoice_items')
       .leftJoinAndSelect('invoice_items.order_item', 'order_item')
-      .leftJoinAndSelect('order_item.product', 'product')
+      // .leftJoinAndSelect('order_item.product', 'product')
       .leftJoinAndSelect('invoice.cancel_reason', 'cancel_reason')
       .leftJoinAndSelect('invoice_items.return_reason', 'return_reason')
       .leftJoinAndSelect('order.customer', 'customer')
@@ -1735,6 +1873,7 @@ export class InvoicesService {
       .leftJoinAndSelect('order.timeline', 'timeline')
       // Keep timeline's store relation if needed, but with a different alias
       .leftJoinAndSelect('timeline.store', 'timeline_store')
+      .leftJoinAndSelect('timeline.updated_by', 'timeline_updated_by')
       .where('order.id = :orderId', { orderId })
       .orderBy('invoice.created_at', 'DESC')
       .getMany();

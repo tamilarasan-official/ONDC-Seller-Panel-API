@@ -35,8 +35,9 @@ export class InvoicesController {
   constructor(private readonly invoicesService: InvoicesService) { }
 
   @Post('generate')
-  generate(@Body() generateInvoiceDto: GenerateInvoiceDto) {
-    return this.invoicesService.generate(generateInvoiceDto);
+  @UseGuards(JwtAuthGuard)
+  generate(@Body() generateInvoiceDto: GenerateInvoiceDto, @Req() req) {
+    return this.invoicesService.generate(generateInvoiceDto, req.user);
   }
 
   @Post('calculate-rate')
@@ -96,8 +97,10 @@ export class InvoicesController {
     @Query('group') group: string,
     @Query('isPacked') isPacked: boolean,
     @Query() filters,
+    @Req() req,
   ) {
-    return this.invoicesService.findAll(page, limit, filters, type, store_id, group, isPacked);
+    const orgCode = req.headers['org-code'] || '';
+    return this.invoicesService.findAll(page, limit, filters, type, store_id, group, isPacked, orgCode);
   }
 
   @Get(':id')

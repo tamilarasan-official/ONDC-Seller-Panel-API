@@ -42,6 +42,7 @@ export class OrderListResponseDto {
     };
     address: StoreAddressDto | null;
   };
+  total_gross_amount: number;
 }
 
 export class ShippingAddressResponseDto {
@@ -68,7 +69,7 @@ class AddressResponseDto {
 export class OrderItemResponseDto {
   id: number;
   product_id: number | string;
-  product_image: string;
+  product_image: string | undefined;
   product_name: string;
   product_type: string;
   quantity: number;

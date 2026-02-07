@@ -54,6 +54,9 @@ export class Invoice {
   @JoinColumn({ name: 'cancel_reason_id' })
   cancel_reason: OrderCancelReason;
 
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  cancel_reason_text: string;
+
   @Column({ type: 'varchar', length: 191, nullable: true })
   external_reference_value: string;
 
