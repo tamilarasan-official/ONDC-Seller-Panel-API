@@ -15,6 +15,9 @@ export class StoreSettlement {
   @PrimaryGeneratedColumn()
   id: number;
 
+  @Column({ type: 'varchar', length: 100, nullable: true, unique: true })
+  settlement_id: string;
+
   @ManyToOne(() => Store, (store) => store.settlements, { onDelete: 'CASCADE' })
   store: Store;
 

@@ -49,6 +49,35 @@ export class SettlementsService {
     private readonly mailService: MailService,
   ) { }
 
+  /**
+   * Generate a unique settlement ID in the format: ORGCODE-YYYYMMDD-XXX
+   * Example: TAZTY-20260206-014
+   */
+  private async generateSettlementId(organizationCode: string = 'TAZTY'): Promise<string> {
+    const orgCode = (organizationCode || 'TAZTY').toUpperCase();
+    const today = new Date();
+    const dateStr = today.toISOString().split('T')[0].replace(/-/g, ''); // YYYYMMDD
+    
+    // Count settlements created today with the same org code
+    const startOfDay = new Date(today);
+    startOfDay.setHours(0, 0, 0, 0);
+    const endOfDay = new Date(today);
+    endOfDay.setHours(23, 59, 59, 999);
+    
+    const count = await this.storeSettlementRepository
+      .createQueryBuilder('ss')
+      .innerJoin('ss.store', 'store')
+      .where('LOWER(store.organization_code) = LOWER(:orgCode)', { orgCode })
+      .andWhere('ss.created_at >= :startOfDay', { startOfDay })
+      .andWhere('ss.created_at <= :endOfDay', { endOfDay })
+      .getCount();
+    
+    // Format sequence number with leading zeros (001, 002, etc.)
+    const sequence = String(count + 1).padStart(3, '0');
+    
+    return `${orgCode}-${dateStr}-${sequence}`;
+  }
+
   async create(createSettlementDto: CreateSettlementDto) {
     const store = await this.storeRepository.findOne({
       where: {
@@ -777,6 +806,13 @@ export class SettlementsService {
       throw new NotFoundException(`Store with id ${storeSettlementCreate.storeId} not found`);
     }
 
+    // ✅ VALIDATION: Only process stores with organization_code='tazty'
+    if (!store.organization_code || store.organization_code.toLowerCase() !== 'tazty') {
+      throw new BadRequestException(
+        `Settlements can only be created for stores with organization_code='tazty'. Current organization_code: '${store.organization_code || 'null'}'`
+      );
+    }
+
     // Get commission rate from store config, default to 8% if not set
     const commissionRate = Number(store.config?.order_commission_percentage ?? 8);
 
@@ -908,16 +944,26 @@ export class SettlementsService {
       });
     });
 
-    const settlement = this.storeSettlementRepository.create({
-      store,
-      gross_amount: totalGross,
-      settlement_amount: totalSettlement,
-      settlement_type: storeSettlementCreate.settlement_type,
-      created_by: user?.id,
-      updated_by: user?.id,
-    });
+    // Generate settlement ID
+    const settlementId = await this.generateSettlementId(store.organization_code);
 
+    // Create settlement entity instance
+    const settlement = new StoreSettlement();
+    settlement.store = store;
+    settlement.settlement_id = settlementId;
+    settlement.gross_amount = totalGross;
+    settlement.settlement_amount = totalSettlement;
+    settlement.settlement_type = storeSettlementCreate.settlement_type;
+    settlement.created_by = user?.id;
+    settlement.updated_by = user?.id;
+
+    // Save returns single entity when passing single entity
     const savedSettlement = await this.storeSettlementRepository.save(settlement);
+    
+    // Type guard: ensure we have a single entity, not an array
+    if (Array.isArray(savedSettlement)) {
+      throw new Error('Expected single settlement but got array');
+    }
 
     details.forEach((detail) => (detail.settlement = { id: savedSettlement.id } as any));
     await this.storeSettlementDetailRepository.save(details);
@@ -1132,7 +1178,7 @@ export class SettlementsService {
     }
 
     const validTransitions: Record<string, string[]> = {
-      draft: ['ready', 'voided'],
+      draft: ['ready', 'invoiced', 'voided'], // Allow direct transition to invoiced
       ready: ['invoiced', 'voided'],
       invoiced: ['disbursement_in_progress', 'settled', 'failed'], // ✅ Added 'settled'
       disbursement_in_progress: ['partially_settled', 'settled', 'failed'],
@@ -1235,7 +1281,7 @@ export class SettlementsService {
           const pdfPath = await this.generateInvoiceForSettlement(fullSettlement);
 
           // Generate Excel report
-          const excelPath = await this.generateSettlementExcelReport(fullSettlement);
+          const excelPath = await this.generateSettlementExcelReportInternal(fullSettlement);
 
           // Prepare email details
           const store = fullSettlement.store;
@@ -1894,7 +1940,20 @@ export class SettlementsService {
    * Generate Excel report for a settlement
    * Creates 3 sheets: Settlement Summary, Per-Order Breakdown, Settlement Details
    */
-  private async generateSettlementExcelReport(settlement: StoreSettlement): Promise<string> {
+  async generateSettlementExcelReport(settlementId: number): Promise<string> {
+    const settlement = await this.storeSettlementRepository.findOne({
+      where: { id: settlementId },
+      relations: ['store', 'store.config', 'store.bankDetail', 'details', 'details.order'],
+    });
+
+    if (!settlement) {
+      throw new NotFoundException(`Settlement with id ${settlementId} not found`);
+    }
+
+    return this.generateSettlementExcelReportInternal(settlement);
+  }
+
+  private async generateSettlementExcelReportInternal(settlement: StoreSettlement): Promise<string> {
     const workbook = XLSX.utils.book_new();
 
     // Get commission rate from store config
@@ -2011,9 +2070,6 @@ export class SettlementsService {
     const breakupData: Array<{ key: string; value: string }> = [
       { key: 'Total Orders', value: String(orderCount) },
       { key: 'Order IDs', value: orderIdsString || '-' },
-      { key: 'Total Gross Amount (Incl. Delivery & Tips)', value: totalGrossWithDeliveryAndTip.toFixed(2) },
-      { key: 'Total Delivery Charges', value: totalDeliveryCharges.toFixed(2) },
-      { key: 'Total Tips Amount', value: totalTipAmount.toFixed(2) },
       { key: 'Total Product Value (Tax Excluded)', value: totalGross.toFixed(2) },
       { key: 'Platform Commission', value: roundedPlatformCommission.toFixed(2) },
       { key: 'Commission GST', value: roundedCommissionGst.toFixed(2) },
@@ -2082,9 +2138,6 @@ export class SettlementsService {
 
       perOrderData.push({
         'Order ID': order.id,
-        'Order Amount (Incl. Delivery & Tips)': totalCustomerPayment.toFixed(2),
-        'Delivery Charges': deliveryChargesInclusive.toFixed(2),
-        'Tips Amount': tipAmount.toFixed(2),
         'Product Value (Tax Excluded)': roundedGross.toFixed(2),
         'Platform Commission': roundedPlatformCommission.toFixed(2),
         'Commission GST': roundedCommissionGst.toFixed(2),
@@ -2098,9 +2151,7 @@ export class SettlementsService {
       const perOrderSheet = XLSX.utils.json_to_sheet(perOrderData);
       perOrderSheet['!cols'] = [
         { wch: 12 }, // Order ID
-        { wch: 25 }, // Order Amount (Incl. Delivery)
-        { wch: 18 }, // Delivery Charges
-        { wch: 28 }, // Product Value (Excl. Delivery)
+        { wch: 28 }, // Product Value (Tax Excluded)
         { wch: 20 }, // Platform Commission
         { wch: 18 }, // Commission GST
         { wch: 12 }, // TCS
@@ -2151,5 +2202,131 @@ export class SettlementsService {
 
     await fs.writeFile(outputPath, buffer);
     return outputPath;
+  }
+
+  /**
+   * Automatically trigger settlements for eligible orders
+   * Groups orders by store and creates settlements for each store
+   * @param storeId Optional store ID to filter by specific store
+   * @param user Optional user object for audit logging
+   * @returns Summary of settlements created
+   */
+  async triggerAutomaticSettlements(storeId?: number, user?: any) {
+    const results = {
+      totalStores: 0,
+      totalSettlements: 0,
+      totalOrders: 0,
+      settlements: [] as any[],
+      errors: [] as any[],
+    };
+
+    try {
+      // Get eligible orders
+      const eligibleOrdersResponse = await this.getEligibleOrdersForSettlement(storeId);
+      
+      if (!eligibleOrdersResponse.success || !eligibleOrdersResponse.data?.settlements) {
+        return new ResponseDto(
+          true,
+          'No eligible orders found for automatic settlement',
+          200,
+          results
+        );
+      }
+
+      const eligibleOrders = eligibleOrdersResponse.data.settlements;
+
+      if (eligibleOrders.length === 0) {
+        return new ResponseDto(
+          true,
+          'No eligible orders found for automatic settlement',
+          200,
+          results
+        );
+      }
+
+      // Fetch order IDs and get their store IDs
+      const orderIds = eligibleOrders.map(order => order.order_id);
+      const orders = await this.orderRepository.find({
+        where: { id: In(orderIds) },
+        relations: ['store'],
+        select: ['id'],
+      });
+
+      const orderToStoreMap = new Map<number, number>();
+      for (const order of orders) {
+        if (order.store?.id) {
+          orderToStoreMap.set(order.id, order.store.id);
+        }
+      }
+
+      // Group orders by store
+      const ordersByStore = new Map<number, any[]>();
+      
+      for (const order of eligibleOrders) {
+        const orderStoreId = orderToStoreMap.get(order.order_id);
+        if (!orderStoreId) {
+          // Skip orders without store ID
+          continue;
+        }
+        if (!ordersByStore.has(orderStoreId)) {
+          ordersByStore.set(orderStoreId, []);
+        }
+        ordersByStore.get(orderStoreId)!.push(order);
+      }
+
+      results.totalStores = ordersByStore.size;
+
+      // Create settlements for each store
+      for (const [storeId, orders] of ordersByStore.entries()) {
+        try {
+          // Create settlement details from orders
+          const details = orders.map(order => ({
+            orderId: order.order_id,
+          }));
+
+          const createSettlementDto: CreateStoreSettlementDto = {
+            storeId: storeId,
+            settlement_type: 'automatic',
+            details: details,
+          };
+
+          // Create settlement
+          const settlement = await this.storeSettlementCreate(createSettlementDto, user);
+
+          results.totalSettlements++;
+          results.totalOrders += orders.length;
+          results.settlements.push({
+            storeId: storeId,
+            settlementId: settlement.id,
+            settlementCode: settlement.settlement_id,
+            ordersCount: orders.length,
+            grossAmount: settlement.gross_amount,
+            settlementAmount: settlement.settlement_amount,
+          });
+        } catch (error) {
+          const errorMessage = error instanceof Error ? error.message : String(error);
+          results.errors.push({
+            storeId: storeId,
+            error: errorMessage,
+            ordersCount: orders.length,
+          });
+        }
+      }
+
+      return new ResponseDto(
+        true,
+        `Automatic settlements triggered: ${results.totalSettlements} settlements created for ${results.totalStores} stores`,
+        200,
+        results
+      );
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      return new ResponseDto(
+        false,
+        `Error triggering automatic settlements: ${errorMessage}`,
+        500,
+        { ...results, globalError: errorMessage }
+      );
+    }
   }
 }

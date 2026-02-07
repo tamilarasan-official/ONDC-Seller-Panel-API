@@ -48,6 +48,16 @@ export class SettlementsController {
   }
 
   @UseGuards(JwtAuthGuard)
+  @Post('trigger-automatic-settlements')
+  async triggerAutomaticSettlements(
+    @Query('store_id') store_id?: string,
+    @Req() req?: any,
+  ) {
+    const parsedStoreId = store_id ? Number(store_id) : undefined;
+    return this.settlementsService.triggerAutomaticSettlements(parsedStoreId, req?.user);
+  }
+
+  @UseGuards(JwtAuthGuard)
   @Post('store-settlement')
   storeSettlement(@Body() createStoreSettlementDto: CreateStoreSettlementDto, @Req() req,
   ) {
@@ -102,6 +112,31 @@ export class SettlementsController {
     return new StreamableFile(monitoredStream, {
       type: 'application/pdf',
       disposition: `attachment; filename="invoice-${path.basename(filePath)}"`,
+    });
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('store-settlement-excel/:id')
+  async generateSettlementExcel(
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    const filePath = await this.settlementsService.generateSettlementExcelReport(id);
+    if (!existsSync(filePath)) {
+      throw new NotFoundException('Excel report not found');
+    }
+    const fileStream = createReadStream(filePath);
+    const monitoredStream = new Readable().wrap(fileStream);
+    monitoredStream.on('close', async () => {
+      try {
+        await unlink(filePath);
+        this.logger.log(`Deleted Excel file after download: ${filePath}`);
+      } catch (err) {
+        this.logger.error(`Failed to delete Excel file: ${filePath}`, err);
+      }
+    });
+    return new StreamableFile(monitoredStream, {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      disposition: `attachment; filename="settlement-report-${id}.xlsx"`,
     });
   }
 
