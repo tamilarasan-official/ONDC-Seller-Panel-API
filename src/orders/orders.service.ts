@@ -38,6 +38,7 @@ import { MailService } from 'src/shared/mail.service';
 import { NotificationsService } from 'src/notifications/notifications.service';
 import { StoreConfig } from 'src/stores/entities/store-config.entity';
 import { OrderSettlement, SettledByType } from 'src/settlements/entities/order-settlement.entity';
+import { AuditLogContext } from 'src/audit-logs/audit-log-context.util';
 
 @Injectable()
 export class OrdersService {
@@ -515,7 +516,7 @@ export class OrdersService {
 
 
           const orderItem = queryRunner.manager.create(OrderItem, {
-            product,
+            product_id: product.id,
             product_variant: variant ?? undefined,
             product_addon: addon ?? undefined,
             fid: variant ? variant.fid : addon ? addon.fid : product.fid,
@@ -783,11 +784,12 @@ export class OrdersService {
 
       // Auto-generate invoice if enabled
       if (store.config.is_auto_invoice) {
+        console.log('store.config.is_auto_invoice: ', store.config.is_auto_invoice);
         const generateInvoiceDto: GenerateInvoiceDto = {
           order_id: savedOrder.id,
           items: orderItems.map((item) => ({
             item_id: item.id,
-            product_id: item.product.id,
+            product_id: item.product_id,
             quantity: item.quantity,
           })),
           cancel_entire_order: false,
@@ -816,7 +818,7 @@ export class OrdersService {
         .createQueryBuilder('order')
         .leftJoinAndSelect('order.customer', 'customer')
         .leftJoinAndSelect('order.order_items', 'order_items')
-        .leftJoinAndSelect('order_items.product', 'product')
+        .leftJoin(Product, 'product', 'product.id = order_items.product_id')
         .leftJoinAndSelect('order_items.product_variant', 'product_variant')
         .leftJoinAndSelect('product_variant.product', 'variant_product')
         .leftJoinAndSelect('order_items.product_addon', 'product_addon')
@@ -883,7 +885,7 @@ export class OrdersService {
       .leftJoinAndSelect('order.customer', 'customer')
       .leftJoinAndSelect('customer.billing_address', 'billing_address')
       .leftJoinAndSelect('order.order_items', 'order_items')
-      .leftJoinAndSelect('order_items.product', 'order_product')
+      // .leftJoinAndSelect('order_items.product', 'order_product')
       .leftJoinAndSelect('order.store', 'store')
       .leftJoinAndSelect('store.config', 'store_config')
       .leftJoinAndSelect('store.address', 'store_address')
@@ -992,7 +994,7 @@ export class OrdersService {
       .leftJoinAndSelect('order.customer', 'customer')
       .leftJoinAndSelect('customer.billing_address', 'billing_address')
       .leftJoinAndSelect('order.order_items', 'order_items')
-      .leftJoinAndSelect('order_items.product', 'product')
+      .leftJoin(Product, 'product', 'product.id = order_items.product_id')
       .leftJoinAndSelect('order_items.product_variant', 'product_variant')
       .leftJoinAndSelect('product_variant.product', 'variant_product')
       .leftJoinAndSelect('order_items.product_addon', 'product_addon')
@@ -1302,8 +1304,9 @@ export class OrdersService {
     });
   }
 
-  async generateInvoice(generateInvoiceDto: GenerateInvoiceDto) {
+  async generateInvoice(generateInvoiceDto: GenerateInvoiceDto, user?: any) {
     this.logger.log("generateInvoiceDto", JSON.stringify(generateInvoiceDto));
+    this.logger.log(`[GENERATE_INVOICE] User received: ${user ? `ID=${user.id}, Email=${user.email}` : 'null/undefined'}`);
 
     const order = await this.orderRepository.findOne({
       where: { id: generateInvoiceDto.order_id },
@@ -1331,7 +1334,7 @@ export class OrdersService {
 
     this.logger.log("proceeding to generate invoice");
 
-    const invoiceResponse: any = await this.invoiceService.generate(generateInvoiceDto);
+    const invoiceResponse: any = await this.invoiceService.generate(generateInvoiceDto, user);
 
     if (!invoiceResponse.success) {
       return new ResponseDto(false, invoiceResponse.message, invoiceResponse.statusCode);
@@ -1340,7 +1343,7 @@ export class OrdersService {
     const savedInvoice = invoiceResponse.data?.invoice;
     const savedInvoiceItems = invoiceResponse.data?.invoice_items;
 
-    const updateOrderStatus = await this.updateOrderStatus(order.id);
+    const updateOrderStatus = await this.updateOrderStatus(order.id, user);
 
     if (!updateOrderStatus) {
       throw new Error(`Error updating order status`);
@@ -1391,7 +1394,13 @@ export class OrdersService {
           price: Number(item?.order_item?.total_price) || 0,
         })) || [];
 
-        await this.invoiceService.pushtoDeliveryPartner(order, savedInvoice, deliveryItems);
+        this.logger.log(`[GENERATE_INVOICE] Attempting to push order ${order.order_code} to delivery partner`);
+        const pushResult = await this.invoiceService.pushtoDeliveryPartner(order, savedInvoice, deliveryItems);
+        if (!pushResult.success) {
+          this.logger.error(`[GENERATE_INVOICE] Failed to push order ${order.order_code} to delivery partner: ${pushResult.message}. This may cause assignment not to be created.`);
+        } else {
+          this.logger.log(`[GENERATE_INVOICE] Successfully pushed order ${order.order_code} to delivery partner. Assignment should be created in delivery partner system.`);
+        }
       }
       else if (generateInvoiceDto.type === 'cancel') {
         const invoice = invoiceResponse.data.invoice;
@@ -1404,7 +1413,7 @@ export class OrdersService {
 
   }
 
-  async updateOrderStatus(order_id: number) {
+  async updateOrderStatus(order_id: number, user?: any) {
     const statusFlow = [
       'billed',
       'agent-assigned',
@@ -1429,6 +1438,7 @@ export class OrdersService {
         'invoices',
         'invoices.invoice_items',
         'invoices.invoice_items.order_item',
+        'store', // Include store to avoid reload in subscriber
       ],
     });
 
@@ -1602,7 +1612,33 @@ export class OrdersService {
     }
 
     order.status = newOrderStatus;
-    await this.orderRepository.save(order);
+
+    // Set user context for audit log
+    const userId = user?.id ?? null;
+    this.logger.log(`[UPDATE_ORDER_STATUS] Order ID: ${order.id}, Status: ${order.status} -> ${newOrderStatus}, User ID: ${userId}`);
+
+    // Store user ID temporarily on the entity itself (non-persisted property)
+    // This ensures the subscriber can access it even if entity reference changes
+    (order as any).__auditUserId = userId;
+    this.logger.debug(`[UPDATE_ORDER_STATUS] Set __auditUserId property on order: ${userId}`);
+
+    // Also set context using the utility (for object reference and ID-based lookup)
+    AuditLogContext.setUserId(order, userId);
+    this.logger.debug(`[UPDATE_ORDER_STATUS] Set AuditLogContext for order: ${userId}`);
+
+    const savedOrder = await this.orderRepository.save(order);
+    this.logger.debug(`[UPDATE_ORDER_STATUS] Order saved. Entity reference changed: ${savedOrder !== order}`);
+
+    // Also set context on saved order in case entity reference changed
+    // The ID-based fallback in AuditLogContext will help if reference changed
+    AuditLogContext.setUserId(savedOrder, userId);
+    this.logger.debug(`[UPDATE_ORDER_STATUS] Set AuditLogContext for savedOrder: ${userId}`);
+
+    // Copy the temporary property to saved order if reference changed
+    if (savedOrder !== order && (order as any).__auditUserId !== undefined) {
+      (savedOrder as any).__auditUserId = (order as any).__auditUserId;
+      this.logger.debug(`[UPDATE_ORDER_STATUS] Copied __auditUserId to savedOrder: ${userId}`);
+    }
 
     return new ResponseDto(true, 'Status updated successfully', 200);
   }
@@ -1622,7 +1658,7 @@ export class OrdersService {
 
     for (const item of returnInvoiceDto.items) {
       const orderItem = order.order_items.find(
-        (detail) => detail.product.id === item.product_id,
+        (detail) => detail.product_id === item.product_id,
       );
 
       if (!orderItem) {
@@ -1736,8 +1772,8 @@ export class OrdersService {
       else if (delivery_partner_status === 'picked_up') {
         status = delivery_partner_status;
       }
-      else if (delivery_partner_status === 'out_for_delivery') {
-        status = delivery_partner_status;
+      else if (delivery_partner_status === 'out_for_delivery' || delivery_partner_status === 'in_transit') {
+        status = 'out_for_delivery';
       }
 
       // Find order by external_order_id
@@ -1851,35 +1887,80 @@ export class OrdersService {
       }
 
 
-      const order = await this.orderRepository.findOne({
+      // Try to find order - first with order_through restriction, then without
+      let order = await this.orderRepository.findOne({
         where: { order_code: external_ref, order_through: 'tazty' },
         relations: ['invoices', 'store'],
       });
 
+      // If not found with 'tazty', try without order_through restriction
       if (!order) {
+        this.logger.warn(`Order ${external_ref} not found with order_through='tazty', trying without restriction`);
+        order = await this.orderRepository.findOne({
+          where: { order_code: external_ref },
+          relations: ['invoices', 'store'],
+        });
+      }
+
+      if (!order) {
+        this.logger.error(`Order with external_ref ${external_ref} not found in database`);
         return new ResponseDto(false, `Order with external_ref ${external_ref} not found`, 404);
       }
 
+      // Build invoice where clause - make delivery_reference_id optional
+      const invoiceWhere: any = {
+        order: { id: order.id },
+        type: 'bill',
+      };
+
+      // Only add delivery_reference_id condition if it's provided
+      if (delivery_reference_id) {
+        invoiceWhere.delivery_reference_id = String(delivery_reference_id);
+        this.logger.log(`Looking for invoice with delivery_reference_id: ${delivery_reference_id}`);
+      } else {
+        this.logger.warn(`No delivery_reference_id provided in webhook, finding most recent bill invoice`);
+      }
+
+      // Find invoice - if multiple exist, get the most recent one
       const invoice = await this.invoiceRepository.findOne({
-        where: {
-          order: { id: order.id },
-          type: 'bill',
-          delivery_reference_id: delivery_reference_id
-            ? String(delivery_reference_id)
-            : undefined,
-        },
+        where: invoiceWhere,
+        order: { created_at: 'DESC' },
       });
 
-      if (!invoice) {
-        return new ResponseDto(false, `Invoice with delivery reference id ${String(delivery_reference_id)} not found`, 404);
+      let invoiceToUse = invoice;
+
+      if (!invoiceToUse) {
+        this.logger.error(`Invoice not found for order ${order.id}, type: bill, delivery_reference_id: ${delivery_reference_id || 'null'}`);
+        // Try to find any bill invoice for this order as fallback
+        const fallbackInvoice = await this.invoiceRepository.findOne({
+          where: {
+            order: { id: order.id },
+            type: 'bill',
+          },
+          order: { created_at: 'DESC' },
+        });
+
+        if (fallbackInvoice) {
+          this.logger.warn(`Using fallback invoice ${fallbackInvoice.id} (delivery_reference_id: ${fallbackInvoice.delivery_reference_id || 'null'})`);
+          // Update the fallback invoice with delivery_reference_id if provided
+          if (delivery_reference_id && !fallbackInvoice.delivery_reference_id) {
+            fallbackInvoice.delivery_reference_id = String(delivery_reference_id);
+            await this.invoiceRepository.save(fallbackInvoice);
+            this.logger.log(`Updated fallback invoice ${fallbackInvoice.id} with delivery_reference_id: ${delivery_reference_id}`);
+          }
+          invoiceToUse = fallbackInvoice;
+        } else {
+          return new ResponseDto(false, `Invoice with delivery reference id ${String(delivery_reference_id || 'null')} not found for order ${order.id}`, 404);
+        }
       }
 
       agent_details.estimated_pickup_at = estimated_pickup_at;
 
-      invoice.agent_details = agent_details;
-      invoice.tracking_id = tracking_url;
+      invoiceToUse.agent_details = agent_details;
+      invoiceToUse.tracking_id = tracking_url;
 
-      await this.invoiceRepository.save(invoice);
+      await this.invoiceRepository.save(invoiceToUse);
+      this.logger.log(`Saved agent_details for invoice ${invoiceToUse.id}: ${JSON.stringify(agent_details)}`);
 
       // Map delivery partner status to our invoice status
       const statusMapping: Record<string, string> = {
@@ -1901,21 +1982,23 @@ export class OrdersService {
 
       if (status) {
         const mappedStatus = statusMapping[status];
-        console.log('mappedStatus: ', mappedStatus);
+        this.logger.log(`Mapping status: ${status} -> ${mappedStatus} for invoice ${invoiceToUse.id}`);
 
-        const updatedInvoice = await this.invoiceService.updateInvoiceStatus(invoice.id, { status: mappedStatus });
+        const updatedInvoice = await this.invoiceService.updateInvoiceStatus(invoiceToUse.id, { status: mappedStatus });
 
         if (updatedInvoice.success) {
-          invoice.status = mappedStatus;
+          invoiceToUse.status = mappedStatus;
         } else {
+          this.logger.error(`Failed to update invoice status: ${updatedInvoice.message}`);
           return new ResponseDto(false, updatedInvoice.message, updatedInvoice.statusCode);
         }
 
-        await this.invoiceRepository.save(invoice);
+        await this.invoiceRepository.save(invoiceToUse);
 
+        this.logger.log(`Successfully updated rider assignment for order ${order.order_code}, invoice ${invoiceToUse.id}, status: ${mappedStatus}`);
         return new ResponseDto(true, 'Delivery partner rider status updated successfully', 200, {
           order_id: order.id,
-          invoice_id: invoice.id,
+          invoice_id: invoiceToUse.id,
           status: mappedStatus
         });
       }

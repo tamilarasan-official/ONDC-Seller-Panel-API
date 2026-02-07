@@ -586,15 +586,19 @@ export class UsersService {
   }
 
   async findByEmailOrMobile(orgCode: string, email?: string, phone_number?: string) {
+    console.log('phone_number: ', phone_number);
+    console.log('email: ', email);
+    console.log('orgCode: ', orgCode);
     const user = await this.userRepository
-      .createQueryBuilder('user')
-      .leftJoinAndSelect('user.roles', 'roles')
-      .leftJoinAndSelect('user.stores', 'userStores')
-      .leftJoinAndSelect('userStores.store', 'store', 'store.organization_code = :orgCode', { orgCode })
-      .where('user.email = :email', { email })
-      .orWhere('user.phone_number = :phone_number', { phone_number })
-      .getOne();
-
+    .createQueryBuilder('user')
+    .leftJoinAndSelect('user.roles', 'roles')
+    .leftJoinAndSelect('user.stores', 'userStores')
+    .leftJoinAndSelect('userStores.store', 'store', 'store.organization_code = :orgCode', { orgCode })
+    .where('user.email = :email', { email })
+    .orWhere('user.phone_number = :phone_number', { phone_number })
+    .getOne();
+    
+    console.log('user: .......................find', user);
     if (!user) return null;
 
     const role_ids =

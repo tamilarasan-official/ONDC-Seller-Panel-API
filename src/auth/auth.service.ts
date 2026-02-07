@@ -11,7 +11,7 @@ import {
   generateRefreshToken,
   verifyRefreshToken,
 } from '../shared/utils/jwt';
-import { UserLoginDto } from './dto/login.dto';
+import { LoginWithOtpDto, UserLoginDto } from './dto/login.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { ResponseDto } from 'src/shared/response.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
@@ -22,6 +22,8 @@ import { User } from 'src/users/entities/user.entity';
 import { Repository } from 'typeorm';
 import { OtpService } from '../otp/otp.service';
 import { OtpPurpose } from 'src/otp/entities/otp-verification.entity';
+import { DeviceDetectionService } from './device-detection.service';
+import { UserLoginSession } from '../users/entities/user-login-session.entity';
 
 @Injectable()
 export class AuthService {
@@ -29,12 +31,17 @@ export class AuthService {
     private readonly usersService: UsersService,
     private readonly mailService: MailService,
     private readonly otpService: OtpService,
+    private readonly deviceDetectionService: DeviceDetectionService,
 
     @InjectRepository(User)
     private readonly userRepository: Repository<User>,
+    @InjectRepository(UserLoginSession)
+    private readonly loginSessionRepository: Repository<UserLoginSession>,
   ) { }
 
-  async userLogin(userLoginDto: UserLoginDto, orgCode: string) {
+  async userLogin(userLoginDto: UserLoginDto, orgCode: string, req?: any) {
+    // Extract device info from headers (backward compatible - headers optional)
+    const deviceInfo = this.deviceDetectionService.extractDeviceInfoFromHeaders(req);
 
     if (!this.usersService.verifyPasswordStrength(userLoginDto.password).isValid) {
       throw new ResponseDto(false, this.usersService.verifyPasswordStrength(userLoginDto.password).message || 'Password does not meet security requirements', 400);
@@ -79,12 +86,179 @@ export class AuthService {
     Logger.log(`User ${user.email} logged in successfully`, 'AuthService');
     if (user.store_ids.length === 0 && [3, 4].includes(user.roles[0])) {
       throw new ResponseDto(false, 'Access denied. User does not belong to any store. Please contact the support team.', 400);
-    } else {
-      return new ResponseDto(true, 'Authenticated successfully', 200, {
-        access_token: generateAccessToken(payload),
-        refresh_token: generateRefreshToken(payload),
-      });
     }
+
+    // Create login session (only if version is compliant or web)
+    try {
+      if (orgCode === 'tazty') {
+        // Deactivate old sessions for same device (optional - limit to 10 active sessions)
+        if (deviceInfo.device_id) {
+          const oldSessions = await this.loginSessionRepository.find({
+            where: {
+              user: { id: user.id },
+              device_id: deviceInfo.device_id,
+              device_type: deviceInfo.device_type,
+              is_active: true,
+            },
+            order: { last_active_at: 'DESC' },
+            take: 10,
+          });
+
+          // Deactivate sessions beyond the 10th
+          if (oldSessions.length >= 10) {
+            const sessionsToDeactivate = oldSessions.slice(9);
+            for (const session of sessionsToDeactivate) {
+              session.is_active = false;
+              await this.loginSessionRepository.save(session);
+            }
+          }
+        }
+
+        const loginSession = this.loginSessionRepository.create({
+          user: { id: user.id },
+          device_type: deviceInfo.device_type,
+          device_id: deviceInfo.device_id,
+          app_version: deviceInfo.app_version,
+          version_code: deviceInfo.version_code,
+          user_agent: deviceInfo.user_agent,
+          platform: deviceInfo.platform,
+          ip_address: req?.ip || req?.connection?.remoteAddress,
+          is_active: true,
+          last_active_at: new Date(),
+        });
+
+        await this.loginSessionRepository.save(loginSession);
+      } else {
+        Logger.log(`User ${user.email} logged in successfully`, 'AuthService');
+      }
+    } catch (error) {
+      // Log error but don't fail login if session creation fails
+      Logger.error(
+        `Failed to create login session for user ${user.id}: ${error.message}`,
+        'AuthService',
+      );
+    }
+
+    return new ResponseDto(true, 'Authenticated successfully', 200, {
+      access_token: generateAccessToken(payload),
+      refresh_token: generateRefreshToken(payload),
+    });
+  }
+
+  async loginWithOtp(loginWithOtpDto: LoginWithOtpDto, orgCode: string, req?: any) {
+    // Extract device info from headers (Option 1: Header-based approach)
+    const deviceInfo = this.deviceDetectionService.extractDeviceInfoFromHeaders(req);
+
+    const otpVerificationResult = await this.otpService.verifyOtp({
+      phone_number: loginWithOtpDto.phone_number,
+      email: loginWithOtpDto.email,
+      otp: loginWithOtpDto.otp,
+      purpose: OtpPurpose.LOGIN,
+    });
+
+    if (!otpVerificationResult.success || !otpVerificationResult.verified) {
+      throw new ResponseDto(
+        false,
+        otpVerificationResult.message || 'OTP verification failed',
+        400,
+      );
+    }
+
+    const user = await this.usersService.findByEmailOrMobile(
+      orgCode,
+      loginWithOtpDto.email,
+      loginWithOtpDto.phone_number,
+    );
+
+    if (!user) {
+      throw new ResponseDto(false, 'User not found', 400);
+    }
+
+    if (!['pending', 'active'].includes(user.status)) {
+      throw new ResponseDto(
+        false,
+        'Access denied. User account is inactive.',
+        400,
+      );
+    }
+
+    const isFirstLogin = user.status === 'pending';
+
+    await this.userRepository.update(user.id, {
+      last_login_at: new Date(),
+      ...(isFirstLogin && { status: 'active' }),
+    });
+
+    const payload = {
+      id: user.id,
+      email: user.email,
+      roles: user.roles ?? [],
+      stores: user.store_ids ?? [],
+    };
+
+    if (user.store_ids.length === 0 && [3, 4].includes(user.roles[0])) {
+      throw new ResponseDto(
+        false,
+        'Access denied. User does not belong to any store. Please contact support.',
+        400,
+      );
+    }
+
+    // Create login session (only if version is compliant or web)
+    try {
+      if (orgCode === 'tazty') {
+        // Deactivate old sessions for same device (optional - limit to 10 active sessions)
+        if (deviceInfo.device_id) {
+          const oldSessions = await this.loginSessionRepository.find({
+            where: {
+              user: { id: user.id },
+              device_id: deviceInfo.device_id,
+              device_type: deviceInfo.device_type,
+              is_active: true,
+            },
+            order: { last_active_at: 'DESC' },
+            take: 10,
+          });
+
+          // Deactivate sessions beyond the 10th
+          if (oldSessions.length >= 10) {
+            const sessionsToDeactivate = oldSessions.slice(9);
+            for (const session of sessionsToDeactivate) {
+              session.is_active = false;
+              await this.loginSessionRepository.save(session);
+            }
+          }
+        }
+
+        const loginSession = this.loginSessionRepository.create({
+          user: { id: user.id },
+          device_type: deviceInfo.device_type,
+          device_id: deviceInfo.device_id,
+          app_version: deviceInfo.app_version,
+          version_code: deviceInfo.version_code,
+          user_agent: deviceInfo.user_agent,
+          platform: deviceInfo.platform,
+          ip_address: req?.ip || req?.connection?.remoteAddress,
+          is_active: true,
+          last_active_at: new Date(),
+        });
+
+        await this.loginSessionRepository.save(loginSession);
+      } else {
+        Logger.log(`User ${user.email} logged in successfully`, 'AuthService');
+      }
+    } catch (error) {
+      // Log error but don't fail login if session creation fails
+      Logger.error(
+        `Failed to create login session for user ${user.id}: ${error.message}`,
+        'AuthService',
+      );
+    }
+
+    return new ResponseDto(true, 'Authenticated successfully', 200, {
+      access_token: generateAccessToken(payload),
+      refresh_token: generateRefreshToken(payload),
+    });
   }
 
   async refreshToken(refreshTokenDto: RefreshTokenDto) {
@@ -137,7 +311,7 @@ export class AuthService {
 
     await this.usersService.update(user.id, { reset_token: resetToken });
 
-    const otpResponse = await this.otpService.sendOtp({ email, phone_number: phone_number?.toString(), purpose: OtpPurpose.PASSWORD_RESET });
+    const otpResponse = await this.otpService.sendOtp({ email, phone_number: phone_number?.toString(), purpose: OtpPurpose.PASSWORD_RESET }, undefined);
 
     if (otpResponse && otpResponse.email) {
       try {

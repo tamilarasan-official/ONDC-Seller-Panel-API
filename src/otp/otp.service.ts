@@ -17,6 +17,7 @@ import { OtpResponseDto, SmsResponseDto, VerifyOtpResponseDto } from './dto/otp-
 import { ResponseDto } from '../shared/response.dto';
 import { User } from 'src/users/entities/user.entity';
 import { SendSmsDto } from './dto/send-sms.dto';
+import { MailService } from 'src/shared/mail.service';
 
 @Injectable()
 export class OtpService {
@@ -26,7 +27,7 @@ export class OtpService {
     @InjectRepository(OtpVerification)
     private readonly otpRepository: Repository<OtpVerification>,
     private readonly airtelSmsProvider: AirtelSmsProvider,
-    private readonly configService: ConfigService,
+    private readonly mailService: MailService,
     @InjectRepository(User)
     private readonly userRepository: Repository<User>,
   ) { }
@@ -34,13 +35,14 @@ export class OtpService {
   /**
    * Send OTP for phone number verification
    */
-  async sendOtp(sendOtpDto: SendOtpDto): Promise<OtpResponseDto> {
+  async sendOtp(sendOtpDto: SendOtpDto, req?: Request) {
     try {
       const { phone_number = undefined, email = undefined, purpose = OtpPurpose.REGISTRATION } = sendOtpDto;
 
       // Clean phone number
       const cleanPhoneNumber = phone_number ? this.cleanPhoneNumber(phone_number) : undefined;
 
+      let user: any = null;
       if (purpose === OtpPurpose.REGISTRATION) {
 
         if (!email) {
@@ -69,6 +71,61 @@ export class OtpService {
         }
 
       }
+      else if (purpose === OtpPurpose.LOGIN) {
+        console.log('email: ', email);
+        const qb = this.userRepository.createQueryBuilder('user');
+
+        // qb.where('user.status = :status', { status: 'active' });
+
+        if (email) {
+          qb.andWhere('LOWER(user.email) = LOWER(:email)', { email });
+        }
+
+        if (cleanPhoneNumber) {
+          qb.andWhere('user.phone_number = :phone', {
+            phone: cleanPhoneNumber,
+          });
+        }
+
+        user = await qb.getOne();
+
+        if (!user) {
+          throw new BadRequestException('User not found');
+        }
+
+        let query: any = {
+          purpose: purpose,
+          // is_verified: false,
+          expires_at: MoreThan(new Date(Date.now() - 5 * 60 * 1000)),
+        }
+        if (cleanPhoneNumber) {
+          query.phone_number = cleanPhoneNumber;
+        }
+        if (email) {
+          query.email = email;
+        }
+
+        const otpRecord = await this.otpRepository.find({
+          where: query,
+          order: {
+            created_at: 'DESC',
+          },
+        });
+
+        if (otpRecord.length >= 5) {
+          // if(otpRecord.attempts >= otpRecord.max_attempts && otpRecord.updated_at < new Date(Date.now() - 5 * 60 * 1000)){
+          console.log('OTP multiple retries exceeded');
+          const response: OtpResponseDto = {
+            success: false,
+            message: 'OTP multiple retries exceeded',
+            phone_number: cleanPhoneNumber,
+            email: email,
+            timestamp: new Date(),
+            expires_in_minutes: 0,
+          };
+          return response;
+        }
+      }
       else if (purpose === OtpPurpose.PASSWORD_RESET) {
         let query: any = {
           purpose: purpose,
@@ -88,7 +145,6 @@ export class OtpService {
             created_at: 'DESC',
           },
         });
-        console.log('otpRecord count : ', otpRecord.length);
         if (otpRecord.length >= 5) {
           // if(otpRecord.attempts >= otpRecord.max_attempts && otpRecord.updated_at < new Date(Date.now() - 5 * 60 * 1000)){
           console.log('OTP multiple retries exceeded');
@@ -121,6 +177,10 @@ export class OtpService {
       if (cleanPhoneNumber) {
         await this.storeOtp(cleanPhoneNumber, '', otp, purpose, expiresAt);
       } else if (email) {
+        await this.mailService.loginOtp(email, {
+          otp,
+          userName: user?.name, // fetch from DB
+        });
         await this.storeOtp('', email, otp, purpose, expiresAt);
       } else {
         throw new BadRequestException(
@@ -176,7 +236,7 @@ export class OtpService {
         `Failed to send OTP to ${sendOtpDto.phone_number}:`,
         error.message,
       );
-      throw new BadRequestException (error.message);
+      throw new BadRequestException(error.message);
     }
   }
 
@@ -288,70 +348,85 @@ export class OtpService {
 
           return response;
         }
-        else if ((purpose === OtpPurpose.LOGIN || purpose === OtpPurpose.PASSWORD_RESET) && phone_number) {
+        else if (purpose === OtpPurpose.LOGIN && phone_number) {
           const user = await this.userRepository.findOne({
             where: { phone_number: cleanPhoneNumber },
           });
 
-          const reset_token = user?.reset_token;
-          if (reset_token) {
-            const response: VerifyOtpResponseDto = {
-              success: true,
-              message: 'OTP verified successfully',
-              verified: true,
-              phone_number: phone_number,
-              reset_token: reset_token,
-              timestamp: new Date(),
-            };
-
-            return response;
-          } else {
+          if (!user) {
             const attemptsRemaining = otpRecord.max_attempts - otpRecord.attempts;
 
-            const response: VerifyOtpResponseDto = {
+            return {
               success: false,
-              message: `OTP verification failed, User not found`,
+              message: 'User not found',
               verified: false,
-              phone_number: phone_number,
+              phone_number,
               attempts_remaining: attemptsRemaining,
               timestamp: new Date(),
             };
-
-            return response;
           }
+
+          return {
+            success: true,
+            message: 'OTP verified successfully',
+            verified: true,
+            phone_number,
+            timestamp: new Date(),
+          };
         }
-        else if ((purpose === OtpPurpose.LOGIN || purpose === OtpPurpose.PASSWORD_RESET) && email) {
+        else if (purpose === OtpPurpose.LOGIN && email) {
           const user = await this.userRepository.findOne({
-            where: { email: email },
+            where: { email: email.toLowerCase() },
           });
 
-          const reset_token = user?.reset_token;
+          if (!user) {
+            const attemptsRemaining =
+              otpRecord.max_attempts - otpRecord.attempts;
 
-          if (reset_token) {
-            const response: VerifyOtpResponseDto = {
-              success: true,
-              message: 'OTP verified successfully',
-              verified: true,
-              email: email,
-              reset_token: reset_token,
-              timestamp: new Date(),
-            };
-
-            return response;
-          } else {
-            const attemptsRemaining = otpRecord.max_attempts - otpRecord.attempts;
-
-            const response: VerifyOtpResponseDto = {
+            return {
               success: false,
-              message: `OTP verification failed, User not found`,
+              message: 'User not found',
               verified: false,
-              email: email,
+              email,
               attempts_remaining: attemptsRemaining,
               timestamp: new Date(),
             };
-
-            return response;
           }
+
+          return {
+            success: true,
+            message: 'OTP verified successfully',
+            verified: true,
+            email,
+            timestamp: new Date(),
+          };
+        }
+        else if (purpose === OtpPurpose.PASSWORD_RESET && phone_number) {
+          const user = await this.userRepository.findOne({
+            where: { phone_number: cleanPhoneNumber },
+          });
+
+          if (!user || !user.reset_token) {
+            const attemptsRemaining = otpRecord.max_attempts - otpRecord.attempts;
+
+            return {
+              success: false,
+              message: 'Invalid password reset request',
+              verified: false,
+              phone_number,
+              attempts_remaining: attemptsRemaining,
+              timestamp: new Date(),
+            };
+          }
+
+          return {
+            success: true,
+            message: 'OTP verified successfully',
+            verified: true,
+            phone_number,
+            reset_token: user.reset_token,
+            timestamp: new Date(),
+          };
         }
         else {
           throw new BadRequestException(
@@ -359,7 +434,32 @@ export class OtpService {
           );
         }
 
-      } else {
+      }
+      else if (purpose === OtpPurpose.PASSWORD_RESET && email) {
+        const user = await this.userRepository.findOne({
+          where: { email: email.toLowerCase() },
+        });
+
+        if (!user || !user.reset_token) {
+          return {
+            success: false,
+            message: 'Invalid password reset request',
+            verified: false,
+            email,
+            timestamp: new Date(),
+          };
+        }
+
+        return {
+          success: true,
+          message: 'OTP verified successfully',
+          verified: true,
+          email,
+          reset_token: user.reset_token,
+          timestamp: new Date(),
+        };
+      }
+      else {
         const attemptsRemaining = otpRecord.max_attempts - otpRecord.attempts;
 
         this.logger.warn(

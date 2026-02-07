@@ -9,7 +9,9 @@ import {
   Query,
   Logger,
   Req,
+  UseGuards,
 } from '@nestjs/common';
+import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 import { OrdersService } from './orders.service';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { PreparationTimeDto, UpdateOrderCancelDto, UpdateOrderDto } from './dto/update-order.dto';
@@ -65,8 +67,9 @@ export class OrdersController {
   }
 
   @Post('create-invoice')
-  generateInvoice(@Body() generateInvoiceDto: GenerateInvoiceDto) {
-    return this.ordersService.generateInvoice(generateInvoiceDto);
+  @UseGuards(JwtAuthGuard)
+  generateInvoice(@Body() generateInvoiceDto: GenerateInvoiceDto, @Req() req) {
+    return this.ordersService.generateInvoice(generateInvoiceDto, req.user);
   }
 
   @Post('return')

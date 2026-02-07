@@ -1,6 +1,7 @@
 import { Invoice } from 'src/invoices/entities/invoice.entity';
 import { Order } from 'src/orders/entities/order.entity';
 import { Store } from 'src/stores/entities/store.entity';
+import { User } from 'src/users/entities/user.entity';
 import {
   Column,
   CreateDateColumn,
@@ -42,6 +43,13 @@ export class AuditLog {
 
   @Column({ type: 'varchar', length: 50, nullable: false })
   status: string;
+
+  @ManyToOne(() => User, {
+    nullable: true,
+    onDelete: 'SET NULL',
+  })
+  @JoinColumn({ name: 'updated_by' })
+  updated_by: User;
 
   @Column({ type: 'boolean', default: false })
   is_read: boolean;
