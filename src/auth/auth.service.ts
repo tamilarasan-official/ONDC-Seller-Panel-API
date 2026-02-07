@@ -314,24 +314,12 @@ export class AuthService {
     const otpResponse = await this.otpService.sendOtp({ email, phone_number: phone_number?.toString(), purpose: OtpPurpose.PASSWORD_RESET }, undefined);
 
     if (otpResponse && otpResponse.email) {
-      try {
-        await this.mailService.forgotPassword(otpResponse.email || '', {
-          otp: otpResponse.otp,
-          userName: user.name,
-        });
-        delete otpResponse.otp;
-        if (otpResponse.success) {
-          return new ResponseDto(true, 'Forgot Password OTP sent successfully via email', 200, otpResponse);
-        } else {
-          return new ResponseDto(false, otpResponse.message, 400, otpResponse);
-        }
-      } catch (error) {
-        console.error('Error sending email:', error.message);
-        return new ResponseDto(true, `Forgot Password OTP failed to send to email - ${email}`, 200, {
-          ...otpResponse,
-          email_sent: false,
-          note: 'Email delivery failed'
-        });
+      // Email is already sent by sendOtp method, just format the response
+      delete otpResponse.otp;
+      if (otpResponse.success) {
+        return new ResponseDto(true, 'Forgot Password OTP sent successfully via email', 200, otpResponse);
+      } else {
+        return new ResponseDto(false, otpResponse.message, 400, otpResponse);
       }
     } else if (otpResponse && otpResponse.phone_number) {
       if (otpResponse.success) {

@@ -5,6 +5,7 @@ import {
   IsEnum,
   IsOptional,
   IsEmail,
+  ValidateIf,
 } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 import { OtpPurpose } from '../entities/otp-verification.entity';
@@ -41,10 +42,12 @@ export class VerifyOtpDto {
   })
   @IsOptional()
   @IsString()
+  @ValidateIf((o) => o.phone_number && o.phone_number.trim() !== '')
   @IsPhoneNumber('IN')
   phone_number?: string;
 
   @IsOptional()
+  @ValidateIf((o) => o.email && o.email.trim() !== '')
   @IsEmail()
   email?: string;
 

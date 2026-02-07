@@ -30,6 +30,9 @@ export class StoreSettlement {
   @Column({ type: 'varchar', length: 50 })
   settlement_type: string; // e.g., 'Auto' | 'Manual'
 
+  @Column({ type: 'varchar', length: 100, nullable: true, unique: true })
+  settlement_id: string; // Format: {ORG_CODE}-{YYYYMMDD}-{SEQ}
+
   @OneToMany(() => StoreSettlementDetail, (detail) => detail.settlement)
   details: StoreSettlementDetail[];
 
