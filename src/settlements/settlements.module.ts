@@ -11,6 +11,7 @@ import { StoreSettlementDetail } from './entities/store-settlement-details.entit
 import { StoreSettlement } from './entities/store-settlement.entity';
 import { OrderSettlement } from './entities/order-settlement.entity';
 import { MailService } from 'src/shared/mail.service';
+import { SettlementSchedulerWorker } from './schedulers/settlement-scheduler.worker';
 import { AuthModule } from 'src/auth/auth.module';
 
 @Module({
@@ -19,7 +20,7 @@ import { AuthModule } from 'src/auth/auth.module';
     AuthModule,
   ],
   controllers: [SettlementsController],
-  providers: [SettlementsService, MailService],
+  providers: [SettlementsService, MailService, SettlementSchedulerWorker],
   exports: [SettlementsService],
 })
 export class SettlementsModule { }
