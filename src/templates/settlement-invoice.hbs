@@ -175,8 +175,9 @@
         </div>
         <div class="invoice-meta">
           <div><strong>Invoice No:</strong> {{invoiceNumber}}</div>
+          <div><strong>Settlement ID:</strong> {{settlementId}}</div>
           <div><strong>Date:</strong> {{invoiceDate}}</div>
-          <div><strong>Settlement Type:</strong> {{settlementType}}</div>
+          <div><strong>Payment Status:</strong> {{paymentStatus}}</div>
         </div>
       </div>
 
@@ -211,7 +212,6 @@
           <thead>
             <tr>
               <th>Order ID</th>
-              <th>Gross Amount (₹)</th>
               <th>Product Value (₹)</th>
               <th>Charges (₹)</th>
               <th>Net Payout (₹)</th>
@@ -221,7 +221,6 @@
             {{#each orders}}
             <tr>
               <td>{{this.orderId}}</td>
-              <td>{{this.grossAmount}}</td>
               <td>{{this.productValue}}</td>
               <td>{{this.charges}}</td>
               <td>{{this.netPayout}}</td>

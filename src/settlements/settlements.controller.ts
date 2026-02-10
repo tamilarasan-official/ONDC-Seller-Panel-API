@@ -9,17 +9,19 @@ import {
   Query,
   StreamableFile,
   NotFoundException,
+  ForbiddenException,
   UseGuards,
   Req,
   Logger,
   ParseIntPipe,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { SettlementsService } from './settlements.service';
 import { CreateSettlementDto, CreateStoreSettlementDto, UpdateSettlementStatusDto } from './dto/create-settlement.dto';
 import { UpdateSettlementDto } from './dto/update-settlement.dto';
 import { createReadStream, existsSync } from 'fs';
-import { Readable } from 'typeorm/platform/PlatformTools';
 import { unlink } from 'fs/promises';
+import { Readable } from 'typeorm/platform/PlatformTools';
 import * as path from 'path';
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 
@@ -27,7 +29,24 @@ import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 export class SettlementsController {
   private readonly logger = new Logger(SettlementsController.name);
   
-  constructor(private readonly settlementsService: SettlementsService) { }
+  constructor(
+    private readonly settlementsService: SettlementsService,
+    private readonly configService: ConfigService,
+  ) { }
+
+  // Helper method to check if user is Super Admin (RoleID 1)
+  private isSuperAdmin(user: any): boolean {
+    if (!user || !user.roles) return false;
+    // Handle both formats: array of role IDs [1, 2, 3] or array of role objects [{id: 1, name: '...'}]
+    return user.roles.some((role: any) => {
+      // If role is a number (role ID)
+      if (typeof role === 'number') {
+        return role === 1;
+      }
+      // If role is an object with id/name properties
+      return role.id === 1 || role.name === 'Super Admin';
+    });
+  }
 
   // Specific routes should come before generic routes
   @Get('eligible-order-settlement')
@@ -36,25 +55,22 @@ export class SettlementsController {
     return this.settlementsService.getEligibleOrdersForSettlement(parsedStoreId);
   }
 
+  @UseGuards(JwtAuthGuard)
   @Get('store-settlement')
   getStoreSettlements(
     @Query('store_id') store_id?: string,
     @Query('status') status?: string,
     @Query('page') page: number = 1,
-    @Query('limit') limit: number = 10
-  ) {
-    const parsedStoreId = store_id ? Number(store_id) : undefined;
-    return this.settlementsService.getStoreSettlements(parsedStoreId, status, page, limit);
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Post('trigger-automatic-settlements')
-  async triggerAutomaticSettlements(
-    @Query('store_id') store_id?: string,
+    @Query('limit') limit: number = 10,
     @Req() req?: any,
   ) {
+    // Multi-store settlements (no store_id) are Super Admin only
+    if (!store_id && !this.isSuperAdmin(req.user)) {
+      throw new ForbiddenException('Only Super Admins can view multi-store settlements');
+    }
+    
     const parsedStoreId = store_id ? Number(store_id) : undefined;
-    return this.settlementsService.triggerAutomaticSettlements(parsedStoreId, req?.user);
+    return this.settlementsService.getStoreSettlements(parsedStoreId, status, page, limit);
   }
 
   @UseGuards(JwtAuthGuard)
@@ -84,6 +100,7 @@ export class SettlementsController {
     return this.settlementsService.updateSettlementStatus(id, dto, req.user);
   }
 
+  @UseGuards(JwtAuthGuard)
   @Post('store-settlement-invoice/:id')
   async generateInvoice(
     @Param('id', ParseIntPipe) id: number,
@@ -121,10 +138,15 @@ export class SettlementsController {
     @Param('id', ParseIntPipe) id: number,
   ) {
     const filePath = await this.settlementsService.generateSettlementExcelReport(id);
+
     if (!existsSync(filePath)) {
       throw new NotFoundException('Excel report not found');
     }
+
+    // Stream file
     const fileStream = createReadStream(filePath);
+
+    // Wrap stream to listen for close event (delete file after download)
     const monitoredStream = new Readable().wrap(fileStream);
     monitoredStream.on('close', async () => {
       try {
@@ -134,9 +156,66 @@ export class SettlementsController {
         this.logger.error(`Failed to delete Excel file: ${filePath}`, err);
       }
     });
+
+    // Return file with headers
     return new StreamableFile(monitoredStream, {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       disposition: `attachment; filename="settlement-report-${id}.xlsx"`,
+    });
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('trigger-automatic-settlements')
+  async triggerAutomaticSettlements(@Req() req) {
+    // Check if manual API trigger is enabled (default: disabled/false)
+    const manualApiValue = this.configService.get<string>('ENABLE_AUTO_SETTLEMENTS_MANUAL_API', 'false');
+    const isManualApiEnabled = manualApiValue.toLowerCase() === 'true';
+    
+    if (!isManualApiEnabled) {
+      throw new ForbiddenException('This feature is currently disabled.');
+    }
+    
+    // Only Super Admin can trigger automatic settlements
+    if (!this.isSuperAdmin(req.user)) {
+      throw new ForbiddenException('Only Super Admins can trigger automatic settlements');
+    }
+    
+    this.logger.log('Manual trigger for automatic settlements requested');
+    return this.settlementsService.createAutomaticSettlementsForAllStores(req.user);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('export-store-settlements-excel')
+  async exportStoreSettlementsExcel(
+    @Body() dto: { settlementIds?: number[] },
+    @Req() req?: any,
+  ) {
+    // Only Super Admin can export multi-store settlements
+    if (!this.isSuperAdmin(req.user)) {
+      throw new ForbiddenException('Only Super Admins can export multi-store settlements');
+    }
+    
+    const filePath = await this.settlementsService.generateStoreSettlementsExcelExport(dto.settlementIds);
+    
+    if (!existsSync(filePath)) {
+      throw new NotFoundException('Export file not found');
+    }
+
+    const fileStream = createReadStream(filePath);
+    const monitoredStream = new Readable().wrap(fileStream);
+    monitoredStream.on('close', async () => {
+      try {
+        await unlink(filePath);
+        this.logger.log(`Deleted export file: ${filePath}`);
+      } catch (err) {
+        this.logger.error(`Failed to delete file: ${filePath}`, err);
+      }
+    });
+
+    const exportDate = new Date().toISOString().split('T')[0];
+    return new StreamableFile(monitoredStream, {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      disposition: `attachment; filename="Tazty-Vendor-Pay-${exportDate}.xlsx"`,
     });
   }
 
