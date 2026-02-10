@@ -405,6 +405,49 @@ export class UsersService {
     }
   }
 
+  /**
+   * Retrieves a paginated list of users with role-based access control.
+   * 
+   * This method implements two distinct modes of operation:
+   * 
+   * 1. **Explicit Role Filter Mode** (when `roleId` is provided):
+   *    - Filters users by the specified role ID
+   *    - No additional role-based restrictions are applied
+   *    - Works across all environments (role IDs are environment-specific)
+   * 
+   * 2. **Role-Based Visibility Mode** (when `roleId` is NOT provided):
+   *    - Determines the caller's role using role names (environment-agnostic)
+   *    - Applies role-specific visibility rules:
+   *      - **Super Admin**: Can see all users in the organization
+   *      - **Super User**: Can see all users except Super Admins
+   *      - **Store Admin**: Can only see Store Users who belong to the same store(s) as the caller
+   *      - **Store User / Support Admin / Fleet Admin**: Returns empty list (no user list access)
+   * 
+   * @param page - Page number for pagination (1-based)
+   * @param limit - Number of items per page
+   * @param user - Authenticated user object with roles and stores information
+   * @param orgCode - Organization code to filter users by organization
+   * @param search - Optional search keyword to filter by name, email, phone number, or status
+   * @param roleId - Optional role ID for explicit role-based filtering
+   * @returns ResponseDto containing:
+   *   - Success response with paginated user list (200)
+   *   - Empty list with appropriate message for roles without access (200)
+   *   - Error response if user has no roles (400)
+   *   - Error response if role is not allowed to list users (403)
+   * 
+   * @example
+   * // Super Admin calling without role_id - sees all users
+   * findAll(1, 10, superAdminUser, 'tazty', undefined, undefined)
+   * 
+   * // Super User calling without role_id - sees all except Super Admins
+   * findAll(1, 10, superUser, 'tazty', undefined, undefined)
+   * 
+   * // Store Admin calling without role_id - sees only Store Users from their stores
+   * findAll(1, 10, storeAdminUser, 'tazty', undefined, undefined)
+   * 
+   * // Any role calling with role_id - explicit filter by role
+   * findAll(1, 10, anyUser, 'tazty', undefined, 3) // Returns only users with role ID 3
+   */
   async findAll(
     page: number,
     limit: number,
@@ -413,6 +456,28 @@ export class UsersService {
     search?: string,
     roleId?: number,
   ) {
+    // Derive caller role names from the authenticated user (environment-agnostic: based on role names, not IDs)
+    const callerRoles = Array.isArray(user?.roles) ? user.roles : [];
+    const callerRoleNames: string[] = callerRoles
+      .filter((role: any) => role && typeof role === 'object' && 'name' in role)
+      .map((role: any) => String(role.name));
+
+    // If no explicit role filter is provided and we can't determine any role names, fail gracefully
+    if (!roleId && callerRoleNames.length === 0) {
+      return new ResponseDto(
+        false,
+        'No roles associated with current user',
+        400,
+      );
+    }
+
+    const isSuperAdmin = callerRoleNames.includes('Super Admin');
+    const isSuperUser = callerRoleNames.includes('Super User');
+    const isStoreAdmin = callerRoleNames.includes('Store Admin');
+    const isStoreUser = callerRoleNames.includes('Store User');
+    const isSupportAdmin = callerRoleNames.includes('Support Admin');
+    const isFleetAdmin = callerRoleNames.includes('Fleet Admin');
+
     const query = this.userRepository
       .createQueryBuilder('user')
       .leftJoinAndSelect(
@@ -428,8 +493,79 @@ export class UsersService {
       .leftJoinAndSelect('user.roles', 'roles')
       .orderBy('user.id', 'DESC');
 
+    // If explicit role filter is provided, keep existing behavior (pure filter mode)
     if (roleId) {
       query.andWhere('roles.id = :roleId', { roleId });
+    } else {
+      // No explicit role filter: apply role-based visibility rules using role names
+
+      if (isSuperAdmin) {
+        // Super Admin: can see all users (no extra restrictions)
+      } else if (isSuperUser) {
+        // Super User: see all users except Super Admins
+        query.andWhere('roles.name != :superAdminName', { superAdminName: 'Super Admin' });
+      } else if (isStoreAdmin) {
+        // Store Admin: only Store Users who belong to the same store(s) as the caller
+        const callerId = user?.id;
+
+        if (!callerId) {
+          return new ResponseDto(
+            false,
+            'Current user information is incomplete',
+            400,
+          );
+        }
+
+        // Fetch store mappings for the current Store Admin
+        const userStores = await this.userStoreRepository.find({
+          where: { user: { id: callerId } },
+          relations: ['store'],
+        });
+
+        const storeIds = userStores
+          .map((us) => us.store?.id)
+          .filter((id): id is number => typeof id === 'number');
+
+        if (!storeIds.length) {
+          return new ResponseDto(
+            true,
+            'No stores mapped for this Store Admin',
+            200,
+            {
+              users: [],
+              total: 0,
+              page,
+              limit,
+              totalPages: 0,
+            },
+          );
+        }
+
+        // Restrict to Store Users of the same stores
+        query.andWhere('roles.name = :storeUserName', { storeUserName: 'Store User' });
+        query.andWhere('store.id IN (:...storeIds)', { storeIds });
+      } else if (isStoreUser || isSupportAdmin || isFleetAdmin) {
+        // These roles do not have any user list access
+        return new ResponseDto(
+          true,
+          'No users mapped for this role',
+          200,
+          {
+            users: [],
+            total: 0,
+            page,
+            limit,
+            totalPages: 0,
+          },
+        );
+      } else {
+        // Unknown/unsupported role combination
+        return new ResponseDto(
+          false,
+          'Current role is not allowed to list users',
+          403,
+        );
+      }
     }
 
     if (search) {
@@ -590,14 +726,14 @@ export class UsersService {
     console.log('email: ', email);
     console.log('orgCode: ', orgCode);
     const user = await this.userRepository
-    .createQueryBuilder('user')
-    .leftJoinAndSelect('user.roles', 'roles')
-    .leftJoinAndSelect('user.stores', 'userStores')
-    .leftJoinAndSelect('userStores.store', 'store', 'store.organization_code = :orgCode', { orgCode })
-    .where('user.email = :email', { email })
-    .orWhere('user.phone_number = :phone_number', { phone_number })
-    .getOne();
-    
+      .createQueryBuilder('user')
+      .leftJoinAndSelect('user.roles', 'roles')
+      .leftJoinAndSelect('user.stores', 'userStores')
+      .leftJoinAndSelect('userStores.store', 'store', 'store.organization_code = :orgCode', { orgCode })
+      .where('user.email = :email', { email })
+      .orWhere('user.phone_number = :phone_number', { phone_number })
+      .getOne();
+
     console.log('user: .......................find', user);
     if (!user) return null;
 
