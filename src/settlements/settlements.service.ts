@@ -957,13 +957,11 @@ export class SettlementsService {
     const orgCode = (store.organization_code || 'DEFAULT').toUpperCase();
     const today = new Date();
     const dateStr = today.toISOString().split('T')[0].replace(/-/g, ''); // YYYYMMDD
-
     // Get count of settlements for this org and date to generate sequence
     const existingSettlements = await this.storeSettlementRepository
       .createQueryBuilder('ss')
       .where('ss.settlement_id LIKE :pattern', { pattern: `${orgCode}-${dateStr}-%` })
       .getMany();
-
     const seq = existingSettlements.length + 1;
     const settlementId = `${orgCode}-${dateStr}-${String(seq).padStart(3, '0')}`;
 
@@ -1223,7 +1221,6 @@ export class SettlementsService {
       try {
         // Get eligible orders for this store (all eligible orders, not date-filtered)
         const eligibleOrders = await this.getEligibleOrdersForSettlement(store.id);
-
         if (!eligibleOrders.data?.settlements || eligibleOrders.data.settlements.length === 0) {
           logger.log(`⏭️  Store ${store.id} (${store.name}): No eligible orders`);
           results.skipped++;
@@ -1277,7 +1274,6 @@ export class SettlementsService {
             };
 
             const settlement = await this.storeSettlementCreate(createDto, user);
-
             if (settlement?.id) {
               results.settlementsCreated++;
               results.details.push({
@@ -1465,21 +1461,18 @@ export class SettlementsService {
 
           // Send email with attachments (PDF and Excel)
           const attachments: Array<{ filename: string; path: string }> = [];
-
           if (pdfPath) {
             attachments.push({
               filename: `settlement-invoice-${fullSettlement.id}.pdf`,
               path: pdfPath,
             });
           }
-
           if (excelPath) {
             attachments.push({
               filename: `settlement-report-${fullSettlement.id}.xlsx`,
               path: excelPath,
             });
           }
-
           await this.mailService.settlementNotification(
             recipientEmail,
             settlementDetails,
@@ -2308,7 +2301,6 @@ export class SettlementsService {
    */
   async generateStoreSettlementsExcelExport(settlementIds?: number[]): Promise<string> {
     const logger = new Logger('StoreSettlementsExport');
-
     // Build query
     const query = this.storeSettlementRepository
       .createQueryBuilder('ss')
@@ -2482,7 +2474,6 @@ export class SettlementsService {
     // Write to file
     const outputPath = path.resolve(process.cwd(), 'out', `neft-payment-${Date.now()}.xlsx`);
     await fs.mkdir(path.dirname(outputPath), { recursive: true });
-
     const buffer = XLSX.write(workbook, {
       type: 'buffer',
       bookType: 'xlsx',
@@ -2491,7 +2482,6 @@ export class SettlementsService {
 
     await fs.writeFile(outputPath, buffer);
     logger.log(`NEFT Excel export created: ${outputPath}`);
-
     return outputPath;
   }
 }
