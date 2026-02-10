@@ -28,7 +28,11 @@ import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 @Controller('settlements')
 export class SettlementsController {
   private readonly logger = new Logger(SettlementsController.name);
-  
+<<<<<<< HEAD
+
+=======
+
+>>>>>>> f29eaf439f2e5b1efc8de9416cdc3f98f4f683c4
   constructor(
     private readonly settlementsService: SettlementsService,
     private readonly configService: ConfigService,
@@ -68,7 +72,11 @@ export class SettlementsController {
     if (!store_id && !this.isSuperAdmin(req.user)) {
       throw new ForbiddenException('Only Super Admins can view multi-store settlements');
     }
-    
+<<<<<<< HEAD
+
+=======
+
+>>>>>>> f29eaf439f2e5b1efc8de9416cdc3f98f4f683c4
     const parsedStoreId = store_id ? Number(store_id) : undefined;
     return this.settlementsService.getStoreSettlements(parsedStoreId, status, page, limit);
   }
@@ -167,18 +175,18 @@ export class SettlementsController {
   @UseGuards(JwtAuthGuard)
   @Post('trigger-automatic-settlements')
   async triggerAutomaticSettlements(@Req() req) {
-    // Check if manual API trigger is enabled
-    const isManualApiEnabled = this.configService.get<string>('ENABLE_AUTO_SETTLEMENTS_MANUAL_API', 'true').toLowerCase() === 'true';
-    
+    // Check if manual API trigger is enabled (default: disabled/false)
+    const manualApiValue = this.configService.get<string>('ENABLE_AUTO_SETTLEMENTS_MANUAL_API', 'false');
+    const isManualApiEnabled = manualApiValue.toLowerCase() === 'true';
+
     if (!isManualApiEnabled) {
-      throw new ForbiddenException('Manual trigger for automatic settlements is disabled. Enable via ENABLE_AUTO_SETTLEMENTS_MANUAL_API=true in .env');
+      throw new ForbiddenException('This feature is currently disabled.');
     }
-    
+
     // Only Super Admin can trigger automatic settlements
     if (!this.isSuperAdmin(req.user)) {
       throw new ForbiddenException('Only Super Admins can trigger automatic settlements');
     }
-    
     this.logger.log('Manual trigger for automatic settlements requested');
     return this.settlementsService.createAutomaticSettlementsForAllStores(req.user);
   }
@@ -193,9 +201,9 @@ export class SettlementsController {
     if (!this.isSuperAdmin(req.user)) {
       throw new ForbiddenException('Only Super Admins can export multi-store settlements');
     }
-    
+
     const filePath = await this.settlementsService.generateStoreSettlementsExcelExport(dto.settlementIds);
-    
+
     if (!existsSync(filePath)) {
       throw new NotFoundException('Export file not found');
     }
