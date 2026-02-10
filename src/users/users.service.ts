@@ -413,12 +413,14 @@ export class UsersService {
    * 1. **Explicit Role Filter Mode** (when `roleId` is provided):
    *    - Filters users by the specified role ID
    *    - Any authenticated user can use this mode to filter by role
+   *    - **Exception**: If `roleId = 1` (Super Admin role), only Super Admin users can access it
    *    - Works across all environments (role IDs are environment-specific)
    * 
    * 2. **Unfiltered List Mode** (when `roleId` is NOT provided):
-   *    - **Only Super Admin** can access the users list without role filter
-   *    - All other roles will receive a 403 Forbidden error with a clear message
-   *    - Super Admin sees all users in the organization (no restrictions)
+   *    - **Super Admin**: Sees all users in the organization (no restrictions)
+   *    - **Store Admin**: Sees only Store Users who belong to the same store(s) as the caller
+   *    - **Store User / Support Admin / Fleet Admin**: Returns empty list with message "No users mapped for this role"
+   *    - **Other roles**: Returns 403 Forbidden error
    * 
    * **Note**: The authenticated user's own details are always excluded from the results.
    * 
@@ -483,23 +485,28 @@ export class UsersService {
       callerRoleNames = [...callerRoleNames, ...namesFromDb];
     }
 
-    // If no explicit role filter is provided, only Super Admin has access
-    if (!roleId) {
-      // Check if user has no roles
-      if (callerRoleNames.length === 0) {
-        return new ResponseDto(
-          false,
-          'No roles associated with current user',
-          400,
-        );
-      }
+    // Check if user has no roles
+    if (callerRoleNames.length === 0) {
+      return new ResponseDto(
+        false,
+        'No roles associated with current user',
+        400,
+      );
+    }
 
-      // Only Super Admin can access the users list without role_id filter
-      const isSuperAdmin = callerRoleNames.includes('Super Admin');
-      if (!isSuperAdmin) {
+    const isSuperAdmin = callerRoleNames.includes('Super Admin');
+    const isStoreAdmin = callerRoleNames.includes('Store Admin');
+    const isStoreUser = callerRoleNames.includes('Store User');
+    const isSupportAdmin = callerRoleNames.includes('Support Admin');
+    const isFleetAdmin = callerRoleNames.includes('Fleet Admin');
+
+    // If explicit role filter is provided
+    if (roleId) {
+      // If role_id=1 (Super Admin) is requested, only Super Admin can access it
+      if (roleId === 1 && !isSuperAdmin) {
         return new ResponseDto(
           false,
-          'Access denied. Only Super Admin can access the users list. Please use the role_id parameter to filter users by specific role.',
+          'Access denied. Only Super Admin can view users with Super Admin role.',
           403,
         );
       }
@@ -529,8 +536,73 @@ export class UsersService {
     // If explicit role filter is provided, apply the filter
     if (roleId) {
       query.andWhere('roles.id = :roleId', { roleId });
+    } else {
+      // No explicit role filter: apply role-based visibility rules
+      if (isSuperAdmin) {
+        // Super Admin: can see all users (no extra restrictions)
+      } else if (isStoreAdmin) {
+        // Store Admin: only Store Users who belong to the same store(s) as the caller
+        const callerId = user?.id;
+
+        if (!callerId) {
+          return new ResponseDto(
+            false,
+            'Current user information is incomplete',
+            400,
+          );
+        }
+
+        // Fetch store mappings for the current Store Admin
+        const userStores = await this.userStoreRepository.find({
+          where: { user: { id: callerId } },
+          relations: ['store'],
+        });
+
+        const storeIds = userStores
+          .map((us) => us.store?.id)
+          .filter((id): id is number => typeof id === 'number');
+
+        if (!storeIds.length) {
+          return new ResponseDto(
+            true,
+            'No stores mapped for this Store Admin',
+            200,
+            {
+              users: [],
+              total: 0,
+              page,
+              limit,
+              totalPages: 0,
+            },
+          );
+        }
+
+        // Restrict to Store Users of the same stores
+        query.andWhere('roles.name = :storeUserName', { storeUserName: 'Store User' });
+        query.andWhere('store.id IN (:...storeIds)', { storeIds });
+      } else if (isStoreUser || isSupportAdmin || isFleetAdmin) {
+        // These roles do not have any user list access
+        return new ResponseDto(
+          true,
+          'No users mapped for this role',
+          200,
+          {
+            users: [],
+            total: 0,
+            page,
+            limit,
+            totalPages: 0,
+          },
+        );
+      } else {
+        // Unknown/unsupported role combination
+        return new ResponseDto(
+          false,
+          'Current role is not allowed to list users',
+          403,
+        );
+      }
     }
-    // If no roleId is provided, Super Admin sees all users (no additional filters needed)
 
     if (search) {
       const keyword = `%${search.toLowerCase()}%`;

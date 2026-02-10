@@ -51,8 +51,12 @@ export class UsersController {
    * Retrieves a paginated list of users with role-based access control.
    * 
    * Behavior:
-   * - If `role_id` is provided: Returns users filtered by the specified role ID. Any authenticated user can use this mode.
-   * - If `role_id` is NOT provided: Only Super Admin can access the users list. All other roles will receive a 403 Forbidden error with message: "Access denied. Only Super Admin can access the users list. Please use the role_id parameter to filter users by specific role."
+   * - If `role_id` is provided: Returns users filtered by the specified role ID. Any authenticated user can use this mode, except when `role_id=1` (Super Admin role) - in that case, only Super Admin can access it.
+   * - If `role_id` is NOT provided: Returns users based on the caller's role:
+   *   - Super Admin: All users in the organization
+   *   - Store Admin: Only Store Users who belong to the same store(s) as the caller (My users list)
+   *   - Store User / Support Admin / Fleet Admin: Returns empty list with "No users mapped for this role"
+   *   - Other roles: Returns 403 Forbidden error
    * - The authenticated user's own details are always excluded from the results.
    * 
    * @param page - Page number for pagination (default: 0)
