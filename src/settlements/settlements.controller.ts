@@ -28,11 +28,7 @@ import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 @Controller('settlements')
 export class SettlementsController {
   private readonly logger = new Logger(SettlementsController.name);
-<<<<<<< HEAD
 
-=======
-
->>>>>>> f29eaf439f2e5b1efc8de9416cdc3f98f4f683c4
   constructor(
     private readonly settlementsService: SettlementsService,
     private readonly configService: ConfigService,
@@ -72,11 +68,7 @@ export class SettlementsController {
     if (!store_id && !this.isSuperAdmin(req.user)) {
       throw new ForbiddenException('Only Super Admins can view multi-store settlements');
     }
-<<<<<<< HEAD
 
-=======
-
->>>>>>> f29eaf439f2e5b1efc8de9416cdc3f98f4f683c4
     const parsedStoreId = store_id ? Number(store_id) : undefined;
     return this.settlementsService.getStoreSettlements(parsedStoreId, status, page, limit);
   }

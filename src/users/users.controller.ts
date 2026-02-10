@@ -48,22 +48,22 @@ export class UsersController {
   /**
    * Get Users List API
    * 
-   * Retrieves a paginated list of users based on the caller's role and optional filters.
+   * Retrieves a paginated list of users with role-based access control.
    * 
    * Behavior:
-   * - If `role_id` is provided: Returns users filtered by the specified role ID (explicit filter mode).
-   * - If `role_id` is NOT provided: Returns users based on the caller's role (role-based visibility):
-   *   - Super Admin: All users in the organization
-   *   - Super User: All users except Super Admins
-   *   - Store Admin: Only Store Users who belong to the same store(s) as the caller
-   *   - Store User / Support Admin / Fleet Admin: Returns empty list with "No users mapped for this role"
+   * - If `role_id` is provided: Returns users filtered by the specified role ID. Any authenticated user can use this mode.
+   * - If `role_id` is NOT provided: Only Super Admin can access the users list. All other roles will receive a 403 Forbidden error with message: "Access denied. Only Super Admin can access the users list. Please use the role_id parameter to filter users by specific role."
+   * - The authenticated user's own details are always excluded from the results.
    * 
    * @param page - Page number for pagination (default: 0)
    * @param limit - Number of items per page (default: 0)
    * @param search - Optional search keyword to filter by name, email, phone, or status
    * @param role_id - Optional role ID to explicitly filter users by role
    * @param req - Request object containing authenticated user information
-   * @returns ResponseDto containing paginated user list or appropriate error message
+   * @returns ResponseDto containing:
+   *   - Success response with paginated user list (200)
+   *   - Error response if user has no roles (400)
+   *   - Error response if non-Super Admin tries to access without role_id (403)
    */
   @UseGuards(JwtAuthGuard)
   @Get()
