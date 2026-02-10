@@ -968,24 +968,54 @@ export class OrdersService {
     const [orders, total] = await query.getManyAndCount();
 
     if (!orders || orders.length === 0) {
-      return new ResponseDto(true, 'No orders found', 200, {
+      const response: any = {
         orders: [],
         total: 0,
         page,
         limit,
         totalPages: 0,
-      });
+      };
+
+      // Add cancellation stats if searching for "cancelled"
+      if (filters?.search) {
+        const searchTerms = Array.isArray(filters.search) ? filters.search : [filters.search];
+        if (searchTerms.some(term => term.toLowerCase().includes('cancelled'))) {
+          const cancelledCount = await this.getCancelledNonRefundedCount(organizationCode, storeId, filters);
+          const refundedCount = await this.getCancelledRefundedCount(organizationCode, storeId, filters);
+          response.cancellationStats = {
+            cancelledCount,
+            refundedCount,
+          };
+        }
+      }
+
+      return new ResponseDto(true, 'No orders found', 200, response);
     }
 
     const orderList = DtoFactory.orderListDtoArray(orders);
 
-    return new ResponseDto(true, 'Orders retrieved successfully', 200, {
+    const response: any = {
       orders: orderList,
       total,
       page,
       limit,
       totalPages: Math.ceil(total / limit),
-    });
+    };
+
+    // Add cancellation stats if searching for "cancelled"
+    if (filters?.search) {
+      const searchTerms = Array.isArray(filters.search) ? filters.search : [filters.search];
+      if (searchTerms.some(term => term.toLowerCase().includes('cancelled'))) {
+        const cancelledCount = await this.getCancelledNonRefundedCount(organizationCode, storeId, filters);
+        const refundedCount = await this.getCancelledRefundedCount(organizationCode, storeId, filters);
+        response.cancellationStats = {
+          cancelledCount,
+          refundedCount,
+        };
+      }
+    }
+
+    return new ResponseDto(true, 'Orders retrieved successfully', 200, response);
   }
 
   async findOne(id: number) {
@@ -2103,5 +2133,119 @@ export class OrdersService {
     }
 
     return { start, end };
+  }
+
+  /**
+   * Get count of cancelled orders that are NOT refunded
+   */
+  async getCancelledNonRefundedCount(
+    organizationCode: string,
+    storeId?: number,
+    filters?: any,
+  ): Promise<number> {
+    const query = this.orderRepository
+      .createQueryBuilder('order')
+      .leftJoinAndSelect('order.invoices', 'invoice')
+      .where('order.status = :status', { status: 'cancelled' })
+      .andWhere('invoice.type = :invoiceType', { invoiceType: 'cancel' });
+
+    if (storeId) {
+      query.andWhere('order.storeId = :storeId', { storeId });
+    }
+
+    // Join with store to filter by organization code
+    query
+      .leftJoinAndSelect('order.store', 'store')
+      .andWhere('store.organization_code = :organizationCode', {
+        organizationCode,
+      });
+
+    // Exclude refunded orders
+    query.andWhere(
+      'invoice.payment_status NOT IN (:...refundedStatuses)',
+      { refundedStatuses: ['refunded', 'partially_refunded'] },
+    );
+
+    // Apply date range filter if provided
+    if (filters?.date_range) {
+      const { start, end } = this.getDateRange(filters.date_range);
+      query.andWhere('order.created_at BETWEEN :start AND :end', {
+        start,
+        end,
+      });
+    }
+
+    // Apply from_date and to_date filter if provided
+    if (filters?.from_date && filters?.to_date) {
+      const from = new Date(filters.from_date + 'T00:00:00Z');
+      const to = new Date(filters.to_date + 'T23:59:59Z');
+      query.andWhere('order.created_at BETWEEN :from AND :to', {
+        from,
+        to,
+      });
+    }
+
+    // Count distinct orders (since multiple invoices could exist)
+    const count = await query
+      .select('COUNT(DISTINCT order.id)', 'count')
+      .getRawOne();
+
+    return parseInt(count.count, 10) || 0;
+  }
+
+  /**
+   * Get count of cancelled orders that ARE refunded
+   */
+  async getCancelledRefundedCount(
+    organizationCode: string,
+    storeId?: number,
+    filters?: any,
+  ): Promise<number> {
+    const query = this.orderRepository
+      .createQueryBuilder('order')
+      .leftJoinAndSelect('order.invoices', 'invoice')
+      .where('order.status = :status', { status: 'cancelled' })
+      .andWhere('invoice.type = :invoiceType', { invoiceType: 'cancel' })
+      .andWhere(
+        'invoice.payment_status IN (:...refundedStatuses)',
+        { refundedStatuses: ['refunded', 'partially_refunded'] },
+      );
+
+    if (storeId) {
+      query.andWhere('order.storeId = :storeId', { storeId });
+    }
+
+    // Join with store to filter by organization code
+    query
+      .leftJoinAndSelect('order.store', 'store')
+      .andWhere('store.organization_code = :organizationCode', {
+        organizationCode,
+      });
+
+    // Apply date range filter if provided
+    if (filters?.date_range) {
+      const { start, end } = this.getDateRange(filters.date_range);
+      query.andWhere('order.created_at BETWEEN :start AND :end', {
+        start,
+        end,
+      });
+    }
+
+    // Apply from_date and to_date filter if provided
+    if (filters?.from_date && filters?.to_date) {
+      const from = new Date(filters.from_date + 'T00:00:00Z');
+      const to = new Date(filters.to_date + 'T23:59:59Z');
+      query.andWhere('order.created_at BETWEEN :from AND :to', {
+        from,
+        to,
+      });
+    }
+
+    // Count distinct orders (since multiple invoices could exist)
+    const count = await query
+      .select('COUNT(DISTINCT order.id)', 'count')
+      .getRawOne();
+
+    return parseInt(count.count, 10) || 0;
   }
 }
