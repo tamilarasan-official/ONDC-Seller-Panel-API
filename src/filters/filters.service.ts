@@ -70,7 +70,8 @@ export class FiltersService {
           filter.page,
           filter.limit,
           filter,
-          filter.store_id
+          filter.store_id,
+          orgCode
         );
 
         return new ResponseDto(true, 'Fetched successfully', 200, {
@@ -83,7 +84,8 @@ export class FiltersService {
           filter.limit,
           filter,
           filter.type,
-          filter.store_id
+          filter.store_id,
+          orgCode
         );
 
         return new ResponseDto(true, 'Fetched successfully', 200, {

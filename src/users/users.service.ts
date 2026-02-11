@@ -405,6 +405,50 @@ export class UsersService {
     }
   }
 
+  /**
+   * Retrieves a paginated list of users with role-based access control.
+   * 
+   * This method implements two distinct modes of operation:
+   * 
+   * 1. **Explicit Role Filter Mode** (when `roleId` is provided):
+   *    - Filters users by the specified role ID
+   *    - Any authenticated user can use this mode to filter by role
+   *    - **Exception**: If `roleId = 1` (Super Admin role), only Super Admin users can access it
+   *    - Works across all environments (role IDs are environment-specific)
+   * 
+   * 2. **Unfiltered List Mode** (when `roleId` is NOT provided):
+   *    - **Super Admin**: Sees all users in the organization (no restrictions)
+   *    - **Store Admin**: Sees only Store Users who belong to the same store(s) as the caller
+   *    - **Store User / Support Admin / Fleet Admin**: Returns empty list with message "No users mapped for this role"
+   *    - **Other roles**: Returns 403 Forbidden error
+   * 
+   * **Note**: The authenticated user's own details are always excluded from the results.
+   * 
+   * The method handles both role formats in JWT tokens:
+   * - Role IDs (numbers): Fetches role names from database
+   * - Role objects (with name property): Extracts role names directly
+   * 
+   * @param page - Page number for pagination (1-based)
+   * @param limit - Number of items per page
+   * @param user - Authenticated user object with roles (can be IDs or objects) and stores information
+   * @param orgCode - Organization code to filter users by organization
+   * @param search - Optional search keyword to filter by name, email, phone number, or status
+   * @param roleId - Optional role ID for explicit role-based filtering
+   * @returns ResponseDto containing:
+   *   - Success response with paginated user list (200)
+   *   - Error response if user has no roles (400)
+   *   - Error response if non-Super Admin tries to access without role_id (403)
+   * 
+   * @example
+   * // Super Admin calling without role_id - sees all users
+   * findAll(1, 10, superAdminUser, 'tazty', undefined, undefined)
+   * 
+   * // Non-Super Admin calling without role_id - returns 403 error
+   * findAll(1, 10, storeAdminUser, 'tazty', undefined, undefined)
+   * 
+   * // Any role calling with role_id - explicit filter by role
+   * findAll(1, 10, anyUser, 'tazty', undefined, 3) // Returns only users with role ID 3
+   */
   async findAll(
     page: number,
     limit: number,
@@ -413,6 +457,61 @@ export class UsersService {
     search?: string,
     roleId?: number,
   ) {
+    // Handle both role formats: numbers (IDs) from JWT tokens or objects (with name property)
+    const callerRoles = Array.isArray(user?.roles) ? user.roles : [];
+    
+    // Check if roles are numbers (IDs) or objects (with name property)
+    const roleIds: number[] = [];
+    const roleNamesFromObjects: string[] = [];
+    
+    callerRoles.forEach((role: any) => {
+      if (typeof role === 'number') {
+        roleIds.push(role);
+      } else if (role && typeof role === 'object' && 'name' in role) {
+        roleNamesFromObjects.push(String(role.name));
+      } else if (role && typeof role === 'object' && 'id' in role) {
+        roleIds.push(Number(role.id));
+      }
+    });
+
+    // If roles are provided as IDs, fetch role names from database
+    let callerRoleNames: string[] = [...roleNamesFromObjects];
+    if (roleIds.length > 0) {
+      const rolesFromDb = await this.roleRepository.find({
+        where: { id: In(roleIds) },
+        select: ['id', 'name'],
+      });
+      const namesFromDb = rolesFromDb.map((role) => role.name);
+      callerRoleNames = [...callerRoleNames, ...namesFromDb];
+    }
+
+    // Check if user has no roles
+    if (callerRoleNames.length === 0) {
+      return new ResponseDto(
+        false,
+        'No roles associated with current user',
+        400,
+      );
+    }
+
+    const isSuperAdmin = callerRoleNames.includes('Super Admin');
+    const isStoreAdmin = callerRoleNames.includes('Store Admin');
+    const isStoreUser = callerRoleNames.includes('Store User');
+    const isSupportAdmin = callerRoleNames.includes('Support Admin');
+    const isFleetAdmin = callerRoleNames.includes('Fleet Admin');
+
+    // If explicit role filter is provided
+    if (roleId) {
+      // If role_id=1 (Super Admin) is requested, only Super Admin can access it
+      if (roleId === 1 && !isSuperAdmin) {
+        return new ResponseDto(
+          false,
+          'Access denied. Only Super Admin can view users with Super Admin role.',
+          403,
+        );
+      }
+    }
+
     const query = this.userRepository
       .createQueryBuilder('user')
       .leftJoinAndSelect(
@@ -428,8 +527,81 @@ export class UsersService {
       .leftJoinAndSelect('user.roles', 'roles')
       .orderBy('user.id', 'DESC');
 
+    // Exclude the current user from the results
+    const currentUserId = user?.id;
+    if (currentUserId) {
+      query.andWhere('user.id != :currentUserId', { currentUserId });
+    }
+
+    // If explicit role filter is provided, apply the filter
     if (roleId) {
       query.andWhere('roles.id = :roleId', { roleId });
+    } else {
+      // No explicit role filter: apply role-based visibility rules
+      if (isSuperAdmin) {
+        // Super Admin: can see all users (no extra restrictions)
+      } else if (isStoreAdmin) {
+        // Store Admin: only Store Users who belong to the same store(s) as the caller
+        const callerId = user?.id;
+
+        if (!callerId) {
+          return new ResponseDto(
+            false,
+            'Current user information is incomplete',
+            400,
+          );
+        }
+
+        // Fetch store mappings for the current Store Admin
+        const userStores = await this.userStoreRepository.find({
+          where: { user: { id: callerId } },
+          relations: ['store'],
+        });
+
+        const storeIds = userStores
+          .map((us) => us.store?.id)
+          .filter((id): id is number => typeof id === 'number');
+
+        if (!storeIds.length) {
+          return new ResponseDto(
+            true,
+            'No stores mapped for this Store Admin',
+            200,
+            {
+              users: [],
+              total: 0,
+              page,
+              limit,
+              totalPages: 0,
+            },
+          );
+        }
+
+        // Restrict to Store Users of the same stores
+        query.andWhere('roles.name = :storeUserName', { storeUserName: 'Store User' });
+        query.andWhere('store.id IN (:...storeIds)', { storeIds });
+      } else if (isStoreUser || isSupportAdmin || isFleetAdmin) {
+        // These roles do not have any user list access
+        return new ResponseDto(
+          true,
+          'No users mapped for this role',
+          200,
+          {
+            users: [],
+            total: 0,
+            page,
+            limit,
+            totalPages: 0,
+          },
+        );
+      } else {
+        // Unknown/unsupported role combination
+        return new ResponseDto(
+          false,
+          'Current role is not allowed to list users',
+          403,
+        );
+      }
     }
 
     if (search) {
@@ -590,14 +762,14 @@ export class UsersService {
     console.log('email: ', email);
     console.log('orgCode: ', orgCode);
     const user = await this.userRepository
-    .createQueryBuilder('user')
-    .leftJoinAndSelect('user.roles', 'roles')
-    .leftJoinAndSelect('user.stores', 'userStores')
-    .leftJoinAndSelect('userStores.store', 'store', 'store.organization_code = :orgCode', { orgCode })
-    .where('user.email = :email', { email })
-    .orWhere('user.phone_number = :phone_number', { phone_number })
-    .getOne();
-    
+      .createQueryBuilder('user')
+      .leftJoinAndSelect('user.roles', 'roles')
+      .leftJoinAndSelect('user.stores', 'userStores')
+      .leftJoinAndSelect('userStores.store', 'store', 'store.organization_code = :orgCode', { orgCode })
+      .where('user.email = :email', { email })
+      .orWhere('user.phone_number = :phone_number', { phone_number })
+      .getOne();
+
     console.log('user: .......................find', user);
     if (!user) return null;
 

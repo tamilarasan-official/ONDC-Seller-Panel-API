@@ -53,6 +53,12 @@ export class Organization {
   @Column({ type: 'varchar', length: 255, nullable: false })
   date_format: string;
 
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  company_code: string | null;
+
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  bank_code: string | null;
+
   @Column({ type: 'varchar', length: 255, nullable: false })
   account_number: string;
 
