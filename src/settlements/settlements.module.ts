@@ -13,11 +13,22 @@ import { OrderSettlement } from './entities/order-settlement.entity';
 import { MailService } from 'src/shared/mail.service';
 import { SettlementSchedulerWorker } from './schedulers/settlement-scheduler.worker';
 import { AuthModule } from 'src/auth/auth.module';
+import { OrganizationModule } from 'src/organization/organization.module';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Settlement, Store, Order, Invoice, InvoiceItem, StoreSettlement, StoreSettlementDetail, OrderSettlement]),
+    TypeOrmModule.forFeature([
+      Settlement,
+      Store,
+      Order,
+      Invoice,
+      InvoiceItem,
+      StoreSettlement,
+      StoreSettlementDetail,
+      OrderSettlement,
+    ]),
     AuthModule,
+    OrganizationModule,
   ],
   controllers: [SettlementsController],
   providers: [SettlementsService, MailService, SettlementSchedulerWorker],

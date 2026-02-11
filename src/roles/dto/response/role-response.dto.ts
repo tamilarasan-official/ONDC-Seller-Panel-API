@@ -4,4 +4,8 @@ export class RoleResponseDto {
   description: string;
   status: boolean;
   permissions: object;
+  total_users?: number;
+  active_users?: number;
+  inactive_users?: number;
+  pending_users?: number;
 }

@@ -8,6 +8,6 @@ import { Organization } from './entities/organization.entity';
   imports: [TypeOrmModule.forFeature([Organization])],
   controllers: [OrganizationController],
   providers: [OrganizationService],
-  exports: [OrganizationService],
+  exports: [OrganizationService, TypeOrmModule],
 })
 export class OrganizationModule {}
