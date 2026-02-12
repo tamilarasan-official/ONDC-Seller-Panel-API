@@ -44,6 +44,11 @@ export class StoreAddressDto {
   @IsNotEmpty()
   phone_number: string;
 
+  @IsString()
+  @Length(10, 20)
+  @IsOptional()
+  alternative_phone_number?: string;
+
   @IsEmail()
   @IsNotEmpty()
   email: string;
@@ -109,6 +114,11 @@ export class RegisterStoreAddressDto {
   @Length(10, 20)
   @IsNotEmpty()
   phone_number: string;
+
+  @IsString()
+  @Length(10, 20)
+  @IsOptional()
+  alternative_phone_number?: string;
 
   @IsEmail()
   @IsNotEmpty()

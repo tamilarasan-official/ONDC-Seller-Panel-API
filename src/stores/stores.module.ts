@@ -16,6 +16,7 @@ import { MailService } from 'src/shared/mail.service';
 import { DataSource } from 'typeorm';
 import { StoreDeliveryCharge } from './entities/store-delivery-charge.entity';
 import { StoreDeliveryChargeType } from './entities/store-delivery-charge-type.entity';
+import { StorePaymentMethod } from './entities/store-payment-method.entity';
 import { UploadService } from 'src/shared/upload.service';
 import { UsersModule } from 'src/users/users.module';
 import { StoreConfigZone } from './entities/store-config-zone.entity';
@@ -66,6 +67,7 @@ import { MongooseModule } from '@nestjs/mongoose';
       StoreBankDetail,
       StoreDeliveryCharge,
       StoreDeliveryChargeType,
+      StorePaymentMethod,
       StoreConfigZone,
       StoreConfigZoneCity,
       Location,
