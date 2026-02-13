@@ -968,6 +968,17 @@ export class SettlementsService {
       // ✅ Update settlement totals to match order_settlement.net_payout
       s.settlement_amount = totalSettlementAmount;
       s.gross_amount = totalGrossAmount;
+
+      // ✅ Calculate grand_sub_total for this settlement: sum of all order.sub_total values (only orders with status="completed")
+      let grandSubTotal = 0;
+      s.details?.forEach(d => {
+        if (d.order?.sub_total && d.order?.status === 'completed') {
+          const subtotal = parseFloat(d.order.sub_total.toString() || '0');
+          grandSubTotal += subtotal;
+        }
+      });
+      // Add grand_sub_total to the settlement object
+      (s as any).grand_sub_total = parseFloat(grandSubTotal.toFixed(2));
     });
 
     return new ResponseDto(
