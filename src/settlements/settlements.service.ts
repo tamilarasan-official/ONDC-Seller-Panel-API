@@ -297,6 +297,7 @@ export class SettlementsService {
         'o.external_order_id AS external_order_id',
         'o.status AS order_status',
         'o.total_amount AS total_amount',
+        'o.total_gross_amount AS total_gross_amount',
         'o.sub_total AS sub_total',
         'o.tax_amount AS tax_amount',
         'o.payment_method AS payment_method',
@@ -357,6 +358,7 @@ export class SettlementsService {
         'o.order_code AS order_code',
         'o.external_order_id AS external_order_id',
         'o.total_amount AS total_amount',
+        'o.total_gross_amount AS total_gross_amount',
         'o.payment_method AS payment_method',
         'o."storeId" AS store_id',
         'o.shipping_charge AS shipping_charge',
@@ -508,6 +510,7 @@ export class SettlementsService {
       payment_method: string;
       created_at: Date;
       gross_amount: number;
+      total_gross_amount?: number; // ✅ Add total_gross_amount to response
       platform_fee?: number;
       platform_fee_tax?: number;
       delivery_fee_tax?: number;
@@ -526,6 +529,9 @@ export class SettlementsService {
       const amount = parseFloat(orderItem.total_amount || '0');
 
       if (!orderAggregationMap.has(orderId)) {
+        // Check if order is cancelled
+        const isCancelled = orderItem.order_status === 'cancelled';
+
         // Calculate breakdown for this order
         const breakdown = calculateBreakdown(orderItem);
 
@@ -542,6 +548,7 @@ export class SettlementsService {
         const platformFeeFromOrder = orderSettlement?.order?.platform_fee;
         const platformFeeTaxFromOrder = orderSettlement?.order?.platform_fee_tax;
         const deliveryFeeTaxFromOrder = orderSettlement?.order?.delivery_fee_tax;
+        const totalGrossAmountFromOrder = orderSettlement?.order?.total_gross_amount;
 
         const platformFee = (platformFeeFromOrder !== undefined && platformFeeFromOrder !== null)
           ? parseFloat(platformFeeFromOrder.toString())
@@ -552,6 +559,21 @@ export class SettlementsService {
         const deliveryFeeTax = (deliveryFeeTaxFromOrder !== undefined && deliveryFeeTaxFromOrder !== null)
           ? parseFloat(deliveryFeeTaxFromOrder.toString())
           : parseFloat(orderItem.delivery_fee_tax?.toString() || '0');
+
+        // ✅ Use order.total_gross_amount for gross amount (preferred from order relation, then query result, then fallback)
+        // For cancelled orders, still show total_gross_amount (not zero) - only net_payout should be zero
+        const orderGrossAmount = (totalGrossAmountFromOrder !== undefined && totalGrossAmountFromOrder !== null)
+          ? parseFloat(totalGrossAmountFromOrder.toString())
+          : parseFloat(orderItem.total_gross_amount?.toString() || '0') || 0;
+        let grossAmountForOrder = 0;
+        if (orderGrossAmount > 0) {
+          grossAmountForOrder = orderGrossAmount;
+        } else {
+          // Fallback to total_amount - tip_amount if total_gross_amount is not available
+          const totalOrderAmount = parseFloat(orderItem.total_amount?.toString() || '0') || 0;
+          const tipAmount = parseFloat(orderItem.tip_amount?.toString() || '0') || 0;
+          grossAmountForOrder = Math.max(0, totalOrderAmount - tipAmount);
+        }
 
         // Debug: Log first order to verify fields are present
         if (orderAggregationMap.size === 0) {
@@ -570,9 +592,16 @@ export class SettlementsService {
             platform_fee_tax_final: platformFeeTax,
             delivery_fee_tax_from_order_raw: deliveryFeeTaxFromOrder,
             delivery_fee_tax_final: deliveryFeeTax,
+            total_gross_amount_from_query: orderItem.total_gross_amount,
+            total_gross_amount_from_order: totalGrossAmountFromOrder,
+            gross_amount_final: grossAmountForOrder,
+            is_cancelled: isCancelled,
             order_keys: orderSettlement?.order ? Object.keys(orderSettlement.order) : []
           });
         }
+
+        // ✅ For cancelled orders, set net_payout to 0, otherwise use order_settlement value
+        const netPayout = isCancelled ? 0 : (orderSettlement ? parseFloat(orderSettlement.net_payout?.toString() || '0') : 0);
 
         orderAggregationMap.set(orderId, {
           source: 'order',
@@ -583,27 +612,50 @@ export class SettlementsService {
           status: orderItem.order_status,
           payment_method: orderItem.payment_method,
           created_at: orderItem.order_created_at,
-          gross_amount: 0,
+          gross_amount: 0, // Will be set below based on order status
+          total_gross_amount: grossAmountForOrder, // ✅ Include total_gross_amount in response
           platform_fee: platformFee,
           platform_fee_tax: platformFeeTax,
           delivery_fee_tax: deliveryFeeTax,
           breakdown: breakdown,
           order_settlement: orderSettlement ? {
-            commission_amount: parseFloat(orderSettlement.commission_amount?.toString() || '0'),
-            tax_amount: parseFloat(orderSettlement.tax_amount?.toString() || '0'),
-            net_payout: parseFloat(orderSettlement.net_payout?.toString() || '0'),
-            tcs_amount: parseFloat(orderSettlement.tcs_amount?.toString() || '0'),
-            gross: parseFloat(orderSettlement.gross?.toString() || '0'),
+            commission_amount: isCancelled ? 0 : parseFloat(orderSettlement.commission_amount?.toString() || '0'),
+            tax_amount: isCancelled ? 0 : parseFloat(orderSettlement.tax_amount?.toString() || '0'),
+            net_payout: netPayout, // ✅ Set to 0 for cancelled orders
+            tcs_amount: isCancelled ? 0 : parseFloat(orderSettlement.tcs_amount?.toString() || '0'),
+            gross: grossAmountForOrder, // ✅ Use order.total_gross_amount for gross (shows actual amount even for cancelled)
           } : null,
         });
       }
 
       const entry = orderAggregationMap.get(orderId)!;
       if (orderItem.order_status === 'completed') {
-        entry.gross_amount = amount;
+        // ✅ Use order.total_gross_amount instead of total_amount
+        const orderGrossAmount = parseFloat(orderItem.total_gross_amount?.toString() || '0') || 0;
+        if (orderGrossAmount > 0) {
+          entry.gross_amount = orderGrossAmount;
+        } else {
+          // Fallback to total_amount - tip_amount if total_gross_amount is not available
+          const totalOrderAmount = parseFloat(orderItem.total_amount?.toString() || '0') || 0;
+          const tipAmount = parseFloat(orderItem.tip_amount?.toString() || '0') || 0;
+          entry.gross_amount = Math.max(0, totalOrderAmount - tipAmount);
+        }
       } else if (orderItem.order_status === 'cancelled') {
-        // For cancelled orders, gross amount should be zero (no amount added to settlement)
-        entry.gross_amount = 0;
+        // ✅ For cancelled orders: show total_gross_amount for order amount, but net_payout should be zero
+        // Order amount (gross_amount) should still show the total_gross_amount
+        const orderGrossAmount = parseFloat(orderItem.total_gross_amount?.toString() || '0') || 0;
+        if (orderGrossAmount > 0) {
+          entry.gross_amount = orderGrossAmount;
+        } else {
+          // Fallback to total_amount - tip_amount if total_gross_amount is not available
+          const totalOrderAmount = parseFloat(orderItem.total_amount?.toString() || '0') || 0;
+          const tipAmount = parseFloat(orderItem.tip_amount?.toString() || '0') || 0;
+          entry.gross_amount = Math.max(0, totalOrderAmount - tipAmount);
+        }
+        // Only net_payout should be zero for cancelled orders
+        if (entry.order_settlement) {
+          entry.order_settlement.net_payout = 0;
+        }
       }
     }
 
@@ -612,11 +664,15 @@ export class SettlementsService {
       const invoiceAmount = parseFloat(invoiceItem.total_amount || '0');
 
       if (!orderAggregationMap.has(orderId)) {
+        // Get order_settlement record first to check order status
+        const orderSettlement = orderSettlementMap.get(orderId);
+        
+        // Check if order is cancelled (check both invoice status and order status from relation)
+        const isCancelled = invoiceItem.status === 'cancelled' || 
+                           orderSettlement?.order?.status === 'cancelled';
+
         // Calculate breakdown for this invoice order
         const breakdown = calculateBreakdown(invoiceItem);
-
-        // Get order_settlement record for this order (store settlement)
-        const orderSettlement = orderSettlementMap.get(orderId);
 
         // Get order_code and external_order_id from query result (invoiceItem) - these come directly from the orders table
         const orderCode = invoiceItem.order_code || orderSettlement?.order?.order_code;
@@ -626,6 +682,7 @@ export class SettlementsService {
         const platformFeeFromOrder = orderSettlement?.order?.platform_fee;
         const platformFeeTaxFromOrder = orderSettlement?.order?.platform_fee_tax;
         const deliveryFeeTaxFromOrder = orderSettlement?.order?.delivery_fee_tax;
+        const totalGrossAmountFromOrder = orderSettlement?.order?.total_gross_amount;
 
         const platformFee = (platformFeeFromOrder !== undefined && platformFeeFromOrder !== null)
           ? parseFloat(platformFeeFromOrder.toString())
@@ -637,6 +694,24 @@ export class SettlementsService {
           ? parseFloat(deliveryFeeTaxFromOrder.toString())
           : parseFloat(invoiceItem.delivery_fee_tax?.toString() || '0');
 
+        // ✅ Use order.total_gross_amount for gross amount (preferred from order relation, then query result, then fallback)
+        // For cancelled orders, still show total_gross_amount (not zero) - only net_payout should be zero
+        const orderGrossAmount = (totalGrossAmountFromOrder !== undefined && totalGrossAmountFromOrder !== null)
+          ? parseFloat(totalGrossAmountFromOrder.toString())
+          : parseFloat(invoiceItem.total_gross_amount?.toString() || '0') || 0;
+        let grossAmountForOrder = 0;
+        if (orderGrossAmount > 0) {
+          grossAmountForOrder = orderGrossAmount;
+        } else {
+          // Fallback to total_amount - tip_amount if total_gross_amount is not available
+          const totalOrderAmount = parseFloat(invoiceItem.total_amount?.toString() || '0') || 0;
+          const tipAmount = parseFloat(invoiceItem.tip_amount?.toString() || '0') || 0;
+          grossAmountForOrder = Math.max(0, totalOrderAmount - tipAmount);
+        }
+
+        // ✅ For cancelled orders, set net_payout to 0, otherwise use order_settlement value
+        const netPayout = isCancelled ? 0 : (orderSettlement ? parseFloat(orderSettlement.net_payout?.toString() || '0') : 0);
+
         orderAggregationMap.set(orderId, {
           source: 'invoice',
           order_id: orderId,
@@ -646,25 +721,52 @@ export class SettlementsService {
           status: invoiceItem.status,
           payment_method: invoiceItem.payment_method,
           created_at: invoiceItem.created_at,
-          gross_amount: 0,
+          gross_amount: 0, // Will be set below based on invoice status
+          total_gross_amount: grossAmountForOrder, // ✅ Include total_gross_amount in response
           platform_fee: platformFee,
           platform_fee_tax: platformFeeTax,
           delivery_fee_tax: deliveryFeeTax,
           breakdown: breakdown,
           order_settlement: orderSettlement ? {
-            commission_amount: parseFloat(orderSettlement.commission_amount?.toString() || '0'),
-            tax_amount: parseFloat(orderSettlement.tax_amount?.toString() || '0'),
-            net_payout: parseFloat(orderSettlement.net_payout?.toString() || '0'),
-            tcs_amount: parseFloat(orderSettlement.tcs_amount?.toString() || '0'),
-            gross: parseFloat(orderSettlement.gross?.toString() || '0'),
+            commission_amount: isCancelled ? 0 : parseFloat(orderSettlement.commission_amount?.toString() || '0'),
+            tax_amount: isCancelled ? 0 : parseFloat(orderSettlement.tax_amount?.toString() || '0'),
+            net_payout: netPayout, // ✅ Set to 0 for cancelled orders
+            tcs_amount: isCancelled ? 0 : parseFloat(orderSettlement.tcs_amount?.toString() || '0'),
+            gross: grossAmountForOrder, // ✅ Use order.total_gross_amount for gross (shows actual amount even for cancelled)
           } : null,
         });
       }
 
       const entry = orderAggregationMap.get(orderId)!;
+      const orderSettlement = orderSettlementMap.get(orderId);
 
-      if (invoiceItem.status === 'rejected') {
-        entry.gross_amount = invoiceAmount;
+      // Check if order is cancelled
+      const isCancelled = invoiceItem.status === 'cancelled' || 
+                         orderSettlement?.order?.status === 'cancelled';
+
+      if (isCancelled) {
+        // ✅ For cancelled orders: show total_gross_amount for order amount, but net_payout should be zero
+        // Order amount (gross_amount) should still show the total_gross_amount
+        const orderGrossAmount = parseFloat(invoiceItem.total_gross_amount?.toString() || '0') || 0;
+        if (orderGrossAmount > 0) {
+          entry.gross_amount = orderGrossAmount;
+        } else {
+          // Fallback to total_amount if total_gross_amount is not available
+          entry.gross_amount = invoiceAmount;
+        }
+        // Only net_payout should be zero for cancelled orders
+        if (entry.order_settlement) {
+          entry.order_settlement.net_payout = 0;
+        }
+      } else if (invoiceItem.status === 'rejected') {
+        // ✅ Use order.total_gross_amount instead of total_amount
+        const orderGrossAmount = parseFloat(invoiceItem.total_gross_amount?.toString() || '0') || 0;
+        if (orderGrossAmount > 0) {
+          entry.gross_amount = orderGrossAmount;
+        } else {
+          // Fallback to total_amount if total_gross_amount is not available
+          entry.gross_amount = invoiceAmount;
+        }
       } else if (
         invoiceItem.status === 'return-delivered' ||
         invoiceItem.status === 'liquidated'
@@ -672,7 +774,14 @@ export class SettlementsService {
         for (const [orderId, adjustment] of returnAdjustments.entries()) {
           if (orderAggregationMap.has(orderId)) {
             const entry = orderAggregationMap.get(orderId)!;
-            entry.gross_amount = invoiceItem.total_amount - adjustment;
+            // ✅ Use order.total_gross_amount instead of total_amount
+            const orderGrossAmount = parseFloat(invoiceItem.total_gross_amount?.toString() || '0') || 0;
+            if (orderGrossAmount > 0) {
+              entry.gross_amount = orderGrossAmount - adjustment;
+            } else {
+              // Fallback to total_amount - adjustment if total_gross_amount is not available
+              entry.gross_amount = invoiceItem.total_amount - adjustment;
+            }
           }
         }
       }
@@ -684,6 +793,21 @@ export class SettlementsService {
     if (settlements.length > 0) {
       console.log('🔍 First settlement (full):', JSON.stringify(settlements[0], null, 2));
       console.log('✅ First settlement has breakdown?', !!settlements[0]?.breakdown);
+      // Debug cancelled orders
+      const cancelledOrders = settlements.filter(s => s.status === 'cancelled');
+      if (cancelledOrders.length > 0) {
+        console.log('🚫 Cancelled orders found:', cancelledOrders.length);
+        cancelledOrders.forEach((order, idx) => {
+          console.log(`🚫 Cancelled order ${idx + 1}:`, {
+            order_id: order.order_id,
+            order_code: order.order_code,
+            gross_amount: order.gross_amount,
+            total_gross_amount: order.total_gross_amount,
+            net_payout: order.order_settlement?.net_payout,
+            status: order.status
+          });
+        });
+      }
     }
 
     return new ResponseDto(
@@ -714,13 +838,26 @@ export class SettlementsService {
     }
 
     if (status) {
-      queryBuilder.andWhere('ss.settlement_status = :status', { status });
+      // Use LOWER() for case-insensitive comparison to handle any case variations
+      queryBuilder.andWhere('LOWER(ss.settlement_status) = LOWER(:status)', { status });
     }
+
+    // Debug logging
+    console.log(`🔍 getStoreSettlements - storeId: ${storeId}, status: ${status}, page: ${page}, limit: ${limit}`);
+    const sql = queryBuilder.getSql();
+    const params = queryBuilder.getParameters();
+    console.log(`🔍 SQL Query: ${sql}`);
+    console.log(`🔍 Parameters: ${JSON.stringify(params)}`);
 
     const [settlements, total] = await queryBuilder
       .skip((page - 1) * limit)
       .take(limit)
       .getManyAndCount();
+
+    console.log(`🔍 Found ${settlements.length} settlements (total: ${total})`);
+    if (settlements.length > 0) {
+      console.log(`🔍 Settlement statuses: ${settlements.map(s => s.settlement_status).join(', ')}`);
+    }
 
     // ✅ NEW: Fetch order_settlement records for all orders in settlements
     const allOrderIds: number[] = [];
@@ -745,6 +882,7 @@ export class SettlementsService {
 
     // ✅ Attach order_settlement to each detail and update settle_amount
     settlements.forEach(s => {
+      const isDraft = (s.settlement_status || '').toLowerCase() === 'draft';
       let totalSettlementAmount = 0;
       let totalGrossAmount = 0;
 
@@ -758,11 +896,17 @@ export class SettlementsService {
             // Update settle_amount in the detail object (for API response)
             d.settle_amount = correctSettleAmount;
 
-            // ✅ Match Invoice: Calculate Product Value (Tax Excluded) for gross
-            // This matches the invoice calculation where Gross = productSubtotal
-            const productSubtotal = parseFloat(d.order.sub_total?.toString() || '0');
-            const productGst = parseFloat(d.order.tax_amount?.toString() || '0');
-            const productValueTaxExcluded = productSubtotal; // Product Value (Tax Excluded)
+            // ✅ Use order.total_gross_amount for order amount and gross amount
+            // If total_gross_amount is not available, fallback to total_amount - tip_amount
+            const orderGrossAmount = parseFloat(d.order.total_gross_amount?.toString() || '0') || 0;
+            let grossAmountForOrder = 0;
+            if (orderGrossAmount > 0) {
+              grossAmountForOrder = orderGrossAmount;
+            } else {
+              const totalOrderAmount = parseFloat(d.order.total_amount?.toString() || '0') || 0;
+              const tipAmount = parseFloat(d.order.tip_amount?.toString() || '0') || 0;
+              grossAmountForOrder = Math.max(0, totalOrderAmount - tipAmount);
+            }
 
             // Attach full order_settlement for reference with invoice-matching values
             (d as any).order_settlement = {
@@ -770,16 +914,52 @@ export class SettlementsService {
               commission_amount: parseFloat(os.commission_amount?.toString() || '0'),
               tax_amount: parseFloat(os.tax_amount?.toString() || '0'),
               tcs_amount: parseFloat(os.tcs_amount?.toString() || '0'),
-              gross: productValueTaxExcluded, // ✅ Product Value (Tax Excluded) - matches invoice
+              gross: grossAmountForOrder, // ✅ Use order.total_gross_amount for gross amount
               gross_original: parseFloat(os.gross?.toString() || '0'), // Keep original for reference
             };
 
-            // Recalculate totals (excluding cancelled orders)
-            // ✅ Match Invoice: Use Product Value (Tax Excluded) for gross_amount
-            if (d.order.status !== 'cancelled') {
-              // Use Product Value (Tax Excluded) = sub_total for gross_amount (matches invoice)
-              totalGrossAmount += productValueTaxExcluded;
+            // Recalculate totals
+            // ✅ For drafts:
+            //    - Gross Amount should always reflect order.total_gross_amount (even for cancelled orders)
+            //    - Net payout for cancelled orders should be 0 (handled when computing settle_amount)
+            // ✅ For non-drafts:
+            //    - Exclude cancelled orders entirely from both gross and settlement totals
+            if (d.order.status === 'cancelled') {
+              if (isDraft) {
+                // Include gross for draft view, but do not add to settlement amount
+                totalGrossAmount += grossAmountForOrder;
+              }
+            } else {
+              totalGrossAmount += grossAmountForOrder;
               totalSettlementAmount += correctSettleAmount;
+            }
+          } else {
+            // Fallback: If order_settlement doesn't exist, still calculate gross amount using order.total_gross_amount
+            const orderGrossAmount = parseFloat(d.order.total_gross_amount?.toString() || '0') || 0;
+            let grossAmountForOrder = 0;
+            if (orderGrossAmount > 0) {
+              grossAmountForOrder = orderGrossAmount;
+            } else {
+              const totalOrderAmount = parseFloat(d.order.total_amount?.toString() || '0') || 0;
+              const tipAmount = parseFloat(d.order.tip_amount?.toString() || '0') || 0;
+              grossAmountForOrder = Math.max(0, totalOrderAmount - tipAmount);
+            }
+
+            // Attach order_settlement with gross amount even if order_settlement doesn't exist
+            (d as any).order_settlement = {
+              gross: grossAmountForOrder, // ✅ Use order.total_gross_amount for gross amount
+            };
+
+            // Recalculate totals
+            if (d.order.status === 'cancelled') {
+              if (isDraft) {
+                // Include gross for draft view, but do not add to settlement amount
+                totalGrossAmount += grossAmountForOrder;
+              }
+            } else {
+              totalGrossAmount += grossAmountForOrder;
+              // Use settle_amount from detail if available
+              totalSettlementAmount += parseFloat(d.settle_amount?.toString() || '0');
             }
           }
         }
@@ -928,8 +1108,16 @@ export class SettlementsService {
         throw new NotFoundException(`Missing data for order ${d.orderId}`);
       }
 
-      const orderAmount = Number(order.total_amount) || 0;
-      const tipAmount = Number(order.tip_amount) || 0;
+      // ✅ Use order.total_gross_amount for gross amount (if available), otherwise fallback to total_amount - tip_amount
+      const orderGrossAmount = Number(order.total_gross_amount) || 0;
+      let grossAmountForOrder = 0;
+      if (orderGrossAmount > 0) {
+        grossAmountForOrder = orderGrossAmount;
+      } else {
+        const totalOrderAmount = Number(order.total_amount) || 0;
+        const tipAmount = Number(order.tip_amount) || 0;
+        grossAmountForOrder = Math.max(0, totalOrderAmount - tipAmount);
+      }
 
       // ✅ Option 1: Use order_settlement.net_payout as source of truth (preserves historical accuracy)
       // This ensures consistency with what was calculated at order creation time
@@ -941,8 +1129,8 @@ export class SettlementsService {
         totalGross += 0;
         totalSettlement += 0;
       } else {
-        // Gross amount = order.total_amount (from order table)
-        totalGross += orderAmount;
+        // ✅ Gross amount = order.total_gross_amount (from order table)
+        totalGross += grossAmountForOrder;
         totalSettlement += settleAmount;
       }
 
@@ -1148,8 +1336,16 @@ export class SettlementsService {
         throw new NotFoundException(`Missing data for order ${d.orderId}`);
       }
 
-      const orderAmount = Number(order.total_amount) || 0;
-      const tipAmount = Number(order.tip_amount) || 0;
+      // ✅ Use order.total_gross_amount for gross amount (if available), otherwise fallback to total_amount - tip_amount
+      const orderGrossAmount = Number(order.total_gross_amount) || 0;
+      let grossAmountForOrder = 0;
+      if (orderGrossAmount > 0) {
+        grossAmountForOrder = orderGrossAmount;
+      } else {
+        const totalOrderAmount = Number(order.total_amount) || 0;
+        const tipAmount = Number(order.tip_amount) || 0;
+        grossAmountForOrder = Math.max(0, totalOrderAmount - tipAmount);
+      }
 
       // ✅ Option 1: Use order_settlement.net_payout as source of truth (preserves historical accuracy)
       // This ensures consistency with what was calculated at order creation time
@@ -1161,8 +1357,8 @@ export class SettlementsService {
         totalGross += 0;
         totalSettlement += 0;
       } else {
-        // Gross amount = order.total_amount (from order table)
-        totalGross += orderAmount;
+        // ✅ Gross amount = order.total_gross_amount (from order table)
+        totalGross += grossAmountForOrder;
         totalSettlement += settleAmount;
       }
 
@@ -1446,31 +1642,49 @@ export class SettlementsService {
 
           const recipientEmail = store.address?.email || store.owner_email || 'support@valardigital.in';
 
+          // ✅ Calculate Product Value from order.subtotal
+          let calculatedProductValue = 0;
+          const isDraft = (fullSettlement.settlement_status || '').toLowerCase() === 'draft';
+          
+          if (fullSettlement.details && fullSettlement.details.length > 0) {
+            fullSettlement.details.forEach((detail: any) => {
+              const order = detail.order;
+              if (!order) return;
+
+              // For draft settlements, include cancelled orders' subtotal
+              // For non-draft settlements, exclude cancelled orders
+              if (!isDraft && order.status === 'cancelled') {
+                return;
+              }
+
+              // Use order.sub_total for Product Value
+              const orderSubtotal = parseFloat(order.sub_total?.toString() || '0') || 0;
+              calculatedProductValue += orderSubtotal;
+            });
+          } else {
+            // Fallback: calculate from stored gross_amount if details are not available
+            // This is a fallback, ideally we should have details
+            calculatedProductValue = parseFloat(fullSettlement.gross_amount?.toString() || '0') || 0;
+          }
 
           const settlementDetails = {
             orgCode: store.organization_code || 'valar',
             storeName: store.name || store.display_name || 'Store',
-            settlementId: fullSettlement.id,
-            settlementReferenceId: fullSettlement.settlement_reference_id || `SN${String(fullSettlement.id).padStart(3, '0')}`,
+            settlementId: fullSettlement.settlement_id || fullSettlement.id.toString(), // Use new settlement_id format
+            settlementReferenceId: fullSettlement.settlement_reference_id || fullSettlement.settlement_id || `SN${String(fullSettlement.id).padStart(3, '0')}`,
             settlementDate,
             paymentMode: fullSettlement.payment_mode || 'NEFT',
             orderCount,
-            grossAmount: parseFloat(fullSettlement.gross_amount?.toString() || '0').toFixed(2),
+            grossAmount: calculatedProductValue.toFixed(2), // Product Value (will be renamed in template)
             settlementAmount: parseFloat(fullSettlement.settlement_amount?.toString() || '0').toFixed(2),
           };
 
-          // Send email with attachments (PDF and Excel)
+          // Send email with attachments (PDF only, no Excel)
           const attachments: Array<{ filename: string; path: string }> = [];
           if (pdfPath) {
             attachments.push({
               filename: `settlement-invoice-${fullSettlement.id}.pdf`,
               path: pdfPath,
-            });
-          }
-          if (excelPath) {
-            attachments.push({
-              filename: `settlement-report-${fullSettlement.id}.xlsx`,
-              path: excelPath,
             });
           }
           await this.mailService.settlementNotification(
