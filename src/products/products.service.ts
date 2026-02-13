@@ -1770,6 +1770,12 @@ export class ProductsService {
       }),
     );
 
+    this.syncMenuToOndcSafe(product?.store?.id).catch((err) => {
+        this.logger.error(
+          `ONDC sync failed for store ${product?.store?.id}: ${err.message}`,
+        );
+    });
+
     return new ResponseDto(true, 'Product addons created successfully', 201);
   }
 
@@ -1790,6 +1796,12 @@ export class ProductsService {
     productAddon.is_deleted = true;
     await this.productAddonRepository.save(productAddon);
 
+    this.syncMenuToOndcSafe(productAddon?.product?.store?.id).catch((err) => {
+        this.logger.error(
+          `ONDC sync failed for store ${productAddon?.product?.store?.id}: ${err.message}`,
+        );
+    });
+
     return new ResponseDto(true, 'Product addon deleted successfully', 200);
   }
 
@@ -1807,6 +1819,12 @@ export class ProductsService {
     }
 
     await this.productImageRepository.remove(productImage);
+
+    this.syncMenuToOndcSafe(productImage?.product?.store?.id).catch((err) => {
+        this.logger.error(
+          `ONDC sync failed for store ${productImage?.product?.store?.id}: ${err.message}`,
+        );
+    });
 
     return new ResponseDto(true, 'Product image deleted successfully', 200);
   }
