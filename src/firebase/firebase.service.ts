@@ -56,8 +56,8 @@ export class FirebaseService {
           },
           payload: {
             aps: {
-              contentAvailable: true, // Wake app from killed state
-              sound: 'notification.mp3', // Custom sound file
+              'content-available': 1, // Wake app from killed state
+              sound: 'notification.wav', // Custom sound file
               badge: 1,
               alert: {
                 title: payload.title,
@@ -122,8 +122,8 @@ export class FirebaseService {
           },
           payload: {
             aps: {
-              contentAvailable: true, // Wake app from killed state
-              sound: 'notification.mp3', // Custom sound file
+              'content-available': 1, // Wake app from killed state
+              sound: 'notification.wav', // Custom sound file
               badge: 1,
               alert: {
                 title: payload.title,
@@ -159,7 +159,7 @@ export class FirebaseService {
       };
 
       const response = await admin.messaging().sendEachForMulticast(message);
-      
+
       const invalidTokens: string[] = [];
 
       // Identify invalid tokens for cleanup
@@ -168,7 +168,7 @@ export class FirebaseService {
           if (!resp.success) {
             const errorCode = resp.error?.code;
             const token = tokens[idx];
-            
+
             // Check for invalid token error codes
             if (
               errorCode === 'messaging/invalid-registration-token' ||
@@ -247,8 +247,8 @@ export class FirebaseService {
           },
           payload: {
             aps: {
-              contentAvailable: true, // Wake app from killed state
-              sound: 'notification.mp3', // Custom sound file
+              'content-available': 1, // Wake app from killed state
+              sound: 'notification.wav', // Custom sound file
               badge: 1,
               alert: {
                 title: payload.title,
