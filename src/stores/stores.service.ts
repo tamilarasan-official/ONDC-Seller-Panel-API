@@ -2383,6 +2383,7 @@ export class StoresService {
         support_phone_number,
         support_email,
         support_available_hours,
+        show_unpaid_orders: false,
       },
     );
   }
