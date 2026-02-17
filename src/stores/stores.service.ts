@@ -4,6 +4,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { CreateStoreDto, RegisterStoreDto } from './dto/create-store.dto';
 import { UpdateStoreDto } from './dto/update-store.dto';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -115,6 +116,7 @@ export class StoresService {
     @InjectRepository(Organization)
     private readonly organizationRepository: Repository<Organization>,
     private readonly ondcService: OndcService,
+    private readonly configService: ConfigService,
   ) { }
 
   async create(
@@ -2383,7 +2385,7 @@ export class StoresService {
         support_phone_number,
         support_email,
         support_available_hours,
-        show_unpaid_orders: false,
+        show_unpaid_orders: this.configService.get<boolean>('SHOW_UNPAID_ORDERS', false),
       },
     );
   }
