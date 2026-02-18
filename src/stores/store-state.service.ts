@@ -31,7 +31,7 @@ import {
   DEFAULT_TTL_SECONDS,
 } from './constants/store-state.constants';
 import { ResponseDto } from 'src/shared/response.dto';
-import { format, startOfDay, addDays } from 'date-fns';
+import { addDays } from 'date-fns';
 import { formatInTimeZone } from 'date-fns-tz';
 
 const IST_TIMEZONE = 'Asia/Kolkata';
@@ -121,6 +121,36 @@ export class StoreStateService {
       this.logger.warn(`Failed to parse store timing for store ${storeId}: ${error.message}`);
       return false;
     }
+  }
+
+  /**
+   * Get today's schedule status for a store (holiday and available day in IST).
+   * Used to validate override: do not allow OPEN override on holiday or when store is closed today.
+   */
+  private async getTodayScheduleStatus(
+    storeId: number,
+    at: Date,
+  ): Promise<{ isHoliday: boolean; isAvailableDay: boolean }> {
+    const store = await this.storeRepository.findOne({
+      where: { id: storeId },
+      relations: ['timing', 'availableDays', 'holidays'],
+    });
+    const istDateStr = formatInTimeZone(at, IST_TIMEZONE, 'yyyy-MM-dd');
+    const [istYear, istMonth, istDay] = istDateStr.split('-').map(Number);
+    const dayOfWeek = new Date(istYear, istMonth - 1, istDay).getDay();
+
+    if (!store) {
+      return { isHoliday: false, isAvailableDay: false };
+    }
+
+    const isHoliday = (store.holidays || []).some((holiday) => {
+      const holidayDateStr = formatInTimeZone(new Date(holiday.date), IST_TIMEZONE, 'yyyy-MM-dd');
+      return holidayDateStr === istDateStr;
+    });
+
+    const isAvailableDay = (store.availableDays || []).some((ad) => ad.day === dayOfWeek);
+
+    return { isHoliday, isAvailableDay };
   }
 
   /**
@@ -333,6 +363,18 @@ export class StoreStateService {
       }
 
       const now = new Date();
+
+      if (dto.state === 'ONLINE') {
+        const { isHoliday, isAvailableDay } = await this.getTodayScheduleStatus(storeId, now);
+        if (isHoliday) {
+          throw new BadRequestException('Store is on holiday.');
+        }
+        if (!isAvailableDay) {
+          throw new BadRequestException('Store is closed today.');
+        }
+      }
+
+      // Override expiry is for today only, capped at store closing time (never exceed it)
       let expiresAt: Date;
       let ttlSeconds: number;
 
@@ -353,6 +395,12 @@ export class StoreStateService {
         if (dto.state === 'ONLINE') {
           const todayClosingTime = await this.getTodayClosingTime(storeId, now);
           if (todayClosingTime && expiresAt > todayClosingTime) {
+            expiresAt = todayClosingTime;
+            ttlSeconds = Math.floor((todayClosingTime.getTime() - now.getTime()) / 1000);
+          }
+        } else if (dto.state === 'OFFLINE') {
+          const todayClosingTime = await this.getTodayClosingTime(storeId, now);
+          if (todayClosingTime && todayClosingTime > now && expiresAt > todayClosingTime) {
             expiresAt = todayClosingTime;
             ttlSeconds = Math.floor((todayClosingTime.getTime() - now.getTime()) / 1000);
           }
