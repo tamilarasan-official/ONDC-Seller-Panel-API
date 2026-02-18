@@ -822,7 +822,8 @@ export class SettlementsService {
     storeId?: number,
     status?: string,
     page: number = 1,
-    limit: number = 10
+    limit: number = 10,
+    includeVoided: boolean = false
   ) {
     const queryBuilder = this.storeSettlementRepository
       .createQueryBuilder('ss')
@@ -839,17 +840,17 @@ export class SettlementsService {
 
     if (status && status.toLowerCase() !== 'all') {
       const statusLower = status.toLowerCase();
-      // For Settlement Drafts: include voided settlements when filtering by "draft" or "invoiced"
-      if (statusLower === 'draft' || statusLower === 'invoiced') {
-        queryBuilder.andWhere(
-          '(LOWER(ss.settlement_status) = LOWER(:status) OR LOWER(ss.settlement_status) = LOWER(:voidedStatus))',
-          { status, voidedStatus: 'voided' }
-        );
-      } else if (statusLower === 'voided') {
-        // Show only voided when explicitly filtering by voided
-        queryBuilder.andWhere('LOWER(ss.settlement_status) = LOWER(:status)', { status });
+      if (statusLower === 'voided') {
+        // Show voided only when explicitly filtering by voided AND includeVoided is true (for Settlement Drafts)
+        // For Recent Settlements (includeVoided=false), voided will never show even if status="voided"
+        if (includeVoided) {
+          queryBuilder.andWhere('LOWER(ss.settlement_status) = LOWER(:status)', { status });
+        } else {
+          // If includeVoided is false, return empty results when filtering by voided (for Recent Settlements)
+          queryBuilder.andWhere('1 = 0'); // Always false condition
+        }
       } else {
-        // For other statuses (settled, etc.), show only that status and exclude voided
+        // For all other statuses (draft, invoiced, settled, etc.), show only that status (exclude voided)
         queryBuilder.andWhere('LOWER(ss.settlement_status) = LOWER(:status)', { status });
       }
     } else {

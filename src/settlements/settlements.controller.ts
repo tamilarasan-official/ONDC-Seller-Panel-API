@@ -62,6 +62,7 @@ export class SettlementsController {
     @Query('status') status?: string,
     @Query('page') page: number = 1,
     @Query('limit') limit: number = 10,
+    @Query('include_voided') include_voided?: string,
     @Req() req?: any,
   ) {
     // Multi-store settlements (no store_id) are Super Admin only
@@ -70,7 +71,8 @@ export class SettlementsController {
     }
 
     const parsedStoreId = store_id ? Number(store_id) : undefined;
-    return this.settlementsService.getStoreSettlements(parsedStoreId, status, page, limit);
+    const includeVoided = include_voided === 'true' || include_voided === '1';
+    return this.settlementsService.getStoreSettlements(parsedStoreId, status, page, limit, includeVoided);
   }
 
   @UseGuards(JwtAuthGuard)

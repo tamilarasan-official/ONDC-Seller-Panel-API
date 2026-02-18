@@ -68,7 +68,7 @@ export class FirebaseService {
         },
         // Android configuration
         android: {
-          priority: 'high', // High priority - wake app from killed state
+          priority: 'high' as const, // High priority - wake app from killed state
           notification: {
             sound: 'default',
             channelId: 'default',
@@ -134,7 +134,7 @@ export class FirebaseService {
         },
         // Android configuration
         android: {
-          priority: 'high', // High priority - wake app from killed state
+          priority: 'high' as const, // High priority - wake app from killed state
           notification: {
             sound: 'default',
             channelId: 'default',
@@ -259,7 +259,7 @@ export class FirebaseService {
         },
         // Android configuration
         android: {
-          priority: 'high', // High priority - wake app from killed state
+          priority: 'high' as const, // High priority - wake app from killed state
           notification: {
             sound: 'default',
             channelId: 'default',
