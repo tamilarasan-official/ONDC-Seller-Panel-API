@@ -151,7 +151,7 @@ export class AuthService {
 
     const otpVerificationResult = await this.otpService.verifyOtp({
       phone_number: loginWithOtpDto.phone_number,
-      email: loginWithOtpDto.email,
+      email: loginWithOtpDto.email?.toLowerCase(),
       otp: loginWithOtpDto.otp,
       purpose: OtpPurpose.LOGIN,
     });
@@ -166,7 +166,7 @@ export class AuthService {
 
     const user = await this.usersService.findByEmailOrMobile(
       orgCode,
-      loginWithOtpDto.email,
+      loginWithOtpDto.email?.toLowerCase(),
       loginWithOtpDto.phone_number,
     );
 
