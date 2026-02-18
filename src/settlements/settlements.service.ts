@@ -837,9 +837,25 @@ export class SettlementsService {
       queryBuilder.andWhere('ss.storeId = :storeId', { storeId });
     }
 
-    if (status) {
-      // Use LOWER() for case-insensitive comparison to handle any case variations
-      queryBuilder.andWhere('LOWER(ss.settlement_status) = LOWER(:status)', { status });
+    if (status && status.toLowerCase() !== 'all') {
+      const statusLower = status.toLowerCase();
+      // For Settlement Drafts: include voided settlements when filtering by "draft" or "invoiced"
+      if (statusLower === 'draft' || statusLower === 'invoiced') {
+        queryBuilder.andWhere(
+          '(LOWER(ss.settlement_status) = LOWER(:status) OR LOWER(ss.settlement_status) = LOWER(:voidedStatus))',
+          { status, voidedStatus: 'voided' }
+        );
+      } else if (statusLower === 'voided') {
+        // Show only voided when explicitly filtering by voided
+        queryBuilder.andWhere('LOWER(ss.settlement_status) = LOWER(:status)', { status });
+      } else {
+        // For other statuses (settled, etc.), show only that status and exclude voided
+        queryBuilder.andWhere('LOWER(ss.settlement_status) = LOWER(:status)', { status });
+      }
+    } else {
+      // When no status filter is provided (undefined) or status is "all", exclude voided settlements
+      // This ensures voided settlements don't appear in recent settlements or mobile apps
+      queryBuilder.andWhere('LOWER(ss.settlement_status) != LOWER(:voidedStatus)', { voidedStatus: 'voided' });
     }
 
     // Debug logging
