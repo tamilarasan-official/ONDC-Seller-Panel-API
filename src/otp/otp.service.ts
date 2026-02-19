@@ -58,7 +58,7 @@ export class OtpService {
         } else {
           const existingUser = await this.userRepository.findOne({
             where: [
-              { email: email },
+              { email: email?.toLowerCase() },
               { phone_number: phone_number },
               { status: In(['active', 'inactive']) }
             ],
@@ -78,7 +78,7 @@ export class OtpService {
         // qb.where('user.status = :status', { status: 'active' });
 
         if (email) {
-          qb.andWhere('LOWER(user.email) = LOWER(:email)', { email });
+          qb.andWhere('LOWER(user.email) = LOWER(:email)', { email: email?.toLowerCase() });
         }
 
         if (cleanPhoneNumber) {
@@ -102,7 +102,7 @@ export class OtpService {
           query.phone_number = cleanPhoneNumber;
         }
         if (email) {
-          query.email = email;
+          query.email = email?.toLowerCase();
         }
 
         const otpRecord = await this.otpRepository.find({
@@ -119,7 +119,7 @@ export class OtpService {
             success: false,
             message: 'OTP multiple retries exceeded',
             phone_number: cleanPhoneNumber,
-            email: email,
+            email: email?.toLowerCase(),
             timestamp: new Date(),
             expires_in_minutes: 0,
           };
@@ -136,7 +136,7 @@ export class OtpService {
           query.phone_number = cleanPhoneNumber;
         }
         if (email) {
-          query.email = email;
+          query.email = email?.toLowerCase();
         }
 
         const otpRecord = await this.otpRepository.find({
@@ -152,7 +152,7 @@ export class OtpService {
             success: false,
             message: 'OTP multiple retries exceeded',
             phone_number: cleanPhoneNumber,
-            email: email,
+            email: email?.toLowerCase(),
             timestamp: new Date(),
             expires_in_minutes: 0,
           };
@@ -181,18 +181,18 @@ export class OtpService {
       } else if (email) {
         // Send appropriate email based on purpose
         if (purpose === OtpPurpose.PASSWORD_RESET) {
-          await this.mailService.forgotPassword(email, {
+          await this.mailService.forgotPassword(email?.toLowerCase(), {
             otp,
             userName: user?.name, // fetch from DB
           });
         } else {
           // For LOGIN and REGISTRATION, use loginOtp template
-          await this.mailService.loginOtp(email, {
+          await this.mailService.loginOtp(email?.toLowerCase(), {
             otp,
             userName: user?.name, // fetch from DB
           });
         }
-        await this.storeOtp('', email, otp, purpose, expiresAt);
+        await this.storeOtp('', email?.toLowerCase(), otp, purpose, expiresAt);
       } else {
         throw new BadRequestException(
           `Please provide a phone number or email`,
@@ -267,7 +267,7 @@ export class OtpService {
 
       // Normalize email - trim whitespace and check if it's a non-empty string
       const normalizedEmail = email && typeof email === 'string' && email.trim() ? email.trim() : undefined;
-
+      console.log('normalizedEmail: ', normalizedEmail);
       // Clean phone number
       const cleanPhoneNumber = phone_number ? this.cleanPhoneNumber(phone_number) : undefined;
 
@@ -287,7 +287,7 @@ export class OtpService {
       } else if (normalizedEmail) {
         otpRecord = await this.otpRepository.findOne({
           where: {
-            email: normalizedEmail,
+            email: normalizedEmail?.toLowerCase(),
             purpose: purpose,
             is_verified: false,
           },
@@ -302,6 +302,8 @@ export class OtpService {
         );
       }
 
+      console.log('otpRecord: ', JSON.stringify(otpRecord));
+
       if (!otpRecord) {
         return {
           success: false,
@@ -312,7 +314,6 @@ export class OtpService {
           timestamp: new Date(),
         };
       }
-
       // Check if OTP is expired
       if (otpRecord.expires_at < new Date()) {
         return {

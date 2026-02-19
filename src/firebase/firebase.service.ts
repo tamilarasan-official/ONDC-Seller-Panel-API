@@ -49,9 +49,36 @@ export class FirebaseService {
           body: payload.body,
         },
         data: payload.data || {},
+        // APNS configuration for iOS React Native apps
+        apns: {
+          headers: {
+            'apns-priority': '10', // High priority - wake app from killed state
+          },
+          payload: {
+            aps: {
+              'content-available': 1, // Wake app from killed state
+              sound: 'notification.wav', // Custom sound file
+              badge: 1,
+              alert: {
+                title: payload.title,
+                body: payload.body,
+              },
+            },
+          },
+        },
+        // Android configuration
+        android: {
+          priority: 'high' as const, // High priority - wake app from killed state
+          notification: {
+            sound: 'default',
+            channelId: 'default',
+            clickAction: payload.clickAction || 'FLUTTER_NOTIFICATION_CLICK',
+          },
+        },
         webpush: {
           headers: {
             TTL: '300',
+            Urgency: 'high', // High priority for web
           },
           notification: {
             title: payload.title,
@@ -76,10 +103,10 @@ export class FirebaseService {
   async sendNotificationToMultipleTokens(
     tokens: string[],
     payload: NotificationPayload,
-  ): Promise<{ successCount: number; failureCount: number }> {
+  ): Promise<{ successCount: number; failureCount: number; invalidTokens?: string[] }> {
     try {
       if (tokens.length === 0) {
-        return { successCount: 0, failureCount: 0 };
+        return { successCount: 0, failureCount: 0, invalidTokens: [] };
       }
 
       const message = {
@@ -88,7 +115,38 @@ export class FirebaseService {
           body: payload.body,
         },
         data: payload.data || {},
+        // APNS configuration for iOS React Native apps
+        apns: {
+          headers: {
+            'apns-priority': '10', // High priority - wake app from killed state
+          },
+          payload: {
+            aps: {
+              'content-available': 1, // Wake app from killed state
+              sound: 'notification.wav', // Custom sound file
+              badge: 1,
+              alert: {
+                title: payload.title,
+                body: payload.body,
+              },
+            },
+          },
+        },
+        // Android configuration
+        android: {
+          priority: 'high' as const, // High priority - wake app from killed state
+          notification: {
+            sound: 'default',
+            channelId: 'default',
+            clickAction: payload.clickAction || 'FLUTTER_NOTIFICATION_CLICK',
+          },
+        },
+        // Web push configuration
         webpush: {
+          headers: {
+            TTL: '300',
+            Urgency: 'high', // High priority for web
+          },
           notification: {
             title: payload.title,
             body: payload.body,
@@ -101,29 +159,47 @@ export class FirebaseService {
       };
 
       const response = await admin.messaging().sendEachForMulticast(message);
-      
-      this.logger.log(
-        `Notifications sent - Success: ${response.successCount}, Failed: ${response.failureCount}`,
-      );
 
-      // Log failed tokens for debugging
+      const invalidTokens: string[] = [];
+
+      // Identify invalid tokens for cleanup
       if (response.failureCount > 0) {
         response.responses.forEach((resp, idx) => {
           if (!resp.success) {
-            this.logger.warn(
-              `Failed to send to token ${tokens[idx]}: ${resp.error?.message}`,
-            );
+            const errorCode = resp.error?.code;
+            const token = tokens[idx];
+
+            // Check for invalid token error codes
+            if (
+              errorCode === 'messaging/invalid-registration-token' ||
+              errorCode === 'messaging/registration-token-not-registered' ||
+              errorCode === 'messaging/invalid-argument'
+            ) {
+              invalidTokens.push(token);
+              this.logger.warn(
+                `Invalid FCM token detected: ${token} - ${resp.error?.message}`,
+              );
+            } else {
+              this.logger.warn(
+                `Failed to send to token ${token}: ${resp.error?.message}`,
+              );
+            }
           }
         });
       }
 
+      this.logger.log(
+        `Notifications sent - Success: ${response.successCount}, Failed: ${response.failureCount}, Invalid tokens: ${invalidTokens.length}`,
+      );
+
       return {
         successCount: response.successCount,
         failureCount: response.failureCount,
+        invalidTokens,
       };
     } catch (error) {
       this.logger.error('Failed to send bulk notifications:', error);
-      return { successCount: 0, failureCount: tokens.length };
+      return { successCount: 0, failureCount: tokens.length, invalidTokens: [] };
     }
   }
 
@@ -164,7 +240,37 @@ export class FirebaseService {
           body: payload.body,
         },
         data: payload.data || {},
+        // APNS configuration for iOS React Native apps
+        apns: {
+          headers: {
+            'apns-priority': '10', // High priority - wake app from killed state
+          },
+          payload: {
+            aps: {
+              'content-available': 1, // Wake app from killed state
+              sound: 'notification.wav', // Custom sound file
+              badge: 1,
+              alert: {
+                title: payload.title,
+                body: payload.body,
+              },
+            },
+          },
+        },
+        // Android configuration
+        android: {
+          priority: 'high' as const, // High priority - wake app from killed state
+          notification: {
+            sound: 'default',
+            channelId: 'default',
+            clickAction: payload.clickAction || 'FLUTTER_NOTIFICATION_CLICK',
+          },
+        },
         webpush: {
+          headers: {
+            TTL: '300',
+            Urgency: 'high', // High priority for web
+          },
           notification: {
             title: payload.title,
             body: payload.body,

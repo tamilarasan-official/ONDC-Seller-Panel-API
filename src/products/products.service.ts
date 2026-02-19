@@ -148,6 +148,7 @@ export class ProductsService {
     const store = await this.storeRepository.findOne({
       where: { id: createProductDto.store_id },
     });
+
     if (!store) {
       throw new NotFoundException(
         new ResponseDto(
@@ -347,6 +348,13 @@ export class ProductsService {
     }
 
     const savedProduct = await this.findOne(product.id);
+
+    this.syncMenuToOndcSafe(store.id).catch((err) => {
+        this.logger.error(
+          `ONDC sync failed for store ${store.id}: ${err.message}`,
+        );
+    });
+
     return new ResponseDto(
       true,
       'Product created successfully',
@@ -850,6 +858,12 @@ export class ProductsService {
     cleanedProduct.review_count = reviewStats.review_count;
     cleanedProduct.average_rating = reviewStats.average_rating;
 
+    this.syncMenuToOndcSafe(savedProduct?.store.id).catch((err) => {
+        this.logger.error(
+          `ONDC sync failed for store ${savedProduct?.store.id}: ${err.message}`,
+        );
+    });    
+
     return new ResponseDto(
       true,
       'Menu updated successfully',
@@ -860,10 +874,18 @@ export class ProductsService {
 
   async remove(id: number) {
     const product = await this.productRepository.findOne({ where: { id } });
+    const storeId = product?.store.id;
     if (!product) {
       throw new ResponseDto(false, `Product with ID ${id} not found`, 404);
     }
     await this.productRepository.remove(product);
+
+    this.syncMenuToOndcSafe(storeId).catch((err) => {
+        this.logger.error(
+          `ONDC sync failed for store ${storeId}: ${err.message}`,
+        );
+    });    
+
     return new ResponseDto(true, 'Product deleted successfully', 200, []);
   }
 
@@ -987,6 +1009,12 @@ export class ProductsService {
         return variant;
       }),
     );
+
+    this.syncMenuToOndcSafe(product?.store.id).catch((err) => {
+        this.logger.error(
+          `ONDC sync failed for store ${product?.store.id}: ${err.message}`,
+        );
+    });
 
     return new ResponseDto(
       true,
@@ -1554,6 +1582,12 @@ export class ProductsService {
       );
     }
 
+    this.syncMenuToOndcSafe(store.id).catch((err) => {
+        this.logger.error(
+          `ONDC sync failed for store ${store.id}: ${err.message}`,
+        );
+    });
+
     return new ResponseDto(true, 'All products uploaded successfully', 200, {
       totalProducts: products.length,
       uploadedProducts: savedProducts.length,
@@ -1736,6 +1770,12 @@ export class ProductsService {
       }),
     );
 
+    this.syncMenuToOndcSafe(product?.store?.id).catch((err) => {
+        this.logger.error(
+          `ONDC sync failed for store ${product?.store?.id}: ${err.message}`,
+        );
+    });
+
     return new ResponseDto(true, 'Product addons created successfully', 201);
   }
 
@@ -1756,6 +1796,12 @@ export class ProductsService {
     productAddon.is_deleted = true;
     await this.productAddonRepository.save(productAddon);
 
+    this.syncMenuToOndcSafe(productAddon?.product?.store?.id).catch((err) => {
+        this.logger.error(
+          `ONDC sync failed for store ${productAddon?.product?.store?.id}: ${err.message}`,
+        );
+    });
+
     return new ResponseDto(true, 'Product addon deleted successfully', 200);
   }
 
@@ -1773,6 +1819,12 @@ export class ProductsService {
     }
 
     await this.productImageRepository.remove(productImage);
+
+    this.syncMenuToOndcSafe(productImage?.product?.store?.id).catch((err) => {
+        this.logger.error(
+          `ONDC sync failed for store ${productImage?.product?.store?.id}: ${err.message}`,
+        );
+    });
 
     return new ResponseDto(true, 'Product image deleted successfully', 200);
   }
@@ -3742,7 +3794,9 @@ export class ProductsService {
     });
   }
 
-  private async syncMenuToOndcSafe(storeId: number) {
+  private async syncMenuToOndcSafe(storeId: number | undefined) {
+    if (storeId === undefined || storeId === null) return;
+
     try {
       const store = await this.storeRepository.findOne({
         where: { id: storeId },
