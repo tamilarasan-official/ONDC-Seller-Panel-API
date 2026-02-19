@@ -32,7 +32,7 @@ export class NotificationsService {
     private storeRepository: Repository<Store>,
 
     private firebaseService: FirebaseService,
-  ) {}
+  ) { }
 
   async registerStoreToken(
     userId: number,
@@ -218,6 +218,7 @@ export class NotificationsService {
 
       let totalSent = 0;
       let totalFailed = 0;
+      const allInvalidTokens: string[] = [];
 
       // Send notifications for each store
       for (const notification of savedNotifications) {
@@ -232,10 +233,10 @@ export class NotificationsService {
             clickAction: sendStoreNotificationDto.click_action,
             data: sendStoreNotificationDto.data
               ? Object.fromEntries(
-                  Object.entries(sendStoreNotificationDto.data).map(
-                    ([k, v]) => [k, String(v)],
-                  ),
-                )
+                Object.entries(sendStoreNotificationDto.data).map(
+                  ([k, v]) => [k, String(v)],
+                ),
+              )
               : {},
           };
 
@@ -247,6 +248,11 @@ export class NotificationsService {
 
           totalSent += result.successCount;
           totalFailed += result.failureCount;
+
+          // Collect invalid tokens for cleanup
+          if (result.invalidTokens && result.invalidTokens.length > 0) {
+            allInvalidTokens.push(...result.invalidTokens);
+          }
 
           // Update notification status
           await this.storeNotificationRepository.update(
@@ -279,6 +285,11 @@ export class NotificationsService {
         }
       }
 
+      // Cleanup invalid tokens
+      if (allInvalidTokens.length > 0) {
+        await this.cleanupInvalidTokens(allInvalidTokens);
+      }
+
       return new ResponseDto(
         true,
         'Store notifications sent successfully',
@@ -288,6 +299,7 @@ export class NotificationsService {
           users_sent: totalSent,
           users_failed: totalFailed,
           total_tokens: activeFcmTokens.length,
+          invalid_tokens_cleaned: allInvalidTokens.length,
         },
       );
     } catch (error) {
@@ -412,23 +424,44 @@ export class NotificationsService {
     storeId: number,
   ): Promise<ResponseDto<any>> {
     try {
-      const count = await this.storeNotificationRepository
-        .createQueryBuilder('notification')
-        .leftJoin(
-          'notification.userNotificationStatuses',
-          'status',
-          'status.userId = :userId AND status.is_read = false',
-          { userId },
-        )
-        .where('notification.storeId = :storeId', { storeId })
-        .andWhere('(status.id IS NULL OR status.is_read = false)')
-        .getCount();
+      // Get all notifications for the store
+      const allNotifications = await this.storeNotificationRepository.find({
+        where: { store: { id: storeId } },
+      });
+
+      if (allNotifications.length === 0) {
+        return new ResponseDto(
+          true,
+          'Unread notification count retrieved',
+          200,
+          { count: 0 },
+        );
+      }
+
+      // Get read status for this user with notification relation
+      const readStatuses = await this.userNotificationStatusRepository.find({
+        where: {
+          user: { id: userId },
+          notification: { id: In(allNotifications.map((n) => n.id)) },
+          is_read: true,
+        },
+        relations: ['notification'],
+      });
+
+      const readNotificationIds = new Set(
+        readStatuses.map((status) => status.notification.id),
+      );
+
+      // Count unread notifications (not in read list)
+      const unreadCount = allNotifications.filter(
+        (notification) => !readNotificationIds.has(notification.id),
+      ).length;
 
       return new ResponseDto(
         true,
         'Unread notification count retrieved',
         200,
-        { count },
+        { count: unreadCount },
       );
     } catch (error) {
       this.logger.error('Failed to get unread notification count:', error);
@@ -463,26 +496,21 @@ export class NotificationsService {
   ): Promise<void> {
     let title = '';
     let body = '';
-    if(status === 'pending') {
+
+    if (status === 'pending') {
       title = 'New Order Placed';
       body = `New Order #${orderId} has been placed. Please review the details below and prepare for fulfillment.`;
-    }else if(status === 'cancelled') {
+    } else if (status === 'cancelled') {
       title = 'Order Cancelled';
       body = `Order #${orderId} has been cancelled.`;
-    }
-    else if(status === 'billed') {
+    } else if (status === 'billed') {
       title = 'Order Accepted';
       body = `Order #${orderId} has been accepted. Please prepare for fulfillment.`;
-    }
-    else if(status === 'delivered') {
+    } else if (status === 'delivered') {
       title = 'Order Delivered';
       body = `Order #${orderId} has been delivered`;
     }
-    else if(status === 'cancelled') {
-      title = 'Order Cancelled';
-      body = `Order #${orderId} has been cancelled`;
-    }
-    
+
     await this.sendStoreNotification({
       store_id: storeId,
       title,
@@ -560,5 +588,90 @@ export class NotificationsService {
         ...systemData,
       },
     });
+  }
+
+  // Cleanup invalid tokens
+  async cleanupInvalidTokens(invalidTokens: string[]): Promise<void> {
+    try {
+      if (invalidTokens.length === 0) {
+        return;
+      }
+
+      const result = await this.storeFcmTokenRepository.update(
+        {
+          token: In(invalidTokens),
+          is_active: true,
+        },
+        {
+          is_active: false,
+        },
+      );
+
+      this.logger.log(
+        `Cleaned up ${result.affected || 0} invalid FCM tokens`,
+      );
+    } catch (error) {
+      this.logger.error('Failed to cleanup invalid tokens:', error);
+    }
+  }
+
+  // Cleanup old inactive tokens
+  async cleanupOldInactiveTokens(daysOld: number = 90): Promise<number> {
+    try {
+      const cutoffDate = new Date();
+      cutoffDate.setDate(cutoffDate.getDate() - daysOld);
+
+      const result = await this.storeFcmTokenRepository
+        .createQueryBuilder()
+        .delete()
+        .from(StoreFcmToken)
+        .where('is_active = :isActive', { isActive: false })
+        .andWhere('updated_at < :cutoffDate', { cutoffDate })
+        .execute();
+
+      const deletedCount = result.affected || 0;
+      this.logger.log(
+        `Cleaned up ${deletedCount} old inactive FCM tokens (older than ${daysOld} days)`,
+      );
+
+      return deletedCount;
+    } catch (error) {
+      this.logger.error('Failed to cleanup old inactive tokens:', error);
+      return 0;
+    }
+  }
+
+  // Get token statistics
+  async getTokenStats(storeId: number): Promise<ResponseDto<any>> {
+    try {
+      const tokens = await this.storeFcmTokenRepository.find({
+        where: { store: { id: storeId } },
+      });
+
+      const stats = {
+        total: tokens.length,
+        active: tokens.filter((t) => t.is_active).length,
+        inactive: tokens.filter((t) => !t.is_active).length,
+        byDeviceType: tokens.reduce((acc, token) => {
+          const type = token.device_type || 'unknown';
+          acc[type] = (acc[type] || 0) + 1;
+          return acc;
+        }, {} as Record<string, number>),
+      };
+
+      return new ResponseDto(
+        true,
+        'Token statistics retrieved successfully',
+        200,
+        stats,
+      );
+    } catch (error) {
+      this.logger.error('Failed to get token statistics:', error);
+      return new ResponseDto(
+        false,
+        'Failed to get token statistics',
+        500,
+      );
+    }
   }
 }

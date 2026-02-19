@@ -19,7 +19,7 @@ export enum OverrideReasonCode {
 
 export const EVENT_TYPE_STORE_STATE_CHANGED = 'store.state.changed';
 
-export const MAX_TTL_SECONDS = 43200; // 12 hours
+export const MAX_TTL_SECONDS = 86400; // 24 hours
 export const MIN_TTL_SECONDS = 100;//300; // 5 minutes
 export const DEFAULT_TTL_SECONDS = 7200; // 2 hours
 
