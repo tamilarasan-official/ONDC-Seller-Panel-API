@@ -58,6 +58,7 @@ import * as XLSX from 'xlsx-js-style';
 import { Review } from 'src/reviews/entities/review.entity';
 import { ExcelErrorHandler } from './utils/excel-error-handler.util';
 import { OndcService } from 'src/ondc/ondc.service';
+import { StoreStateService } from 'src/stores/store-state.service';
 
 interface ProductRow {
   [key: string]: string | number;
@@ -136,6 +137,8 @@ export class ProductsService {
     private readonly reviewRepository: Repository<Review>,
 
     private readonly ondcService: OndcService,
+
+    private readonly storeStateService: StoreStateService,
 
     private dataSource: DataSource,
   ) { }
@@ -862,7 +865,19 @@ export class ProductsService {
         this.logger.error(
           `ONDC sync failed for store ${savedProduct?.store.id}: ${err.message}`,
         );
-    });    
+    });
+    
+    if(updateProductDto.status === false) {
+      const storeProductCount = await this.productRepository.count({
+        where: {
+          store: { id: savedProduct?.store.id },
+          status: true,
+        },
+      });
+      if(storeProductCount === 0) {
+        this.storeStateService.pushStoreStatusToBuyer(Number(updateProductDto?.store_id), false); 
+      }
+    }
 
     return new ResponseDto(
       true,
@@ -3136,6 +3151,18 @@ export class ProductsService {
       const reviewStats = await this.getProductReviewStats(id);
       cleanedMenu.review_count = reviewStats.review_count;
       cleanedMenu.average_rating = reviewStats.average_rating;
+
+      if(updateMenuDto.status === false) {
+        const storeMenuCount = await this.productRepository.count({
+          where: {
+            store: { id: menu.store.id },
+            status: true,
+          },
+        });
+        if(storeMenuCount === 0) {
+          this.storeStateService.pushStoreStatusToBuyer(menu.store.id, false);
+        }
+      }
 
       return new ResponseDto(true, 'Menu updated successfully', 200, cleanedMenu);
     } catch (err) {
