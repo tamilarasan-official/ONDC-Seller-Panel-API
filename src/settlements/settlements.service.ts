@@ -3,7 +3,7 @@ import { CreateSettlementDto, CreateStoreSettlementDto, UpdateSettlementStatusDt
 import { UpdateSettlementDto } from './dto/update-settlement.dto';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Settlement } from './entities/settlement.entity';
-import { Brackets, DataSource, In, Repository } from 'typeorm';
+import { Brackets, DataSource, In, QueryRunner, Repository } from 'typeorm';
 import { Order } from 'src/orders/entities/order.entity';
 import { Store } from 'src/stores/entities/store.entity';
 import { ResponseDto } from 'src/shared/response.dto';
@@ -1014,8 +1014,15 @@ export class SettlementsService {
     );
   }
 
-  async storeSettlementCreate(storeSettlementCreate: CreateStoreSettlementDto, user?: any) {
-    const store = await this.storeRepository.findOne({
+  async storeSettlementCreate(storeSettlementCreate: CreateStoreSettlementDto, user?: any, queryRunner?: QueryRunner) {
+    // Use queryRunner-scoped repositories if available (for transaction participation)
+    const storeRepo = queryRunner?.manager.getRepository(Store) ?? this.storeRepository;
+    const orderRepo = queryRunner?.manager.getRepository(Order) ?? this.orderRepository;
+    const orderSettlementRepo = queryRunner?.manager.getRepository(OrderSettlement) ?? this.orderSettlementRepository;
+    const settlementRepo = queryRunner?.manager.getRepository(StoreSettlement) ?? this.storeSettlementRepository;
+    const settlementDetailRepo = queryRunner?.manager.getRepository(StoreSettlementDetail) ?? this.storeSettlementDetailRepository;
+
+    const store = await storeRepo.findOne({
       where: { id: storeSettlementCreate.storeId },
       relations: ['config'],
     });
@@ -1040,7 +1047,7 @@ export class SettlementsService {
       throw new BadRequestException('No order IDs provided in details');
     }
 
-    const orders = await this.orderRepository.find({
+    const orders = await orderRepo.find({
       where: { id: In(orderIds) },
     });
 
@@ -1051,12 +1058,22 @@ export class SettlementsService {
     }
 
     // Query order settlements - filter for STORE type settlements only
-    let orderSettlements = await this.orderSettlementRepository
-      .createQueryBuilder('os')
-      .leftJoinAndSelect('os.order', 'order')
-      .where('order.id IN (:...orderIds)', { orderIds })
-      .andWhere('os.settled_by_type = :type', { type: 'store' })
-      .getMany();
+    let orderSettlements: OrderSettlement[];
+    if (queryRunner) {
+      orderSettlements = await queryRunner.manager
+        .createQueryBuilder(OrderSettlement, 'os')
+        .leftJoinAndSelect('os.order', 'order')
+        .where('order.id IN (:...orderIds)', { orderIds })
+        .andWhere('os.settled_by_type = :type', { type: 'store' })
+        .getMany();
+    } else {
+      orderSettlements = await this.orderSettlementRepository
+        .createQueryBuilder('os')
+        .leftJoinAndSelect('os.order', 'order')
+        .where('order.id IN (:...orderIds)', { orderIds })
+        .andWhere('os.settled_by_type = :type', { type: 'store' })
+        .getMany();
+    }
 
     // ✅ AUTO-CREATE: If order_settlement records don't exist, create them
     if (orderSettlements.length !== orderIds.length) {
@@ -1089,7 +1106,7 @@ export class SettlementsService {
         return os;
       });
 
-      const savedSettlements = await this.orderSettlementRepository.save(newOrderSettlements);
+      const savedSettlements = await orderSettlementRepo.save(newOrderSettlements);
       orderSettlements.push(...savedSettlements);
 
       console.log(`✅ [CREATE] Created ${newOrderSettlements.length} order_settlement record(s)`);
@@ -1124,7 +1141,7 @@ export class SettlementsService {
         os.commission_amount = platformCommission;
         os.tax_amount = commissionGst;
         os.tcs_amount = tcs;
-        await this.orderSettlementRepository.save(os);
+        await orderSettlementRepo.save(os);
         console.log(`✅ [CREATE] Updated order_settlement.net_payout for order ${order.id} to ${calculatedAmount}`);
       }
     }
@@ -1164,7 +1181,7 @@ export class SettlementsService {
         totalSettlement += settleAmount;
       }
 
-      return this.storeSettlementDetailRepository.create({
+      return settlementDetailRepo.create({
         settlement: { id: 0 } as any, // assign later
         order: { id: order.id } as any,
         settle_amount: settleAmount,
@@ -1172,18 +1189,28 @@ export class SettlementsService {
     });
 
     // Generate Settlement ID: {ORG_CODE}-{YYYYMMDD}-{SEQ}
+    // Use pessimistic locking when inside a transaction to prevent duplicate IDs
     const orgCode = (store.organization_code || 'DEFAULT').toUpperCase();
     const today = new Date();
     const dateStr = today.toISOString().split('T')[0].replace(/-/g, ''); // YYYYMMDD
-    // Get count of settlements for this org and date to generate sequence
-    const existingSettlements = await this.storeSettlementRepository
-      .createQueryBuilder('ss')
-      .where('ss.settlement_id LIKE :pattern', { pattern: `${orgCode}-${dateStr}-%` })
-      .getMany();
+
+    let existingSettlementsQueryBuilder;
+    if (queryRunner) {
+      // Pessimistic write lock: prevents concurrent transactions from reading the same count
+      existingSettlementsQueryBuilder = queryRunner.manager
+        .createQueryBuilder(StoreSettlement, 'ss')
+        .setLock('pessimistic_write')
+        .where('ss.settlement_id LIKE :pattern', { pattern: `${orgCode}-${dateStr}-%` });
+    } else {
+      existingSettlementsQueryBuilder = settlementRepo
+        .createQueryBuilder('ss')
+        .where('ss.settlement_id LIKE :pattern', { pattern: `${orgCode}-${dateStr}-%` });
+    }
+    const existingSettlements = await existingSettlementsQueryBuilder.getMany();
     const seq = existingSettlements.length + 1;
     const settlementId = `${orgCode}-${dateStr}-${String(seq).padStart(3, '0')}`;
 
-    const settlement = this.storeSettlementRepository.create({
+    const settlement = settlementRepo.create({
       store,
       gross_amount: totalGross,
       settlement_amount: totalSettlement,
@@ -1194,7 +1221,7 @@ export class SettlementsService {
     });
 
     // Save returns single entity when passing single entity
-    const savedSettlement = await this.storeSettlementRepository.save(settlement);
+    const savedSettlement = await settlementRepo.save(settlement);
 
     // Type guard: ensure we have a single entity, not an array
     if (Array.isArray(savedSettlement)) {
@@ -1202,7 +1229,7 @@ export class SettlementsService {
     }
 
     details.forEach((detail) => (detail.settlement = { id: savedSettlement.id } as any));
-    await this.storeSettlementDetailRepository.save(details);
+    await settlementDetailRepo.save(details);
 
     savedSettlement.details = details;
     return savedSettlement;
@@ -1483,7 +1510,7 @@ export class SettlementsService {
               details: batch.map((order: any) => ({ orderId: order.order_id || order.settlement_id })),
             };
 
-            const settlement = await this.storeSettlementCreate(createDto, user);
+            const settlement = await this.storeSettlementCreate(createDto, user, queryRunner);
             if (settlement?.id) {
               results.settlementsCreated++;
               results.details.push({
