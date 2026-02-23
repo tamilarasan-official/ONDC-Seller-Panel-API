@@ -10,11 +10,15 @@ import {
   StreamableFile,
   NotFoundException,
   ForbiddenException,
+  BadRequestException,
   UseGuards,
   Req,
   Logger,
   ParseIntPipe,
+  UseInterceptors,
+  UploadedFile,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { ConfigService } from '@nestjs/config';
 import { SettlementsService } from './settlements.service';
 import { CreateSettlementDto, CreateStoreSettlementDto, UpdateSettlementStatusDto } from './dto/create-settlement.dto';
@@ -28,7 +32,7 @@ import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 @Controller('settlements')
 export class SettlementsController {
   private readonly logger = new Logger(SettlementsController.name);
-
+  
   constructor(
     private readonly settlementsService: SettlementsService,
     private readonly configService: ConfigService,
@@ -69,7 +73,7 @@ export class SettlementsController {
     if (!store_id && !this.isSuperAdmin(req.user)) {
       throw new ForbiddenException('Only Super Admins can view multi-store settlements');
     }
-
+    
     const parsedStoreId = store_id ? Number(store_id) : undefined;
     const includeVoided = include_voided === 'true' || include_voided === '1';
     return this.settlementsService.getStoreSettlements(parsedStoreId, status, page, limit, includeVoided);
@@ -169,18 +173,18 @@ export class SettlementsController {
   @UseGuards(JwtAuthGuard)
   @Post('trigger-automatic-settlements')
   async triggerAutomaticSettlements(@Req() req) {
-    // Check if manual API trigger is enabled (default: disabled/false)
-    const manualApiValue = this.configService.get<string>('ENABLE_AUTO_SETTLEMENTS_MANUAL_API', 'false');
-    const isManualApiEnabled = manualApiValue.toLowerCase() === 'true';
-
+    // Check if manual API trigger is enabled
+    const isManualApiEnabled = this.configService.get<string>('ENABLE_AUTO_SETTLEMENTS_MANUAL_API', 'true').toLowerCase() === 'true';
+    
     if (!isManualApiEnabled) {
-      throw new ForbiddenException('This feature is currently disabled.');
+      throw new ForbiddenException('Manual trigger for automatic settlements is disabled. Enable via ENABLE_AUTO_SETTLEMENTS_MANUAL_API=true in .env');
     }
-
+    
     // Only Super Admin can trigger automatic settlements
     if (!this.isSuperAdmin(req.user)) {
       throw new ForbiddenException('Only Super Admins can trigger automatic settlements');
     }
+    
     this.logger.log('Manual trigger for automatic settlements requested');
     return this.settlementsService.createAutomaticSettlementsForAllStores(req.user);
   }
@@ -195,9 +199,9 @@ export class SettlementsController {
     if (!this.isSuperAdmin(req.user)) {
       throw new ForbiddenException('Only Super Admins can export multi-store settlements');
     }
-
+    
     const filePath = await this.settlementsService.generateStoreSettlementsExcelExport(dto.settlementIds);
-
+    
     if (!existsSync(filePath)) {
       throw new NotFoundException('Export file not found');
     }
@@ -218,6 +222,31 @@ export class SettlementsController {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       disposition: `attachment; filename="Tazty-Vendor-Pay-${exportDate}.xlsx"`,
     });
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('bulk-settle-by-utr-sheet')
+  @UseInterceptors(FileInterceptor('file'))
+  async bulkSettleByUtrSheet(
+    @UploadedFile() file: Express.Multer.File,
+    @Req() req: any,
+  ) {
+    // Only Super Admin can bulk settle
+    if (!this.isSuperAdmin(req.user)) {
+      throw new ForbiddenException('Only Super Admins can bulk settle by UTR sheet');
+    }
+
+    if (!file) {
+      throw new BadRequestException('No file uploaded');
+    }
+
+    try {
+      const result = await this.settlementsService.bulkSettleByUtrSheet(file, req.user);
+      return result;
+    } catch (error) {
+      this.logger.error('Error in bulk settle by UTR sheet:', error);
+      throw error;
+    }
   }
 
   // Generic routes come after specific routes
