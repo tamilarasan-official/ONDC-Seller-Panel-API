@@ -938,18 +938,10 @@ export class SettlementsService {
             };
 
             // Recalculate totals
-            // ✅ For drafts:
-            //    - Gross Amount should always reflect order.total_gross_amount (even for cancelled orders)
-            //    - Net payout for cancelled orders should be 0 (handled when computing settle_amount)
-            // ✅ For non-drafts:
-            //    - Exclude cancelled orders entirely from both gross and settlement totals
-            if (d.order.status === 'cancelled') {
-              if (isDraft) {
-                // Include gross for draft view, but do not add to settlement amount
-                totalGrossAmount += grossAmountForOrder;
-              }
-            } else {
-              totalGrossAmount += grossAmountForOrder;
+            // ✅ Gross amount should always reflect order.total_gross_amount (even for cancelled orders)
+            // ✅ Net payout/settlement amount should exclude cancelled orders
+            totalGrossAmount += grossAmountForOrder;
+            if (d.order.status !== 'cancelled') {
               totalSettlementAmount += correctSettleAmount;
             }
           } else {
@@ -970,13 +962,8 @@ export class SettlementsService {
             };
 
             // Recalculate totals
-            if (d.order.status === 'cancelled') {
-              if (isDraft) {
-                // Include gross for draft view, but do not add to settlement amount
-                totalGrossAmount += grossAmountForOrder;
-              }
-            } else {
-              totalGrossAmount += grossAmountForOrder;
+            totalGrossAmount += grossAmountForOrder;
+            if (d.order.status !== 'cancelled') {
               // Use settle_amount from detail if available
               totalSettlementAmount += parseFloat(d.settle_amount?.toString() || '0');
             }
@@ -1925,6 +1912,7 @@ export class SettlementsService {
         const platformCommission = commissionAmount;
         return {
           orderId: d.order.id,
+          status: 'unknown',
           grossAmount: '0.00', // Gross Amount
           productValue: '0.00', // Product Value
           charges: charges.toFixed(2), // ✅ Charges (Commission GST + TCS combined)
@@ -1939,17 +1927,59 @@ export class SettlementsService {
         };
       }
 
-      // If order is cancelled, return all zeros but still include the order
+      // If order is cancelled, include it with a clear status label but exclude it from totals
       if (order.status === 'cancelled') {
+        // Derive display values from order / order_settlement if available
+        const productSubtotal = parseFloat(order.sub_total?.toString() || '0') || 0;
+        const osForCancelled = os;
+
+        let platformCommission = 0;
+        let commissionGst = 0;
+        let tcsAmount = 0;
+        let netPayout = 0;
+
+        if (osForCancelled) {
+          platformCommission = parseFloat(osForCancelled.commission_amount?.toString() || '0') || 0;
+          commissionGst = parseFloat(osForCancelled.tax_amount?.toString() || '0') || 0;
+          tcsAmount = parseFloat(osForCancelled.tcs_amount?.toString() || '0') || 0;
+          netPayout = parseFloat(osForCancelled.net_payout?.toString() || '0') || 0;
+        } else {
+          // Fallback: use commission rate from store config for display only
+          platformCommission = (productSubtotal * commissionRate) / 100;
+          commissionGst = (platformCommission * 18) / 100;
+          tcsAmount = (productSubtotal * 1) / 100;
+          const totalDeductions = platformCommission + commissionGst + tcsAmount;
+          netPayout = productSubtotal - totalDeductions;
+        }
+
+        const chargesDisplay = commissionGst + tcsAmount;
+
+        // Gross amount for display (total_amount - tip), but this is only informational
+        const orderGrossAmount = parseFloat(order.total_gross_amount?.toString() || '0') || 0;
+        let grossAmountDisplay = 0;
+        if (orderGrossAmount > 0) {
+          grossAmountDisplay = orderGrossAmount;
+        } else {
+          const totalOrderAmount = parseFloat(order.total_amount?.toString() || '0') || 0;
+          const tipAmount = parseFloat(order.tip_amount?.toString() || '0') || 0;
+          grossAmountDisplay = Math.max(0, totalOrderAmount - tipAmount);
+        }
+
+        const roundedGrossAmount = Math.round(grossAmountDisplay * 100) / 100;
+        const roundedProductValue = Math.round(productSubtotal * 100) / 100;
+        const roundedCharges = Math.round(chargesDisplay * 100) / 100;
+        const roundedNet = Math.round(netPayout * 100) / 100;
+
         return {
           orderId: orderId, // ✅ Use the fetched order's ID
-          grossAmount: '0.00', // Gross Amount should be 0 for cancelled orders
-          productValue: '0.00', // Product Value should be 0
-          charges: '0.00', // Charges should be 0
-          netPayout: '0.00', // Net Payout should be 0
+          status: 'cancelled',
+          grossAmount: roundedGrossAmount.toFixed(2),
+          productValue: roundedProductValue.toFixed(2),
+          charges: roundedCharges.toFixed(2),
+          netPayout: roundedNet.toFixed(2),
           settledBy: os?.settled_by ?? '-',
           paymentType: os?.payment_type ?? '-',
-          // raw values for accurate aggregation (all zeros)
+          // raw values for accurate aggregation - keep zero so totals exclude cancelled
           rawPlatformCommission: 0,
           rawCharges: 0,
           rawTaxAmount: 0,
@@ -2018,6 +2048,7 @@ export class SettlementsService {
 
         return {
           orderId: orderId, // ✅ Use the fetched order's ID from order table
+          status: order.status || 'unknown',
           grossAmount: roundedGrossAmount.toFixed(2), // ✅ Gross Amount: total_amount - tip_amount
           productValue: roundedProductValue.toFixed(2), // ✅ Product Value: sub_total
           charges: roundedCharges.toFixed(2), // ✅ From order_settlement.charges (TCS + Commission GST combined)
@@ -2075,6 +2106,7 @@ export class SettlementsService {
 
       return {
         orderId: orderId, // ✅ Use the fetched order's ID
+        status: order.status || 'unknown',
         grossAmount: roundedGrossAmount.toFixed(2), // ✅ Gross Amount: total_amount - tip_amount
         productValue: roundedProductValue.toFixed(2), // ✅ Product Value: sub_total
         charges: roundedCharges.toFixed(2), // ✅ Charges (Commission GST + TCS combined)
@@ -2101,7 +2133,10 @@ export class SettlementsService {
     let totalProductValueFromOrders = 0;
 
     orders.forEach((o) => {
-      // Only count non-cancelled orders (cancelled orders have productValue = '0.00')
+      // Only count non-cancelled orders for totals (cancelled orders are informational only)
+      if (o.status === 'cancelled') {
+        return;
+      }
       const productValue = parseFloat(o.productValue || '0');
       if (productValue > 0) {
         totalGrossAmountFromOrders += parseFloat(o.grossAmount || '0'); // ✅ Gross Amount
@@ -2483,6 +2518,7 @@ export class SettlementsService {
 
       perOrderData.push({
         'Order ID': order.id,
+        'Status': order.status || '-',
         'Product Value (Tax Excluded)': roundedGross.toFixed(2),
         'Platform Commission': roundedPlatformCommission.toFixed(2),
         'Commission GST': roundedCommissionGst.toFixed(2),
@@ -2496,6 +2532,7 @@ export class SettlementsService {
       const perOrderSheet = XLSX.utils.json_to_sheet(perOrderData);
       perOrderSheet['!cols'] = [
         { wch: 12 }, // Order ID
+        { wch: 12 }, // Status
         { wch: 28 }, // Product Value (Tax Excluded)
         { wch: 20 }, // Platform Commission
         { wch: 18 }, // Commission GST
@@ -2513,6 +2550,7 @@ export class SettlementsService {
 
     const paymentDetails = {
       'Settlement ID': settlement.settlement_reference_id || `SN${String(settlement.id).padStart(3, '0')}`,
+      'Store Name': settlement.store?.name || '-',
       'Beneficiary Name': bankDetail?.account_holder_name || '-',
       'Bank Name': bankDetail?.bank_name || '-',
       'Settlement Type': paymentMode,
@@ -2526,6 +2564,7 @@ export class SettlementsService {
     const paymentSheet = XLSX.utils.json_to_sheet(paymentArray);
     paymentSheet['!cols'] = [
       { wch: 15 }, // Settlement ID
+      { wch: 30 }, // Store Name
       { wch: 30 }, // Beneficiary Name
       { wch: 20 }, // Bank Name
       { wch: 15 }, // Settlement Type
