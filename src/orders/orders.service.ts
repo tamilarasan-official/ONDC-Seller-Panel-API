@@ -1782,12 +1782,14 @@ export class OrdersService {
         delay_reason,
         pickup_code,
         delivery_code,
-        delivery_status: delivery_partner_status
+        delivery_status: delivery_partner_status,
+        is_reassignment,
       } = deliveryPartnerStatusDto.data;
 
       this.logger.log('Delivery partner status Initiated');
 
       let status = new_status;
+
 
       if (status === 'assigned' && !agent_details) {
         return new ResponseDto(false, 'Agent details are required for assigned status', 400);
@@ -1860,6 +1862,7 @@ export class OrdersService {
 
       if (agent_details) {
         agent_details.status_history = status_history;
+        console.log('agent_details.status_history', agent_details.status_history);
         agent_details.timestamps = timestamps;
       }
 
@@ -1874,7 +1877,7 @@ export class OrdersService {
 
       console.log('updateInvoice', updateInvoice);
 
-      const updatedInvoiceResponse = await this.invoiceService.updateInvoiceStatus(invoice.id, { status: mappedStatus });
+      const updatedInvoiceResponse = await this.invoiceService.updateInvoiceStatus(invoice.id, { status: mappedStatus, is_reassignment });
       console.log('updatedInvoiceResponse', updatedInvoiceResponse);
       if (!updatedInvoiceResponse.success) {
         return new ResponseDto(false, updatedInvoiceResponse.message, updatedInvoiceResponse.statusCode, updatedInvoiceResponse.data);
@@ -1904,14 +1907,15 @@ export class OrdersService {
         estimated_delivery_time,
         delay_reason,
         pickup_code,
-        delivery_code
+        delivery_code,
+        is_reassignment,
       } = deliveryPartnerRiderStatusDto.data;
       console.log('deliveryPartnerRiderStatusDto.data: ', deliveryPartnerRiderStatusDto.data);
 
       this.logger.log('Delivery partner rider status Initiated');
 
       let status: string | null = null;
-
+      let is_reassignment_flag: boolean = is_reassignment || false;
       if (deliveryPartnerRiderStatusDto.event === 'rider.assigned') {
         status = 'assigned';
       }
@@ -2014,7 +2018,7 @@ export class OrdersService {
         const mappedStatus = statusMapping[status];
         this.logger.log(`Mapping status: ${status} -> ${mappedStatus} for invoice ${invoiceToUse.id}`);
 
-        const updatedInvoice = await this.invoiceService.updateInvoiceStatus(invoiceToUse.id, { status: mappedStatus });
+        const updatedInvoice = await this.invoiceService.updateInvoiceStatus(invoiceToUse.id, { status: mappedStatus, is_reassignment: is_reassignment_flag });
 
         if (updatedInvoice.success) {
           invoiceToUse.status = mappedStatus;

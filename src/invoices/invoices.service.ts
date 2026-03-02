@@ -1325,6 +1325,7 @@ export class InvoicesService {
 
     const currentStatus = invoice.status;
     const newStatus = updateInvoiceStatusDto.status;
+    const is_reassignment = updateInvoiceStatusDto.is_reassignment || false;
 
     // 🔐 Allow cancel only for role 1 and 2
     if (newStatus === 'cancelled') {
@@ -1437,7 +1438,7 @@ export class InvoicesService {
 
       // Check if the transition is allowed
       const allowedNextStatuses = allowedTransitions[currentStatus] || [];
-      if (!allowedNextStatuses.includes(newStatus)) {
+      if (!allowedNextStatuses.includes(newStatus) && !is_reassignment) {
         return new ResponseDto(
           false,
           `Cannot transition from '${currentStatus}' to '${newStatus}'. Allowed transitions: ${allowedNextStatuses.join(', ') || 'none'}`,
@@ -1499,8 +1500,8 @@ export class InvoicesService {
         'cancelled': [],
       };
       const allowedNextStatuses = allowedTransitions[currentStatus] || [];
-      if (!allowedNextStatuses.includes(newStatus)) {
-        return new ResponseDto(false, `Cannot transition from '${currentStatus}' to '${newStatus}'. Allowed transitions: ${allowedNextStatuses.join(', ') || 'none'}`, 400);
+      if (!allowedNextStatuses.includes(newStatus) && !is_reassignment) {
+        return new ResponseDto(false, `Cannot transition from '${currentStatus}' to '${newStatus}'. Allowed transitions:from deliverystatus ${allowedNextStatuses.join(', ') || 'none'}`, 400);
       }
     } else {
       return new ResponseDto(false, 'Current invoice status invalid', 400);
