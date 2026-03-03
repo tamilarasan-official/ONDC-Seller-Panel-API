@@ -192,7 +192,7 @@ export class UsersService {
 
     const existingUser = await this.userRepository.findOne({
       where: [
-        { email: createUserDto.email },
+        { email: createUserDto.email.toLowerCase() },
         { phone_number: createUserDto.phone_number },
       ],
     });
@@ -207,7 +207,7 @@ export class UsersService {
 
     const user = this.userRepository.create({
       name: createUserDto.name,
-      email: createUserDto.email,
+      email: createUserDto.email.toLowerCase(),
       phone_number: createUserDto.phone_number,
       password: hashedPassword,
       status: 'active',
@@ -302,7 +302,7 @@ export class UsersService {
         this.userRepository.target,
         {
           where: [
-            { email: createUserDto.email },
+            { email: createUserDto.email.toLowerCase() },
             { phone_number: createUserDto.phone_number },
           ],
         },
@@ -349,7 +349,7 @@ export class UsersService {
 
       const user = queryRunner.manager.create(this.userRepository.target, {
         name: UserRole[3],
-        email: createUserDto.email,
+        email: createUserDto.email.toLowerCase(),
         phone_number: createUserDto.phone_number,
         roles: [role],
       });
@@ -666,7 +666,7 @@ export class UsersService {
   }
 
   async update(id: number, updateUserDto: UpdateUserDto, orgCode?: string) {
-    const { stores, role, password, ...restDto } = updateUserDto;
+    const { stores, role, password, email, ...restDto } = updateUserDto;
 
     // Use transaction for atomicity
     return await this.dataSource.transaction(async (manager) => {
@@ -679,6 +679,10 @@ export class UsersService {
 
       if (password) {
         user.password = password
+      }
+
+      if (email && email.toLowerCase() !== user.email.toLowerCase()) {
+        user.email = email.toLowerCase();
       }
 
       // Update basic user fields (password explicitly excluded above)
@@ -739,7 +743,7 @@ export class UsersService {
       .leftJoinAndSelect('user.roles', 'roles')
       .leftJoinAndSelect('user.stores', 'userStores')
       .leftJoinAndSelect('userStores.store', 'store', 'store.organization_code = :orgCode', { orgCode })
-      .where('user.email = :email', { email })
+      .where('user.email = :email', { email: email.toLowerCase() })
       .getOne();
 
     if (!user) return null;
@@ -766,7 +770,7 @@ export class UsersService {
       .leftJoinAndSelect('user.roles', 'roles')
       .leftJoinAndSelect('user.stores', 'userStores')
       .leftJoinAndSelect('userStores.store', 'store', 'store.organization_code = :orgCode', { orgCode })
-      .where('user.email = :email', { email })
+      .where('user.email = :email', { email: email?.toLowerCase() })
       .orWhere('user.phone_number = :phone_number', { phone_number })
       .getOne();
 
@@ -849,7 +853,7 @@ export class UsersService {
   }
 
   async updateProfile(user: any, updateUserDto: UpdateUserDto) {
-    const { stores, role, password, ...restDto } = updateUserDto;
+    const { stores, role, password, email, ...restDto } = updateUserDto;
 
     const profile = await this.userRepository.findOne({
       where: { id: user.id },
@@ -858,6 +862,10 @@ export class UsersService {
 
     if (!profile) {
       return new ResponseDto(false, 'User not found', 404);
+    }
+
+    if (email && email.toLowerCase() !== profile.email.toLowerCase()) {
+      profile.email = email.toLowerCase();
     }
 
     // Update basic profile fields (password explicitly excluded above)

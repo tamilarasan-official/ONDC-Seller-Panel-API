@@ -38,6 +38,7 @@ import { ScheduleModule } from '@nestjs/schedule';
 import 'dotenv/config';
 import { HealthModule } from './health/health.module';
 import { ExotelModule } from './exotel/exotel.module';
+import { ShiprocketModule } from './shiprocket/shiprocket.module';
 
 @Module({
   imports: [
@@ -138,6 +139,7 @@ import { ExotelModule } from './exotel/exotel.module';
     ReviewsModule,
     HealthModule,
     ExotelModule,
+    ShiprocketModule,
   ],
   controllers: [AppController],
   providers: [AppService],

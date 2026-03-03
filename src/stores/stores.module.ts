@@ -30,6 +30,7 @@ import { ProductCategory } from 'src/product-categories/entities/product-categor
 import { StoreStateService } from './store-state.service';
 import { StoreStateController } from './store-state.controller';
 import { StoreStatusOverride } from './entities/store-status-override.entity';
+import { StoreShiprocketPickup } from './entities/store-shiprocket-pickup.entity';
 import { StoreOperationalState } from './entities/store-operational-state.entity';
 import { StoreOutboxEvent } from './entities/store-outbox-event.entity';
 import { StoreWebhookOutbox } from './entities/store-webhook-outbox.entity';
@@ -49,6 +50,7 @@ import { AuditLog } from 'src/audit-logs/entities/audit-log.entity';
 import { OndcTransactionLog, OndcTransactionLogSchema } from 'src/ondc/schemas/ondc-transaction-log.schema';
 import { City, CitySchema } from 'src/ondc/schemas/city.schema';
 import { MongooseModule } from '@nestjs/mongoose';
+import { OndcModule } from 'src/ondc/ondc.module';
 
 @Module({
   imports: [
@@ -78,6 +80,7 @@ import { MongooseModule } from '@nestjs/mongoose';
       ProductCategory,
       // Store state entities
       StoreStatusOverride,
+      StoreShiprocketPickup,
       StoreOperationalState,
       StoreOutboxEvent,
       StoreWebhookOutbox,
@@ -99,6 +102,7 @@ import { MongooseModule } from '@nestjs/mongoose';
       { name: City.name, schema: CitySchema },
     ]),
     UsersModule,
+    OndcModule,
   ],
   controllers: [StoresController, StoreStateController],
   providers: [
@@ -109,7 +113,6 @@ import { MongooseModule } from '@nestjs/mongoose';
     StoreStateService,
     StoreEventsPublisher,
     StoreOutboxService,
-    OndcService,
     StoreStateSchedulerWorker,
     StoreWebhookOutboxWorker,
   ],
