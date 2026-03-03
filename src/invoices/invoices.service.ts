@@ -1326,7 +1326,7 @@ export class InvoicesService {
     const currentStatus = invoice.status;
     const newStatus = updateInvoiceStatusDto.status;
     const is_reassignment = updateInvoiceStatusDto.is_reassignment || false;
-
+    const orderDetail = await this.orderService.findOneLightweight(invoice.order.id);
     // 🔐 Allow cancel only for role 1 and 2
     if (newStatus === 'cancelled') {
       const allowedRoles = [1, 2];
@@ -1414,7 +1414,12 @@ export class InvoicesService {
         { updatedInvoice },
       );
     }
-
+    if (is_reassignment && orderDetail?.order_through === 'tazty' && newStatus === 'agent-assigned') { 
+         let reassignment_status: any= {status: invoice?.status};
+         this.logger.log(`[REASSIGNMENT] Allowing reassignment to 'agent-assigned' for order ${invoice.order.id} as is_reassignment flag is true and order is through tazty`);
+         reassignment_status = { status: invoice?.status, estimated_delivery_time: new Date(new Date().getTime() + 1000 * 60 * 30).toISOString(), agent_details: invoice?.agent_details, tracking_url: invoice?.tracking_id };
+         await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, reassignment_status);
+    }
     if (normalStatusFlow.includes(currentStatus)) {
       if (!normalStatusFlow.includes(newStatus)) {
         return new ResponseDto(
@@ -1438,7 +1443,7 @@ export class InvoicesService {
 
       // Check if the transition is allowed
       const allowedNextStatuses = allowedTransitions[currentStatus] || [];
-      if (!allowedNextStatuses.includes(newStatus) && !is_reassignment) {
+      if (!allowedNextStatuses.includes(newStatus)) {
         return new ResponseDto(
           false,
           `Cannot transition from '${currentStatus}' to '${newStatus}'. Allowed transitions: ${allowedNextStatuses.join(', ') || 'none'}`,
@@ -1500,7 +1505,7 @@ export class InvoicesService {
         'cancelled': [],
       };
       const allowedNextStatuses = allowedTransitions[currentStatus] || [];
-      if (!allowedNextStatuses.includes(newStatus) && !is_reassignment) {
+      if (!allowedNextStatuses.includes(newStatus)) {
         return new ResponseDto(false, `Cannot transition from '${currentStatus}' to '${newStatus}'. Allowed transitions:from deliverystatus ${allowedNextStatuses.join(', ') || 'none'}`, 400);
       }
     } else {
@@ -1541,7 +1546,7 @@ export class InvoicesService {
       throw new Error(`Error updating order status`);
     }
 
-    const orderDetail = await this.orderService.findOneLightweight(invoice.order.id)
+  
 
     let status: any = { status: newStatus }
     if (orderDetail?.order_through === 'tazty') {
