@@ -31,8 +31,8 @@ import { Order } from 'src/orders/entities/order.entity';
 import { MongooseModule } from '@nestjs/mongoose';
 import { OndcTransactionLog, OndcTransactionLogSchema } from 'src/ondc/schemas/ondc-transaction-log.schema';
 import { City, CitySchema } from 'src/ondc/schemas/city.schema';
-import { OndcService } from 'src/ondc/ondc.service';
 import { StoresModule } from 'src/stores/stores.module';
+import { OndcModule } from 'src/ondc/ondc.module';
 
 @Module({
   imports: [
@@ -70,9 +70,10 @@ import { StoresModule } from 'src/stores/stores.module';
       { name: City.name, schema: CitySchema },
     ]),
     StoresModule,
+    OndcModule,
   ],
   controllers: [ProductsController],
-  providers: [ProductsService, OndcService],
+  providers: [ProductsService],
   exports: [ProductsService],
 })
 export class ProductsModule { }

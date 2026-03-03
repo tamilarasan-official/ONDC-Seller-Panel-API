@@ -22,6 +22,14 @@ export class DeliveryAddressDto {
 
   @IsString()
   pin_code: string;
+
+  @IsString()
+  @IsOptional()
+  latitude: string;
+
+  @IsString()
+  @IsOptional()
+  longitude: string;
 }
 
 export class DeliveryChargesDto {

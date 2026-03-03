@@ -111,6 +111,7 @@ export class OrdersService {
     @InjectRepository(InvoiceItem)
     private readonly invoiceItemRepository: Repository<InvoiceItem>,
 
+    @Inject(forwardRef(() => InvoicesService))
     private readonly invoiceService: InvoicesService,
 
     @InjectRepository(ProductInventory)
@@ -1877,7 +1878,7 @@ export class OrdersService {
 
       console.log('updateInvoice', updateInvoice);
 
-      const updatedInvoiceResponse = await this.invoiceService.updateInvoiceStatus(invoice.id, { status: mappedStatus, is_reassignment });
+      const updatedInvoiceResponse = await this.invoiceService.updateInvoiceStatus(invoice.id, { status: mappedStatus },null, is_reassignment);
       console.log('updatedInvoiceResponse', updatedInvoiceResponse);
       if (!updatedInvoiceResponse.success) {
         return new ResponseDto(false, updatedInvoiceResponse.message, updatedInvoiceResponse.statusCode, updatedInvoiceResponse.data);
@@ -1915,7 +1916,6 @@ export class OrdersService {
       this.logger.log('Delivery partner rider status Initiated');
 
       let status: string | null = null;
-      let is_reassignment_flag: boolean = is_reassignment || false;
       if (deliveryPartnerRiderStatusDto.event === 'rider.assigned') {
         status = 'assigned';
       }
@@ -2018,7 +2018,7 @@ export class OrdersService {
         const mappedStatus = statusMapping[status];
         this.logger.log(`Mapping status: ${status} -> ${mappedStatus} for invoice ${invoiceToUse.id}`);
 
-        const updatedInvoice = await this.invoiceService.updateInvoiceStatus(invoiceToUse.id, { status: mappedStatus, is_reassignment: is_reassignment_flag });
+        const updatedInvoice = await this.invoiceService.updateInvoiceStatus(invoiceToUse.id, { status: mappedStatus }, null, is_reassignment);
 
         if (updatedInvoice.success) {
           invoiceToUse.status = mappedStatus;
@@ -2048,7 +2048,7 @@ export class OrdersService {
 
     const order = await this.orderRepository.findOne({
       where: { external_order_id },
-      relations: ['order_items', 'invoices'],
+      relations: ['order_items', 'invoices', 'store', 'store.config'],
     });
 
     if (!order) {
@@ -2093,6 +2093,18 @@ export class OrdersService {
     }
 
     await this.orderRepository.save(order);
+
+    const billInvoice = await this.invoiceRepository.findOne({
+      where: { order: { id: order.id }, type: 'bill' },
+    });
+
+    if (billInvoice?.id) {
+      try {
+        await this.invoiceService.createCancelShipment(billInvoice.id);
+      } catch (err: any) {
+        this.logger.warn(`Shiprocket/partner cancel failed for order ${order.id}: ${err?.message}`);
+      }
+    }
 
     return new ResponseDto(
       true,

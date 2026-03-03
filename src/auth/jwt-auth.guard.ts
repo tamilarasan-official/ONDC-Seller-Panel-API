@@ -29,7 +29,6 @@ export class JwtAuthGuard implements CanActivate {
     // Version check for tazty organization (runs for all routes, including open ones)
     if (orgCode === 'tazty') {
       const deviceInfo = this.deviceDetectionService.extractDeviceInfoFromHeaders(request);
-      Logger.log('Device Type', deviceInfo?.device_type);
 
       // Allow web devices - skip version check
       if (deviceInfo?.device_type === 'web') {
@@ -133,6 +132,8 @@ export class JwtAuthGuard implements CanActivate {
       { method: 'POST', pattern: /^\/orders\/webhook\/delivery-partner\/status(\/|$)/ },
       { method: 'POST', pattern: /^\/orders\/webhook\/delivery-partner\/rider-status(\/|$)/ },
       { method: 'POST', pattern: /^\/orders\/webhook\/delivery-partner\/location-status(\/|$)/ },
+      { method: 'POST', pattern: /^\/shprkt-orders\/webhook\/delivery-tracking(\/|$)/ },
+      { method: 'GET', pattern: /^\/shiprocket\/serviceability(\/|$)/ },
       { method: 'GET', pattern: /^\/ondc\/order-details(\/|$)/ },
       { method: 'POST', pattern: /^\/reviews(\/|$)/ },
       { method: 'POST', pattern: /^\/ondc\/sync-store-to-buyer(\/|$)/ },
