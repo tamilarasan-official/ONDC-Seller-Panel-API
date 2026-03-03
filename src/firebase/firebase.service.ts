@@ -57,7 +57,7 @@ export class FirebaseService {
           payload: {
             aps: {
               'content-available': 1, // Wake app from killed state
-              sound: 'notification.wav', // Custom sound file
+              sound: (payload?.data?.status === 'pending') ? 'notification.wav' : 'default', // Custom sound file
               badge: 1,
               alert: {
                 title: payload.title,
@@ -123,7 +123,7 @@ export class FirebaseService {
           payload: {
             aps: {
               'content-available': 1, // Wake app from killed state
-              sound: 'notification.wav', // Custom sound file
+              sound: (payload?.data?.status === 'pending') ? 'notification.wav' : 'default', // Custom sound file
               badge: 1,
               alert: {
                 title: payload.title,
@@ -248,7 +248,7 @@ export class FirebaseService {
           payload: {
             aps: {
               'content-available': 1, // Wake app from killed state
-              sound: 'notification.wav', // Custom sound file
+              sound: (payload?.data?.status === 'pending') ? 'notification.wav' : 'default', // Custom sound file
               badge: 1,
               alert: {
                 title: payload.title,
