@@ -31,7 +31,8 @@ import { Invoice } from 'src/invoices/entities/invoice.entity';
 import { AuditLog } from 'src/audit-logs/entities/audit-log.entity';
 import { DtoFactory } from 'src/shared/mappers/factory.util';
 import axios from 'axios';
-
+import { ShiprocketService } from 'src/shiprocket/shiprocket.service';
+import { ShiprocketServiceabilityQueryDto } from 'src/shiprocket/dto/serviceability-query.dto';
 @Injectable()
 export class OndcService {
   constructor(
@@ -55,6 +56,8 @@ export class OndcService {
 
     @InjectModel(City.name)
     private cityModel: Model<City>,
+
+    private readonly shiprocketService: ShiprocketService,
   ) { }
 
   async fetchStores(storeSearchDto: StoreSearchDto) {
@@ -319,7 +322,7 @@ export class OndcService {
     const query = this.storeRepository
       .createQueryBuilder('store')
       .leftJoinAndSelect('store.address', 'address')
-      // .leftJoinAndSelect('store.config', 'config')
+      .leftJoinAndSelect('store.config', 'config')
       .where('store.id = :store_id', { store_id });
 
     const store = await query.getOne();
@@ -335,6 +338,11 @@ export class OndcService {
     const pickupPincode = store.address.pincode;
     const dropPincode = delivery_address.pin_code;
 
+    const pickupLat = Number(store.address.latitude);
+    const pickupLong = Number(store.address.longitude);
+    const dropLat = Number(delivery_address.latitude);
+    const dropLong = Number(delivery_address.longitude);
+
     const params = {
       shippingDirection: 'FORWARD',
       pickupPincode,
@@ -347,24 +355,63 @@ export class OndcService {
       invoiceAmount: order_amount,
     };
 
+    const isHyperlocal = 
+        store.config?.delivery_type !== undefined &&
+        ShiprocketService.isHyperlocalDelivery(Number(store.config.delivery_type));
+
     try {
-      const response = await postToLogistics(
-        'goswift/shipments/calculate-rate',
-        params,
-        false,
-      );
 
-      if (!response || response.success == false || !response.data) {
-        // Return 30 as default if response is invalid
-        return ResponseDto.successResponse(
-          'Delivery charges fetched successfully',
-          {
-            amount: 30,
-          },
-        );
+      let deliveryCharge = 0;
+
+      if(isHyperlocal){
+
+        const serviceabilityQueryDto: ShiprocketServiceabilityQueryDto = {
+          pickup_postcode: pickupPincode,
+          delivery_postcode: dropPincode,
+          lat_from: pickupLat,
+          long_from: pickupLong,
+          lat_to: dropLat,
+          long_to: dropLong,
+          mode_of_transport: 2,
+        };
+
+        const response = await this.shiprocketService.checkServiceability(serviceabilityQueryDto);
+
+        if(response.status === true){
+          const data = response.data;
+          const rates = data.map((item: any) => item.rates);
+          deliveryCharge = rates.reduce((acc: number, curr: number) => acc + curr, 0);
+        }
+        else{
+          return ResponseDto.successResponse(
+            'Delivery charges fetched successfully',
+            {
+              amount: 30,
+            },
+          );
+        }
+
       }
+      else{
 
-      const deliveryCharge = response?.data?.total || 30;
+        const response = await postToLogistics(
+          'goswift/shipments/calculate-rate',
+          params,
+          false,
+        );
+  
+        if (!response || response.success == false || !response.data) {
+          // Return 30 as default if response is invalid
+          return ResponseDto.successResponse(
+            'Delivery charges fetched successfully',
+            {
+              amount: 30,
+            },
+          );
+        }
+  
+        deliveryCharge = response?.data?.total || 30;
+      }
 
       return ResponseDto.successResponse(
         'Delivery charges fetched successfully',

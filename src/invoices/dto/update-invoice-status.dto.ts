@@ -22,12 +22,6 @@ export class UpdateInvoiceStatusDto {
   @IsOptional()
   @IsBoolean()
   cancel_entire_order?: boolean;
-
-  @Transform(({ value }) => value === 'true' || value === true)
-  @IsOptional()
-  @IsBoolean()
-  is_reassignment: boolean = false;
-  
 }
 
 export class UpdateInvoicePaymentDto {
