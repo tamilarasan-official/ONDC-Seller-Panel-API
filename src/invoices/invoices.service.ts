@@ -557,7 +557,11 @@ export class InvoicesService {
     }
   }
 
-  async pushOrderStatusToBuyer(order_id: string, status: { status: string, preparation_time?: string, estimated_delivery_time?: string, agent_details?: { name: string, phone?: string, vehicle_number?: string, eta?: string, photo?: string }, tracking_url?: string, delivery_code?: string, cancel_reason?: { code: string, reason: string, cancelled_by?: string } }) {
+  async pushOrderStatusToBuyer(order_id: string, status: { status: string, 
+    preparation_time?: string, estimated_delivery_time?: string, agent_details?: 
+    { name: string, phone?: string, vehicle_number?: string, eta?: string, 
+      photo?: string }, tracking_url?: string, delivery_code?: string, 
+      cancel_reason?: { code: string, reason: string, cancelled_by?: string}, rider_reassigned?: boolean }) {
     try {
       const buyer_status = ['billed', 'packed', 'agent-assigned', 'agent-enroute-restaurant',
         'agent-arrived-restaurant', 'restaurant-delay', 'picked', 'out-for-delivery',
@@ -613,6 +617,10 @@ export class InvoicesService {
                 vehicle_number: 'TN-64-TZY-1234',
                 estimated_delivery_time: new Date(new Date().getTime() + 1000 * 60 * 10).toISOString(),
               };
+            }
+            if (status?.rider_reassigned) {
+              payload.message = `Your order has been reassigned to a new delivery partner.`;
+              payload.rider_reassigned = status.rider_reassigned;
             }
             break;
           case 'agent-enroute-restaurant':
@@ -1635,6 +1643,7 @@ export class InvoicesService {
         { updatedInvoice },
       );
     }
+
     if (normalStatusFlow.includes(currentStatus)) {
       if (!normalStatusFlow.includes(newStatus)) {
         return new ResponseDto(
@@ -1800,7 +1809,7 @@ export class InvoicesService {
     const orderDetail = await this.orderService.findOneLightweight(invoice.order.id)
 
     if (orderDetail?.order_through === 'tazty') {
-      await this.updateInvoiceStatusToTazty(order, updatedInvoice, newStatus);
+      await this.updateInvoiceStatusToTazty(orderDetail, updatedInvoice, newStatus);
     }
     return new ResponseDto(true, 'Invoice Status updated successfully', 200, { updatedInvoice });
   }
