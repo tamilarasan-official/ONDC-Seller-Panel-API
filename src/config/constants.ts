@@ -120,7 +120,8 @@ export enum UserRole {
   SuperUser = 2,
   StoreAdmin = 3,
   StoreUser = 4,
-  SupportAdmin = 5
+  SupportAdmin = 5,
+  FleetAdmin = 6,
 }
 
 export const STORE_STATUS = [
@@ -176,4 +177,18 @@ export const FOOD_TYPES: FoodType[] = [
   { id: 'egg', value: 'Egg' },
   { id: 'veg-and-non-veg', value: 'Veg and Non-Veg' },
   { id: 'pure-veg', value: 'Pure Veg' },
+];
+
+/** Role names allowed to register user-level FCM token and receive global order notifications (opt-in). */
+export const NOTIFICATION_ORDER_ELIGIBLE_ROLE_NAMES: string[] = [
+  'Super Admin',
+  'Super User',
+  'Support Admin',
+  'Fleet Admin',
+];
+
+/** Role names that receive order notifications for all orgs (no UserStore filter). Others are limited to orgs they have store access to. */
+export const NOTIFICATION_SUPER_ROLE_NAMES: string[] = [
+  'Super Admin',
+  'Super User',
 ];
