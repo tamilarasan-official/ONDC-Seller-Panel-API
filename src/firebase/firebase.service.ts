@@ -70,8 +70,8 @@ export class FirebaseService {
         android: {
           priority: 'high' as const, // High priority - wake app from killed state
           notification: {
-            sound: 'default',
-            channelId: 'default',
+            sound: (payload?.data?.status === 'pending') ? 'notification.wav' : 'default', // Custom sound file,
+            channelId: (payload?.data?.status === 'pending') ? 'notification.wav' : 'default', // Custom sound file,
             clickAction: payload.clickAction || 'FLUTTER_NOTIFICATION_CLICK',
           },
         },
@@ -136,8 +136,8 @@ export class FirebaseService {
         android: {
           priority: 'high' as const, // High priority - wake app from killed state
           notification: {
-            sound: 'default',
-            channelId: 'default',
+            sound: (payload?.data?.status === 'pending') ? 'notification.wav' : 'default', // Custom sound file,
+            channelId: (payload?.data?.status === 'pending') ? 'notification.wav' : 'default', // Custom sound file,
             clickAction: payload.clickAction || 'FLUTTER_NOTIFICATION_CLICK',
           },
         },
@@ -261,8 +261,8 @@ export class FirebaseService {
         android: {
           priority: 'high' as const, // High priority - wake app from killed state
           notification: {
-            sound: 'default',
-            channelId: 'default',
+            sound: (payload?.data?.status === 'pending') ? 'notification.wav' : 'default', // Custom sound file
+            channelId: (payload?.data?.status === 'pending') ? 'notification.wav' : 'default', // Custom sound file
             clickAction: payload.clickAction || 'FLUTTER_NOTIFICATION_CLICK',
           },
         },
