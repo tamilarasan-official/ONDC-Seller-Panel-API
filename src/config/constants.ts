@@ -124,6 +124,14 @@ export enum UserRole {
   FleetAdmin = 6,
 }
 
+/** Roles that see overall order count per customer (all stores in org). */
+export const CUSTOMER_OVERALL_ORDER_COUNT_ROLE_IDS: number[] = [
+  UserRole.SuperAdmin,
+  UserRole.SuperUser,
+  UserRole.SupportAdmin,
+  UserRole.FleetAdmin,
+];
+
 export const STORE_STATUS = [
   { id: 'pending', name: 'Pending' },
   { id: 'active', name: 'Active' },
