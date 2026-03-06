@@ -814,6 +814,17 @@ export class OrdersService {
         // Don't fail the order creation if notification fails
       }
 
+      // Send order notification to eligible users (Super Admin, Super User, Support Admin, Fleet Admin with opt-in)
+      try {
+        await this.notificationsService.sendOrderNotificationToEligibleUsers(
+          store.id,
+          savedOrder.id,
+          'pending',
+        );
+      } catch (error) {
+        console.error('Failed to send order notification to eligible users:', error);
+      }
+
       // Send notification email (after successful commit)
       const orderData = await this.orderRepository
         .createQueryBuilder('order')

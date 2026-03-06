@@ -495,6 +495,7 @@ export class UsersService {
     }
 
     const isSuperAdmin = callerRoleNames.includes('Super Admin');
+    const isSuperUser = callerRoleNames.includes('Super User');
     const isStoreAdmin = callerRoleNames.includes('Store Admin');
     const isStoreUser = callerRoleNames.includes('Store User');
     const isSupportAdmin = callerRoleNames.includes('Support Admin');
