@@ -13,7 +13,9 @@ import {
 import { NotificationsService } from './notifications.service';
 import { FirebaseConfigService } from '../firebase/firebase-config.service';
 import { RegisterStoreTokenDto } from './dto/register-store-token.dto';
+import { RegisterUserTokenDto } from './dto/register-user-token.dto';
 import { SendStoreNotificationDto } from './dto/send-store-notification.dto';
+import { UpdateNotificationPreferencesDto } from './dto/update-notification-preferences.dto';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 
 @Controller('notifications')
@@ -58,6 +60,39 @@ export class NotificationsController {
       +storeId,
       token,
     );
+  }
+
+  @Post('register-user-token')
+  registerUserToken(
+    @Body() registerUserTokenDto: RegisterUserTokenDto,
+    @Req() req,
+  ) {
+    const userId = req.user.id;
+    return this.notificationsService.registerUserToken(
+      userId,
+      registerUserTokenDto,
+    );
+  }
+
+  @Delete('unregister-user-token')
+  unregisterUserToken(@Req() req, @Body('token') token?: string) {
+    const userId = req.user.id;
+    return this.notificationsService.unregisterUserToken(userId, token);
+  }
+
+  @Get('preferences')
+  getNotificationPreferences(@Req() req) {
+    const userId = req.user.id;
+    return this.notificationsService.getNotificationPreferences(userId);
+  }
+
+  @Patch('preferences')
+  updateNotificationPreferences(
+    @Req() req,
+    @Body() body: UpdateNotificationPreferencesDto,
+  ) {
+    const userId = req.user.id;
+    return this.notificationsService.updateNotificationPreferences(userId, body);
   }
 
   @Post('send-store')
