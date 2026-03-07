@@ -44,6 +44,7 @@ export class StoreAddressDto {
   @IsNotEmpty()
   phone_number: string;
 
+  @Transform(({ value }) => (value === '' ? undefined : value))
   @IsString()
   @Length(10, 20)
   @IsOptional()
