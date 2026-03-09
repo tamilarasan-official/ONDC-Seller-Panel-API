@@ -70,9 +70,9 @@ export class FirebaseService {
         android: {
           priority: 'high' as const, // High priority - wake app from killed state
           notification: {
-            sound: 'default',
-            channelId: 'default',
-            clickAction: payload.clickAction || 'FLUTTER_NOTIFICATION_CLICK',
+             sound: (payload?.data?.status === 'pending') ? 'notification' : 'default', // Custom sound file,
+            channelId: (payload?.data?.status === 'pending') ? 'heads-up' : 'default', // Custom sound file,
+            // clickAction: payload.clickAction || 'FLUTTER_NOTIFICATION_CLICK',
           },
         },
         webpush: {
@@ -136,9 +136,9 @@ export class FirebaseService {
         android: {
           priority: 'high' as const, // High priority - wake app from killed state
           notification: {
-            sound: 'default',
-            channelId: 'default',
-            clickAction: payload.clickAction || 'FLUTTER_NOTIFICATION_CLICK',
+            sound: (payload?.data?.status === 'pending') ? 'notification' : 'default', // Custom sound file
+            channelId: (payload?.data?.status === 'pending') ? 'heads-up' : 'default', // Custom sound file,
+            // clickAction: payload.clickAction || 'FLUTTER_NOTIFICATION_CLICK',
           },
         },
         // Web push configuration
@@ -261,9 +261,9 @@ export class FirebaseService {
         android: {
           priority: 'high' as const, // High priority - wake app from killed state
           notification: {
-            sound: 'default',
-            channelId: 'default',
-            clickAction: payload.clickAction || 'FLUTTER_NOTIFICATION_CLICK',
+            sound: (payload?.data?.status === 'pending') ? 'notification' : 'default', // Custom sound file,
+            channelId: (payload?.data?.status === 'pending') ? 'heads-up' : 'default', // Custom sound file,
+            // clickAction: payload.clickAction || 'FLUTTER_NOTIFICATION_CLICK',
           },
         },
         webpush: {
