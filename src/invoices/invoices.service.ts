@@ -4,6 +4,8 @@ import * as path from 'path';
 import { v4 as uuidv4 } from 'uuid';
 import { toWords } from 'number-to-words';
 import { format } from 'date-fns';
+import { toZonedTime } from 'date-fns-tz';
+
 import {
   BadRequestException,
   forwardRef,
@@ -40,6 +42,11 @@ import { FilterDto } from 'src/filters/dto/create-filter.dto';
 import { PdfService, InvoiceData } from 'src/shared/utils/pdf.service';
 import { AppLoggerService } from 'src/shared/services/logger.service';
 import { AuditLogContext } from 'src/audit-logs/audit-log-context.util';
+import { ShiprocketService } from 'src/shiprocket/shiprocket.service';
+import { StoreShiprocketPickup } from 'src/stores/entities/store-shiprocket-pickup.entity';
+import { ShiprocketAddPickupDto } from 'src/shiprocket/dto/add-pickup.dto';
+import { Store } from 'src/stores/entities/store.entity';
+
 const logger = new AppLoggerService();
 
 @Injectable()
@@ -78,7 +85,17 @@ export class InvoicesService {
     @InjectRepository(ProductAddon)
     private readonly productAddonRepository: Repository<ProductAddon>,
 
+    @InjectRepository(StoreShiprocketPickup)
+    private readonly storeShiprocketPickupRepository: Repository<StoreShiprocketPickup>,
+
+    @Inject(forwardRef(() => ShiprocketService))
+    private readonly shiprocketService: ShiprocketService,
+
     private readonly configService: ConfigService,
+
+    @InjectRepository(Store)
+    private readonly storeRepository: Repository<Store>,
+
   ) { }
 
   async generate(generateInvoiceDto: GenerateInvoiceDto, user?: any) {
@@ -540,7 +557,11 @@ export class InvoicesService {
     }
   }
 
-  async pushOrderStatusToBuyer(order_id: string, status: { status: string, preparation_time?: string, estimated_delivery_time?: string, agent_details?: { name: string, phone?: string, vehicle_number?: string, eta?: string, photo?: string }, tracking_url?: string, delivery_code?: string, cancel_reason?: { code: string, reason: string, cancelled_by?: string } }) {
+  async pushOrderStatusToBuyer(order_id: string, status: { status: string, 
+    preparation_time?: string, estimated_delivery_time?: string, agent_details?: 
+    { name: string, phone?: string, vehicle_number?: string, eta?: string, 
+      photo?: string }, tracking_url?: string, delivery_code?: string, 
+      cancel_reason?: { code: string, reason: string, cancelled_by?: string}, rider_reassigned?: boolean }) {
     try {
       const buyer_status = ['billed', 'packed', 'agent-assigned', 'agent-enroute-restaurant',
         'agent-arrived-restaurant', 'restaurant-delay', 'picked', 'out-for-delivery',
@@ -596,6 +617,10 @@ export class InvoicesService {
                 vehicle_number: 'TN-64-TZY-1234',
                 estimated_delivery_time: new Date(new Date().getTime() + 1000 * 60 * 10).toISOString(),
               };
+            }
+            if (status?.rider_reassigned) {
+              payload.message = `Your order has been reassigned to a new delivery partner.`;
+              payload.rider_reassigned = status.rider_reassigned;
             }
             break;
           case 'agent-enroute-restaurant':
@@ -766,10 +791,12 @@ export class InvoicesService {
       .leftJoinAndSelect('invoice.invoice_items', 'invoiceItem')
       .leftJoinAndSelect('invoiceItem.order_item', 'orderItem')
       .leftJoinAndSelect('orderItem.product', 'product')
+      .leftJoinAndSelect('product.category', 'productCategory')
       .leftJoinAndSelect('invoice.order', 'order')
       .leftJoinAndSelect('order.customer', 'customer')
       .leftJoinAndSelect('order.shipping_address', 'shippingAddress')
       .leftJoinAndSelect('order.store', 'store')
+      .leftJoinAndSelect('store.config', 'storeConfig')
       .leftJoinAndSelect('store.category', 'category')
       .leftJoinAndSelect('store.address', 'storeAddress')
       .where('invoice.id = :invoiceId', { invoiceId })
@@ -903,13 +930,58 @@ export class InvoicesService {
 
       return dummyResponse;
     }
+    else {
+      const isHyperlocal =
+        store.config?.delivery_type !== undefined &&
+        ShiprocketService.isHyperlocalDelivery(Number(store.config.delivery_type));
+      const isValarOrg = (store.organization_code ?? '').toLowerCase() === 'valar';
 
-    const response = await postToLogistics('goswift/shipments', payload);
-    invoice.tracking_id = response.data.tracking_id;
-    invoice.status = 'packed';
-    await this.invoiceRepository.save(invoice);
-
-    return response.data;
+      if (isValarOrg) {
+        if (isHyperlocal) {
+          const response = await this.createShiprocketHyperlocalShipment(invoice);
+          if ((response as any)?.status_code === 1) {
+            invoice.status = 'packed';
+            invoice.delivery_reference_id = (response as any)?.order_id;
+            await this.invoiceRepository.save(invoice);
+            return {
+              status: true,
+              remark: 'Successfully created shipment',
+              vendor: 'Shiprocket',
+              data: response as any,
+            }
+          } else {
+            return {
+              status: false,
+              remark: 'Shipment creation failed',
+              vendor: 'Shiprocket',
+            }
+          }
+        } else {
+          const response = await postToLogistics('goswift/shipments', payload);
+          if ((response as any)?.status === true) {
+            invoice.tracking_id = response.data.tracking_id;
+            invoice.status = 'packed';
+            await this.invoiceRepository.save(invoice);
+            return response.data;
+          } else {
+            return {
+              status: false,
+              remark: 'Shipment creation failed',
+              vendor: 'Goswift logistics',
+            }
+          }
+        }
+      }
+      else {
+        invoice.status = 'packed';
+        await this.invoiceRepository.save(invoice);
+        return {
+          status: true,
+          remark: 'Successfully created shipment',
+          vendor: 'Tazty Delivery'
+        }
+      }
+    }
   }
 
   async getTrackingDetails(invoiceId: number): Promise<string> {
@@ -982,20 +1054,26 @@ export class InvoicesService {
   async createCancelShipment(invoiceId: number): Promise<any> {
     const invoice = await this.invoiceRepository.findOne({
       where: { id: invoiceId },
-      select: ['id', 'tracking_id'],
+      relations: ['order', 'order.store', 'order.store.config'],
     });
 
     if (!invoice) {
       throw new NotFoundException(`Invoice with ID ${invoiceId} not found`);
     }
 
-    if (!invoice.tracking_id) {
+    if (!invoice.tracking_id && !invoice.delivery_reference_id) {
       throw new NotFoundException(
-        `No tracking ID found for invoice ${invoiceId}`,
+        `No tracking ID or delivery reference found for invoice ${invoiceId}`,
       );
     }
 
     const env: any = this.configService.get<string>('NODE_ENV')?.toLowerCase();
+    const store = invoice.order?.store;
+    const isValarOrg = (store?.organization_code ?? '').toLowerCase() === 'valar';
+    const isHyperlocal =
+      store?.config?.delivery_type !== undefined &&
+      ShiprocketService.isHyperlocalDelivery(Number(store.config.delivery_type));
+    const useShiprocket = isValarOrg && isHyperlocal && invoice.delivery_reference_id;
 
     let cancelResponse: any;
 
@@ -1006,7 +1084,32 @@ export class InvoicesService {
         cancelled_at: new Date().toISOString(),
         message: 'Shipment cancelled successfully',
       };
+    } else if (useShiprocket) {
+      try {
+        const orderIdNum = Number(invoice.delivery_reference_id);
+        if (!Number.isNaN(orderIdNum)) {
+          cancelResponse = await this.shiprocketService.cancelOrder({
+            ids: [orderIdNum],
+            reason: 'Shipment cancelled by seller',
+          });
+        } else {
+          cancelResponse = await this.shiprocketService.cancelOrder({
+            awb_codes: invoice.tracking_id ? [invoice.tracking_id] : [],
+            reason: 'Shipment cancelled by seller',
+          });
+        }
+      } catch (err: any) {
+        this.logger.error(`Shiprocket cancel failed for invoice ${invoiceId}: ${err?.message}`);
+        throw new BadRequestException(
+          err?.message || 'Failed to cancel shipment with delivery partner.',
+        );
+      }
     } else {
+      if (!invoice.tracking_id) {
+        throw new NotFoundException(
+          `No tracking ID found for invoice ${invoiceId}. Cannot cancel non-Shiprocket shipment.`,
+        );
+      }
       cancelResponse = await postToLogistics(
         `goswift/shipments/${invoice.tracking_id}/cancel`,
       );
@@ -1016,6 +1119,132 @@ export class InvoicesService {
       message: 'Shipment cancelled successfully',
       data: cancelResponse,
     };
+  }
+
+  private async createShiprocketHyperlocalShipment(invoice: Invoice) {
+
+    const storeId = invoice.order.store.id;
+    const store = await this.storeRepository.findOne({where: { id: storeId }, relations: ['category']});
+    if(!store){
+      throw new Error(`Store not found`);
+    }
+    const storeName = invoice.order.store_data.name;
+    const storeCategoryName = store?.category.name || 'Others';
+    const storeAddress = invoice.order.store_data.address;
+    const shippingAddress = invoice.order.shipping_address_snapshot;
+
+
+    let pickup = await this.storeShiprocketPickupRepository.findOne({
+      where: { storeId: store.id },
+    });
+
+    if (!pickup) {
+      const fullAddress = `${storeAddress.address1}, ${storeAddress.address2}, ${storeAddress.address3}`.trim();
+      const addPickupDto: ShiprocketAddPickupDto = {
+        pickup_location: storeName,
+        name: storeName,
+        email: storeAddress.email,
+        phone: storeAddress.phone_number,
+        address: fullAddress,
+        city: storeAddress.city,
+        state: storeAddress.state,
+        country: storeAddress.country,
+        pin_code: storeAddress.pincode,
+        lat: Number(storeAddress.latitude) || 0,
+        long: Number(storeAddress.longitude) || 0,
+        is_hyperlocal: 1,
+      };
+      const addRes = await this.shiprocketService.addPickup(addPickupDto);
+      pickup = this.storeShiprocketPickupRepository.create({
+        storeId: store.id,
+        shiprocketPickupId: addRes.pickup_id,
+        shiprocketPickupCode: addRes.address.pickup_code,
+        shiprocketCompanyId: addRes.address.company_id,
+      });
+      await this.storeShiprocketPickupRepository.save(pickup);
+    }
+
+    try {
+      let customerLat: number | undefined;
+      let customerLong: number | undefined;
+      if (shippingAddress.gps) {
+        const parts = shippingAddress.gps.split(',').map((s) => parseFloat(s.trim()));
+        if (parts.length >= 2 && !Number.isNaN(parts[0]) && !Number.isNaN(parts[1])) {
+          customerLat = parts[0];
+          customerLong = parts[1];
+        }
+      }
+      let orderWeightKg = 0;
+      const orderDate = invoice.order.created_at.toISOString();
+      //convert to IST - YYYY-MM-DD HH:mm
+      const orderDateModified = format(toZonedTime(new Date(orderDate), 'Asia/Kolkata'), 'yyyy-MM-dd HH:mm');
+      const mapCategoryForShiprocket = (raw: string | undefined): string => {
+        const key = (raw ?? '').trim().toLowerCase();
+        if (key === 'f&b') return 'Food';
+        if (key === 'electronics') return 'Electronics';
+        if (key === 'grocery') return 'Groceries';
+        return 'Others';
+      };
+      const categoryName = mapCategoryForShiprocket(storeCategoryName);
+      let subTotal = 0.0;
+      const order_items = await Promise.all(
+        (invoice.invoice_items ?? []).map(async (invItem) => {
+          const oi: OrderItem = invItem.order_item as any;
+          const sellingPrice = Number(oi?.price ?? 0);
+          subTotal += oi.total_price;
+          const product = await this.productRepository.findOne({
+            where: { id: oi.product_id },
+          });
+          const weight = product?.weight ?? 0;
+          if(weight > 0){
+            orderWeightKg += weight * oi.quantity;
+          }
+          return {
+            name: oi?.product_name,
+            category_name: categoryName,
+            sku: oi.product_id.toString(),
+            units: oi.quantity,
+            selling_price: String(Math.round(sellingPrice * 100) / 100),
+          };
+        }),
+      );
+      const createPayload = {
+        order_id: invoice.order.order_code,
+        order_date: orderDateModified,
+        pickup_location: String(pickup.shiprocketPickupCode),
+        billing_customer_name: shippingAddress.name,
+        billing_last_name:'',
+        billing_address: `${shippingAddress.address1}, ${shippingAddress.address2}, ${shippingAddress.address3}`.trim(),
+        billing_city: shippingAddress.city,
+        billing_pincode: shippingAddress.pincode,
+        billing_state: shippingAddress.state,
+        billing_country: 'India',
+        billing_email: shippingAddress.email ?? undefined,
+        billing_phone: String(shippingAddress.phone ?? ''),
+        latitude: customerLat,
+        longitude: customerLong,
+        shipping_is_billing: true,
+        order_items: order_items.length ? order_items : undefined,
+        payment_method: (invoice.order.payment_method === 'COD' ? 'COD' : 'Prepaid') as 'COD' | 'Prepaid',
+        sub_total: subTotal,
+        order_weight: orderWeightKg>0 ? orderWeightKg : 1,
+        length: 10,
+        breadth: 15,
+        height: 20,
+        weigth: orderWeightKg,
+        shipping_method: 'HL',
+      };
+      const createRes = await this.shiprocketService.createOrder(createPayload);
+      if (createRes.status_code === 1) {
+        await this.shiprocketService.assignAwb({ shipment_id: String(createRes.shipment_id) });
+      }
+      return createRes;
+    } catch (err: any) {
+      this.logger.error(`Shiprocket create shipment failed for invoice ${invoice.id}: ${err?.message}`, err?.stack);
+      throw new BadRequestException(
+        err?.message?.replace?.(/^Shiprocket: /, '') || 'Shiprocket delivery request failed. Please try again or use standard delivery.',
+      );
+    }
   }
 
   async findAll(
@@ -1265,7 +1494,8 @@ export class InvoicesService {
   async updateInvoiceStatus(
     id: number,
     updateInvoiceStatusDto: UpdateInvoiceStatusDto,
-    user?: any
+    user?: any,
+    is_reassignment: boolean = false
   ) {
     console.log('updateInvoiceStatusDto: ', updateInvoiceStatusDto);
     const invoice = await this.invoiceRepository.findOne({
@@ -1437,6 +1667,11 @@ export class InvoicesService {
 
       // Check if the transition is allowed
       const allowedNextStatuses = allowedTransitions[currentStatus] || [];
+
+      if(is_reassignment && invoice.order.order_through === 'tazty'){
+        await this.updateInvoiceStatusToTazty(invoice.order, invoice, currentStatus, true);
+      }
+      
       if (!allowedNextStatuses.includes(newStatus)) {
         return new ResponseDto(
           false,
@@ -1498,12 +1733,43 @@ export class InvoicesService {
         'delivered': [],
         'cancelled': [],
       };
+
       const allowedNextStatuses = allowedTransitions[currentStatus] || [];
+
+      if(is_reassignment && invoice.order.order_through === 'tazty'){
+          await this.updateInvoiceStatusToTazty(invoice.order, invoice, currentStatus, true);
+      }
+
       if (!allowedNextStatuses.includes(newStatus)) {
-        return new ResponseDto(false, `Cannot transition from '${currentStatus}' to '${newStatus}'. Allowed transitions: ${allowedNextStatuses.join(', ') || 'none'}`, 400);
+        return new ResponseDto(false, `Cannot transition from '${currentStatus}' to '${newStatus}'. Allowed transitions:from ${allowedNextStatuses.join(', ') || 'none'}`, 400);
       }
     } else {
       return new ResponseDto(false, 'Current invoice status invalid', 400);
+    }
+
+    let storeId = invoice.order.store?.id;
+      const store = await this.storeRepository.findOne({
+        where: { id: storeId},
+        relations: ['config'],
+      });
+    
+    if(!store){
+      return new ResponseDto(false, 'Store not found', 404);
+    }
+    
+    if(store?.organization_code.toLowerCase() === 'valar'){
+      if(newStatus === 'packed'){
+        const response = await this.createShiprocketHyperlocalShipment(invoice);
+        logger.log(`Shiprocket shipment created successfully`, JSON.stringify(response));
+        const statusCode = (response as any)?.status_code;
+        if(statusCode == 1){
+          invoice.delivery_reference_id = (response as any)?.order_id;
+          await this.invoiceRepository.save(invoice);
+        }
+        else{
+          return new ResponseDto(false, 'Unable to update status to packed due to Logistics error', 400);
+        }
+      }
     }
 
     // Update invoice status and save to trigger audit log subscriber
@@ -1534,7 +1800,7 @@ export class InvoicesService {
       throw new Error(`Error updating invoice`);
     }
 
-    const order = await this.orderService.updateOrderStatus(invoice.order.id, user);
+    const order : Order = await this.orderService.updateOrderStatus(invoice.order.id, user) as any;
 
     if (!order) {
       throw new Error(`Error updating order status`);
@@ -1542,71 +1808,55 @@ export class InvoicesService {
 
     const orderDetail = await this.orderService.findOneLightweight(invoice.order.id)
 
-    let status: any = { status: newStatus }
     if (orderDetail?.order_through === 'tazty') {
-
-      switch (newStatus) {
-        case 'packed':
-          status = { status: 'packed', preparation_time: orderDetail?.preparation_time, estimated_delivery_time: new Date(new Date().getTime() + 1000 * 60 * 30).toISOString() };
-          await this.pushOrderStatusToDeliveryPartner(orderDetail?.order_code.toString(), { status: 'ready', preparation_time: new Date().toISOString() });
-          break;
-        case 'agent-assigned':
-          console.log('status: ', status);
-          status = { status: 'agent-assigned', estimated_delivery_time: new Date(new Date().getTime() + 1000 * 60 * 30).toISOString(), agent_details: invoice?.agent_details, tracking_url: invoice?.tracking_id }
-          break;
-        case 'agent-enroute-restaurant':
-          status = { status: 'agent-enroute-restaurant', agent_details: invoice?.agent_details, tracking_url: invoice?.tracking_id }
-          break;
-        case 'agent-arrived-restaurant':
-          status = { status: 'agent-arrived-restaurant', agent_details: invoice?.agent_details, tracking_url: invoice?.tracking_id }
-          break;
-        case 'restaurant-delay':
-          status = { status: 'restaurant-delay', agent_details: invoice?.agent_details, tracking_url: invoice?.tracking_id }
-          break;
-        case 'picked':
-          status = { status: 'picked', agent_details: invoice?.agent_details, tracking_url: invoice?.tracking_id, delivery_code: invoice?.delivery_code }
-          break;
-        case 'out-for-delivery':
-          status = { status: 'out-for-delivery', agent_details: invoice?.agent_details, tracking_url: invoice?.tracking_id, delivery_code: invoice?.delivery_code }
-          break;
-        case 'agent-enroute-to-customer':
-          status = { status: 'agent-enroute-to-customer', agent_details: invoice?.agent_details, tracking_url: invoice?.tracking_id, delivery_code: invoice?.delivery_code }
-          break;
-        case 'agent-nearby':
-          status = { status: 'agent-nearby', agent_details: invoice?.agent_details, tracking_url: invoice?.tracking_id, delivery_code: invoice?.delivery_code }
-          break;
-        case 'traffic-delay':
-          status = { status: 'traffic-delay', agent_details: invoice?.agent_details, tracking_url: invoice?.tracking_id, delivery_code: invoice?.delivery_code }
-          break;
-        case 'weather-delay':
-          status = { status: 'weather-delay', agent_details: invoice?.agent_details, tracking_url: invoice?.tracking_id, delivery_code: invoice?.delivery_code }
-          break;
-        case 'customer-delay':
-          status = { status: 'customer-delay', agent_details: invoice?.agent_details, tracking_url: invoice?.tracking_id, delivery_code: invoice?.delivery_code }
-          break;
-        case 'operational-delay':
-          status = { status: 'operational-delay', agent_details: invoice?.agent_details, tracking_url: invoice?.tracking_id, delivery_code: invoice?.delivery_code }
-          break;
-        case 'delivered':
-          status = { status: 'delivered', agent_details: invoice?.agent_details, tracking_url: invoice?.tracking_id }
-          break;
-        case 'cancelled':
-          status = {
-            status: 'cancelled',
-            cancel_reason: updatedInvoice.cancel_reason ? {
-              code: updatedInvoice.cancel_reason.code,
-              reason: updatedInvoice.cancel_reason.reason,
-              cancelled_by: updatedInvoice.cancel_reason.cancelled_by
-            } : null
-          };
-          break;
-        default:
-          break;
-      }
-      await this.pushOrderStatusToBuyer(orderDetail?.external_order_id, status);
+      await this.updateInvoiceStatusToTazty(orderDetail, updatedInvoice, newStatus);
     }
-
     return new ResponseDto(true, 'Invoice Status updated successfully', 200, { updatedInvoice });
+  }
+
+  async updateInvoiceStatusToTazty(order: Order, invoice: Invoice,status:string,rider_reassigned?:boolean){
+    let param: any = {status};
+    switch (status) {
+      case 'packed':
+        param = { status: 'packed', preparation_time: order?.preparation_time, estimated_delivery_time: new Date(new Date().getTime() + 1000 * 60 * 30).toISOString() };
+        await this.pushOrderStatusToDeliveryPartner(order?.order_code.toString(), { status: 'ready', preparation_time: new Date().toISOString() });
+        break;
+      case 'agent-assigned':
+        param = { status: 'agent-assigned', estimated_delivery_time: new Date(new Date().getTime() + 1000 * 60 * 30).toISOString(), agent_details: invoice?.agent_details, tracking_url: invoice?.tracking_id }
+        break;
+      case 'agent-enroute-restaurant':
+      case 'agent-arrived-restaurant':
+      case 'restaurant-delay':
+        param = { status, agent_details: invoice?.agent_details, tracking_url: invoice?.tracking_id }
+        break;
+      case 'picked':
+      case 'out-for-delivery':
+      case 'agent-enroute-to-customer':
+      case 'agent-nearby':
+      case 'traffic-delay':
+      case 'weather-delay':
+      case 'customer-delay':
+      case 'operational-delay':
+        param = { status, agent_details: invoice?.agent_details, tracking_url: invoice?.tracking_id, delivery_code: invoice?.delivery_code }
+        break;
+      case 'delivered':
+        param = { status: 'delivered', agent_details: invoice?.agent_details, tracking_url: invoice?.tracking_id }
+        break;
+      case 'cancelled':
+        param = {
+          status: 'cancelled',
+          cancel_reason: invoice.cancel_reason ? {
+            code: invoice.cancel_reason.code,
+            reason: invoice.cancel_reason.reason,
+            cancelled_by: invoice.cancel_reason.cancelled_by
+          } : null
+        };
+        break;
+    }
+    if(rider_reassigned){
+      param.rider_reassigned = true;
+    }
+    await this.pushOrderStatusToBuyer(order?.external_order_id, param);
   }
 
   async returnInvoice(returnInvoiceDto: ReturnInvoiceDto) {

@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { forwardRef, Module } from '@nestjs/common';
 import { OndcController } from './ondc.controller';
 import { OndcService } from './ondc.service';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -11,6 +11,8 @@ import { Invoice } from 'src/invoices/entities/invoice.entity';
 import { AuditLog } from 'src/audit-logs/entities/audit-log.entity';
 import { OndcTransactionLog, OndcTransactionLogSchema } from './schemas/ondc-transaction-log.schema';
 import { City, CitySchema } from './schemas/city.schema';
+import { ShiprocketModule } from 'src/shiprocket/shiprocket.module';
+
 @Module({
   imports: [
     TypeOrmModule.forFeature([Store, Product, Order, Invoice, AuditLog]),
@@ -35,6 +37,7 @@ import { City, CitySchema } from './schemas/city.schema';
       { name: OndcTransactionLog.name, schema: OndcTransactionLogSchema },
       { name: City.name, schema: CitySchema }
     ]),
+    ShiprocketModule,
   ],
   controllers: [OndcController],
   providers: [OndcService],

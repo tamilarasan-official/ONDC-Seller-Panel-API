@@ -1,15 +1,28 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  NotFoundException,
+  ForbiddenException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, In } from 'typeorm';
 import { StoreFcmToken } from './entities/store-fcm-token.entity';
 import { StoreNotification } from './entities/store-notification.entity';
 import { UserStoreNotificationStatus } from './entities/user-store-notification-status.entity';
+import { UserFcmToken } from './entities/user-fcm-token.entity';
+import { UserNotificationPreference } from './entities/user-notification-preference.entity';
 import { FirebaseService } from '../firebase/firebase.service';
 import { RegisterStoreTokenDto } from './dto/register-store-token.dto';
 import { SendStoreNotificationDto } from './dto/send-store-notification.dto';
+import { RegisterUserTokenDto } from './dto/register-user-token.dto';
+import { UpdateNotificationPreferencesDto } from './dto/update-notification-preferences.dto';
 import { ResponseDto } from '../shared/response.dto';
 import { User } from '../users/entities/user.entity';
 import { Store } from '../stores/entities/store.entity';
+import {
+  NOTIFICATION_ORDER_ELIGIBLE_ROLE_NAMES,
+  NOTIFICATION_SUPER_ROLE_NAMES,
+} from '../config/constants';
 
 @Injectable()
 export class NotificationsService {
@@ -31,8 +44,35 @@ export class NotificationsService {
     @InjectRepository(Store)
     private storeRepository: Repository<Store>,
 
+    @InjectRepository(UserFcmToken)
+    private userFcmTokenRepository: Repository<UserFcmToken>,
+
+    @InjectRepository(UserNotificationPreference)
+    private userNotificationPreferenceRepository: Repository<UserNotificationPreference>,
+
     private firebaseService: FirebaseService,
   ) { }
+
+  /** Throws ForbiddenException if user does not have any of the eligible roles for user-level notifications. */
+  private async ensureEligibleRole(userId: number): Promise<User> {
+    const user = await this.userRepository.findOne({
+      where: { id: userId },
+      relations: ['roles'],
+    });
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+    const roleNames = (user.roles || []).map((r) => r.name);
+    const hasEligible = NOTIFICATION_ORDER_ELIGIBLE_ROLE_NAMES.some((name) =>
+      roleNames.includes(name),
+    );
+    if (!hasEligible) {
+      throw new ForbiddenException(
+        'Only Super Admin, Super User, Support Admin, or Fleet Admin can use this feature',
+      );
+    }
+    return user;
+  }
 
   async registerStoreToken(
     userId: number,
@@ -485,6 +525,300 @@ export class NotificationsService {
       );
     } catch (error) {
       this.logger.error('Failed to update user activity:', error);
+    }
+  }
+
+  // ---------- User-level (role-based) notifications ----------
+
+  async registerUserToken(
+    userId: number,
+    dto: RegisterUserTokenDto,
+  ): Promise<ResponseDto<any>> {
+    try {
+      await this.ensureEligibleRole(userId);
+
+      const user = await this.userRepository.findOne({
+        where: { id: userId },
+      });
+      if (!user) {
+        throw new NotFoundException('User not found');
+      }
+
+      if (dto.device_id) {
+        await this.userFcmTokenRepository.update(
+          {
+            user: { id: userId },
+            device_id: dto.device_id,
+            is_active: true,
+          },
+          { is_active: false },
+        );
+      }
+
+      let userToken = await this.userFcmTokenRepository.findOne({
+        where: {
+          user: { id: userId },
+          token: dto.token,
+        },
+      });
+
+      if (userToken) {
+        userToken.device_type = dto.device_type ?? userToken.device_type;
+        userToken.device_id = dto.device_id ?? userToken.device_id;
+        userToken.browser = dto.browser ?? userToken.browser;
+        userToken.is_active = true;
+        userToken.last_active = new Date();
+        userToken.updated_at = new Date();
+      } else {
+        userToken = this.userFcmTokenRepository.create({
+          user,
+          token: dto.token,
+          device_type: dto.device_type || 'web',
+          device_id: dto.device_id,
+          browser: dto.browser,
+          is_active: true,
+          last_active: new Date(),
+        });
+      }
+
+      await this.userFcmTokenRepository.save(userToken);
+
+      return new ResponseDto(
+        true,
+        'User FCM token registered successfully',
+        201,
+      );
+    } catch (error) {
+      if (error instanceof ForbiddenException || error instanceof NotFoundException) {
+        throw error;
+      }
+      this.logger.error('Failed to register user FCM token:', error);
+      return new ResponseDto(false, 'Failed to register user FCM token', 500);
+    }
+  }
+
+  async unregisterUserToken(
+    userId: number,
+    token?: string,
+  ): Promise<ResponseDto<any>> {
+    try {
+      await this.ensureEligibleRole(userId);
+
+      const where: any = { user: { id: userId }, is_active: true };
+      if (token) {
+        where.token = token;
+      }
+
+      await this.userFcmTokenRepository.update(where, { is_active: false });
+
+      return new ResponseDto(
+        true,
+        'User FCM token unregistered successfully',
+        200,
+      );
+    } catch (error) {
+      if (error instanceof ForbiddenException || error instanceof NotFoundException) {
+        throw error;
+      }
+      this.logger.error('Failed to unregister user FCM token:', error);
+      return new ResponseDto(false, 'Failed to unregister user FCM token', 500);
+    }
+  }
+
+  async getNotificationPreferences(userId: number): Promise<ResponseDto<any>> {
+    try {
+      await this.ensureEligibleRole(userId);
+
+      let prefs = await this.userNotificationPreferenceRepository.findOne({
+        where: { user: { id: userId } },
+      });
+
+      if (!prefs) {
+        const user = await this.userRepository.findOne({
+          where: { id: userId },
+        });
+        if (!user) {
+          throw new NotFoundException('User not found');
+        }
+        prefs = this.userNotificationPreferenceRepository.create({
+          user,
+          receive_order_notifications: false,
+        });
+        await this.userNotificationPreferenceRepository.save(prefs);
+      }
+
+      return new ResponseDto(
+        true,
+        'Preferences retrieved successfully',
+        200,
+        {
+          receive_order_notifications: prefs.receive_order_notifications,
+        },
+      );
+    } catch (error) {
+      if (error instanceof ForbiddenException || error instanceof NotFoundException) {
+        throw error;
+      }
+      this.logger.error('Failed to get notification preferences:', error);
+      return new ResponseDto(false, 'Failed to get notification preferences', 500);
+    }
+  }
+
+  async updateNotificationPreferences(
+    userId: number,
+    dto: UpdateNotificationPreferencesDto,
+  ): Promise<ResponseDto<any>> {
+    try {
+      await this.ensureEligibleRole(userId);
+
+      let prefs = await this.userNotificationPreferenceRepository.findOne({
+        where: { user: { id: userId } },
+      });
+
+      if (!prefs) {
+        const user = await this.userRepository.findOne({
+          where: { id: userId },
+        });
+        if (!user) {
+          throw new NotFoundException('User not found');
+        }
+        prefs = this.userNotificationPreferenceRepository.create({
+          user,
+          receive_order_notifications: dto.receive_order_notifications ?? false,
+        });
+      } else if (dto.receive_order_notifications !== undefined) {
+        prefs.receive_order_notifications = dto.receive_order_notifications;
+      }
+
+      await this.userNotificationPreferenceRepository.save(prefs);
+
+      return new ResponseDto(
+        true,
+        'Preferences updated successfully',
+        200,
+        {
+          receive_order_notifications: prefs.receive_order_notifications,
+        },
+      );
+    } catch (error) {
+      if (error instanceof ForbiddenException || error instanceof NotFoundException) {
+        throw error;
+      }
+      this.logger.error('Failed to update notification preferences:', error);
+      return new ResponseDto(false, 'Failed to update notification preferences', 500);
+    }
+  }
+
+  /**
+   * Send order notification to eligible users (by role + opt-in + org access).
+   * Fire-and-forget; no persistence. Super Admin/Super User get all orgs; others only orgs they have store access to.
+   */
+  async sendOrderNotificationToEligibleUsers(
+    storeId: number,
+    orderId: number,
+    status: string,
+  ): Promise<void> {
+    try {
+      const store = await this.storeRepository.findOne({
+        where: { id: storeId },
+      });
+      if (!store) {
+        return;
+      }
+
+      const orgCode = store.organization_code;
+
+      const prefs = await this.userNotificationPreferenceRepository.find({
+        where: { receive_order_notifications: true },
+        relations: ['user', 'user.roles', 'user.stores', 'user.stores.store'],
+      });
+
+      const eligibleUserIds: number[] = [];
+
+      for (const pref of prefs) {
+        const user = pref.user as User & { roles?: { name: string }[]; stores?: { store?: { organization_code: string } }[] };
+        const roleNames = (user.roles || []).map((r) => r.name);
+        const hasEligibleRole = NOTIFICATION_ORDER_ELIGIBLE_ROLE_NAMES.some(
+          (name) => roleNames.includes(name),
+        );
+        if (!hasEligibleRole) {
+          continue;
+        }
+
+        const hasSuperRole = NOTIFICATION_SUPER_ROLE_NAMES.some((name) =>
+          roleNames.includes(name),
+        );
+        if (hasSuperRole) {
+          eligibleUserIds.push(user.id);
+          continue;
+        }
+
+        const hasAccessToOrg = (user.stores || []).some(
+          (us) => us.store?.organization_code === orgCode,
+        );
+        if (hasAccessToOrg) {
+          eligibleUserIds.push(user.id);
+        }
+      }
+
+      if (eligibleUserIds.length === 0) {
+        return;
+      }
+
+      const tokens = await this.userFcmTokenRepository.find({
+        where: {
+          user: { id: In(eligibleUserIds) },
+          is_active: true,
+        },
+      });
+
+      if (tokens.length === 0) {
+        return;
+      }
+
+      let title = '';
+      let body = '';
+
+      if (status === 'pending') {
+        title = 'New Order Placed';
+        body = `New Order #${orderId} has been placed. Please review the details below and prepare for fulfillment.`;
+      } else if (status === 'cancelled') {
+        title = 'Order Cancelled';
+        body = `Order #${orderId} has been cancelled.`;
+      } else if (status === 'billed') {
+        title = 'Order Accepted';
+        body = `Order #${orderId} has been accepted. Please prepare for fulfillment.`;
+      } else if (status === 'delivered') {
+        title = 'Order Delivered';
+        body = `Order #${orderId} has been delivered`;
+      } else {
+        return;
+      }
+
+      const tokenStrings = tokens.map((t) => t.token);
+      const payload = {
+        title,
+        body,
+        icon: '/order-icon.png',
+        clickAction: `/orders/${orderId}`,
+        data: {
+          store_id: String(storeId),
+          order_id: String(orderId),
+          status: String(status),
+          type: 'order_update',
+          organization_code: String(orgCode),
+        },
+      };
+
+      await this.firebaseService.sendNotificationToMultipleTokens(
+        tokenStrings,
+        payload,
+      );
+    } catch (error) {
+      this.logger.error(
+        `Failed to send order notification to eligible users: ${error?.message}`,
+        error?.stack,
+      );
     }
   }
 

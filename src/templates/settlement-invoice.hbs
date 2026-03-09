@@ -212,6 +212,7 @@
           <thead>
             <tr>
               <th>Order ID</th>
+              <th>Status</th>
               <th>Product Value (₹)</th>
               <th>Charges (₹)</th>
               <th>Net Payout (₹)</th>
@@ -221,6 +222,7 @@
             {{#each orders}}
             <tr>
               <td>{{this.orderId}}</td>
+              <td>{{this.status}}</td>
               <td>{{this.productValue}}</td>
               <td>{{this.charges}}</td>
               <td>{{this.netPayout}}</td>

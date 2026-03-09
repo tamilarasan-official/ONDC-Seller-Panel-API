@@ -13,6 +13,9 @@ import { Product } from 'src/products/entities/product.entity';
 import { ProductVariant } from 'src/products/entities/product-variants.entity';
 import { ProductAddon } from 'src/products/entities/product-addon.entity';
 import { NotificationsModule } from 'src/notifications/notifications.module';
+import { ShiprocketModule } from 'src/shiprocket/shiprocket.module';
+import { StoreShiprocketPickup } from 'src/stores/entities/store-shiprocket-pickup.entity';
+import { Store } from 'src/stores/entities/store.entity';
 
 @Module({
   imports: [
@@ -26,9 +29,13 @@ import { NotificationsModule } from 'src/notifications/notifications.module';
       Product,
       ProductVariant,
       ProductAddon,
+      StoreShiprocketPickup,
+      Store,
+      Product
     ]),
     forwardRef(() => OrdersModule),
     forwardRef(() => NotificationsModule),
+    forwardRef(() => ShiprocketModule),
   ],
   controllers: [InvoicesController],
   providers: [InvoicesService],
