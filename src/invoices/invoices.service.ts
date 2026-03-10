@@ -1312,8 +1312,11 @@ export class InvoicesService {
     }
 
     if (filters?.status?.length) {
+      const statusArray = Array.isArray(filters.status)
+        ? filters.status
+        : [filters.status];
       query.andWhere('invoice.status IN (:...status)', {
-        status: filters.status,
+        status: statusArray,
       });
     }
 
@@ -1387,6 +1390,70 @@ export class InvoicesService {
 
     const total = await query.clone().getCount();
 
+    // Per-status breakdown when multiple statuses are requested (e.g. in-progress merged view)
+    let status_counts: Record<string, number> | undefined;
+    const statusArrayForCounts = filters?.status
+      ? (Array.isArray(filters.status) ? filters.status : [filters.status])
+      : [];
+    if (statusArrayForCounts.length > 1) {
+      const countsQuery = this.invoiceRepository
+        .createQueryBuilder('sc_invoice')
+        .leftJoin('sc_invoice.order', 'sc_order')
+        .leftJoin('sc_order.customer', 'sc_customer')
+        .leftJoin('sc_order.store', 'sc_store')
+        .select('sc_invoice.status', 'status')
+        .addSelect('COUNT(*)', 'count')
+        .where('sc_store.organization_code = :sc_orgCode', { sc_orgCode: organizationCode })
+        .andWhere('sc_invoice.type IN (:...sc_types)', { sc_types: ['bill', 'cancel'] })
+        .andWhere('sc_invoice.status IN (:...sc_statuses)', { sc_statuses: statusArrayForCounts })
+        .groupBy('sc_invoice.status');
+
+      if (filters?.from_date && filters?.to_date) {
+        countsQuery.andWhere('sc_invoice.created_at BETWEEN :sc_from AND :sc_to', {
+          sc_from: filters.from_date,
+          sc_to: filters.to_date,
+        });
+      } else if (filters?.date_range) {
+        const { start: sc_start, end: sc_end } = this.getDateRange(
+          filters.date_range as 'today' | 'this_week' | 'this_month',
+        );
+        countsQuery.andWhere(
+          'sc_invoice.created_at BETWEEN :sc_start AND :sc_end',
+          { sc_start, sc_end },
+        );
+      }
+
+      if (filters?.search?.length) {
+        const terms = Array.isArray(filters.search)
+          ? filters.search
+          : [filters.search];
+        terms.forEach((term, i) => {
+          const scSearch = `%${term.toLowerCase()}%`;
+          countsQuery.andWhere(
+            `(
+              LOWER(CAST(sc_order.order_code AS TEXT)) LIKE :sc_s${i}
+              OR LOWER(CAST(sc_invoice.code AS TEXT)) LIKE :sc_s${i}
+              OR LOWER(sc_customer.name) LIKE :sc_s${i}
+              OR LOWER(COALESCE(sc_customer.phone, '')) LIKE :sc_s${i}
+              OR LOWER(sc_store.name) LIKE :sc_s${i}
+            )`,
+            { [`sc_s${i}`]: scSearch },
+          );
+        });
+      }
+
+      if (store_id) {
+        countsQuery.andWhere('sc_store.id = :sc_storeId', { sc_storeId: store_id });
+      }
+
+      const countsRaw: { status: string; count: string }[] =
+        await countsQuery.getRawMany();
+      status_counts = {};
+      for (const row of countsRaw) {
+        status_counts[row.status] = parseInt(row.count, 10) || 0;
+      }
+    }
+
     if (shouldPaginate) {
       query.skip((page - 1) * limit).take(limit);
     }
@@ -1421,6 +1488,7 @@ export class InvoicesService {
     return new ResponseDto(true, 'Orders retrieved successfully', 200, {
       invoice: result,
       total,
+      ...(status_counts !== undefined && { status_counts }),
       ...(shouldPaginate && {
         page,
         limit,
@@ -1485,8 +1553,7 @@ export class InvoicesService {
 
       return new ResponseDto(true, 'Invoice retrieved successfully', 200, result);
 
-    } catch (error) {
-      console.error('Error fetching invoice (lightweight):', error);
+    } catch {
       return new ResponseDto(false, 'Failed to fetch invoice details', 500);
     }
   }
@@ -1497,7 +1564,6 @@ export class InvoicesService {
     user?: any,
     is_reassignment: boolean = false
   ) {
-    console.log('updateInvoiceStatusDto: ', updateInvoiceStatusDto);
     const invoice = await this.invoiceRepository.findOne({
       where: { id },
       relations: [
