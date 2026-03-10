@@ -62,6 +62,12 @@ export class NotificationsController {
     );
   }
 
+  @Post('unregister-store-token-all')
+  unregisterAllStoreTokens(@Req() req, @Body('token') token?: string) {
+    const userId = req.user.id;
+    return this.notificationsService.unregisterAllStoreTokens(userId, token);
+  }
+
   @Post('register-user-token')
   registerUserToken(
     @Body() registerUserTokenDto: RegisterUserTokenDto,
