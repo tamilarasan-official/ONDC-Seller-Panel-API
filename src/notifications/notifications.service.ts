@@ -196,6 +196,9 @@ export class NotificationsService {
     try {
       const whereCondition: any = {
         user: { id: userId },
+        // ✅ IMPORTANT: Restrict bulk logout cleanup to web tokens only.
+        // Mobile apps (android/ios) use unregisterStoreToken per-store and should not be affected.
+        device_type: 'web',
       };
 
       if (token) {
