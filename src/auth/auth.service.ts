@@ -149,18 +149,32 @@ export class AuthService {
     // Extract device info from headers (Option 1: Header-based approach)
     const deviceInfo = this.deviceDetectionService.extractDeviceInfoFromHeaders(req);
 
-    const otpVerificationResult = await this.otpService.verifyOtp({
-      phone_number: loginWithOtpDto.phone_number,
-      email: loginWithOtpDto.email?.toLowerCase(),
-      otp: loginWithOtpDto.otp,
-      purpose: OtpPurpose.LOGIN,
-    });
+    // iOS review / test bypass: allow a specific email to skip OTP verification
+    const emailLower = loginWithOtpDto.email?.toLowerCase();
+    const bypassEmail = process.env.IOS_REVIEW_BYPASS_EMAIL?.toLowerCase();
+    const bypassEnabled =
+      (process.env.IOS_REVIEW_BYPASS_ENABLED || 'false').toLowerCase() === 'true';
+    const isBypassUser = bypassEnabled && emailLower && bypassEmail && emailLower === bypassEmail;
 
-    if (!otpVerificationResult.success || !otpVerificationResult.verified) {
-      throw new ResponseDto(
-        false,
-        otpVerificationResult.message || 'OTP verification failed',
-        400,
+    if (!isBypassUser) {
+      const otpVerificationResult = await this.otpService.verifyOtp({
+        phone_number: loginWithOtpDto.phone_number,
+        email: emailLower,
+        otp: loginWithOtpDto.otp,
+        purpose: OtpPurpose.LOGIN,
+      });
+
+      if (!otpVerificationResult.success || !otpVerificationResult.verified) {
+        throw new ResponseDto(
+          false,
+          otpVerificationResult.message || 'OTP verification failed',
+          400,
+        );
+      }
+    } else {
+      Logger.warn(
+        `Bypassing OTP verification for review user ${emailLower}`,
+        'AuthService',
       );
     }
 
