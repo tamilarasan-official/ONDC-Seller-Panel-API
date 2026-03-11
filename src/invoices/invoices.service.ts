@@ -561,7 +561,7 @@ export class InvoicesService {
     preparation_time?: string, estimated_delivery_time?: string, agent_details?: 
     { name: string, phone?: string, vehicle_number?: string, eta?: string, 
       photo?: string }, tracking_url?: string, delivery_code?: string, 
-      cancel_reason?: { code: string, reason: string, cancelled_by?: string}, rider_reassigned?: boolean }) {
+      cancel_reason?: { code: string, reason: string, cancelled_by?: string}, rider_reassigned?: boolean, payment_status?: string }) {
     try {
       const buyer_status = ['billed', 'packed', 'agent-assigned', 'agent-enroute-restaurant',
         'agent-arrived-restaurant', 'restaurant-delay', 'picked', 'out-for-delivery',
@@ -658,6 +658,9 @@ export class InvoicesService {
             break;
           case 'delivered':
             message = `Order delivered. Enjoy your meal.`;
+            if (status?.payment_status) {
+              payload.payment_status = status.payment_status;
+            }
             break;
           case 'cancelled':
             message = status.cancel_reason
@@ -1905,9 +1908,11 @@ export class InvoicesService {
       case 'operational-delay':
         param = { status, agent_details: invoice?.agent_details, tracking_url: invoice?.tracking_id, delivery_code: invoice?.delivery_code }
         break;
-      case 'delivered':
-        param = { status: 'delivered', agent_details: invoice?.agent_details, tracking_url: invoice?.tracking_id }
+      case 'delivered': {
+        const isCod = order?.payment_method?.toLowerCase() === 'cod' || order?.payment_method?.toLowerCase() === 'cash';
+        param = { status: 'delivered', agent_details: invoice?.agent_details, tracking_url: invoice?.tracking_id, ...(isCod ? { payment_status: 'paid' } : {}) };
         break;
+      }
       case 'cancelled':
         param = {
           status: 'cancelled',

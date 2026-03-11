@@ -1796,6 +1796,9 @@ export class OrdersService {
         delivery_code,
         delivery_status: delivery_partner_status,
         is_reassignment,
+        is_paid: incoming_is_paid,
+        payment_status: incoming_payment_status,
+        collected_by: incoming_collected_by,
       } = deliveryPartnerStatusDto.data;
 
       this.logger.log('Delivery partner status Initiated');
@@ -1888,6 +1891,14 @@ export class OrdersService {
       });
 
       console.log('updateInvoice', updateInvoice);
+
+      // For COD delivered: if PHP sends is_paid=true or payment_status='paid', persist it in the NestJS order record
+      if (mappedStatus === 'delivered' && (incoming_is_paid === true || incoming_payment_status === 'paid') && order.payment_status !== 'paid') {
+        const paymentUpdate: any = { payment_status: 'paid' };
+        if (incoming_collected_by) paymentUpdate.collected_by = incoming_collected_by;
+        await this.orderRepository.update(order.id, paymentUpdate);
+        this.logger.log(`COD order ${order.id} payment_status updated to paid`);
+      }
 
       const updatedInvoiceResponse = await this.invoiceService.updateInvoiceStatus(invoice.id, { status: mappedStatus },null, is_reassignment);
       console.log('updatedInvoiceResponse', updatedInvoiceResponse);
