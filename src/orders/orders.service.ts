@@ -1796,6 +1796,8 @@ export class OrdersService {
         delivery_code,
         delivery_status: delivery_partner_status,
         is_reassignment,
+        payment_status: incoming_payment_status,
+        collected_by: incoming_collected_by,
       } = deliveryPartnerStatusDto.data;
 
       this.logger.log('Delivery partner status Initiated');
@@ -1889,7 +1891,15 @@ export class OrdersService {
 
       console.log('updateInvoice', updateInvoice);
 
-      const updatedInvoiceResponse = await this.invoiceService.updateInvoiceStatus(invoice.id, { status: mappedStatus },null, is_reassignment);
+      if (mappedStatus === 'delivered' && order.payment_method?.toLowerCase() === 'cod' && incoming_payment_status === 'paid' && order.payment_status !== 'received') {
+        const paymentUpdate: any = { payment_status: 'received' };
+        if (incoming_collected_by) {
+          paymentUpdate.collected_by = incoming_collected_by;
+        }
+        await this.orderRepository.update(order.id, paymentUpdate);
+        this.logger.log(`COD order ${order.id} payment_status updated to received`);
+      }
+      const updatedInvoiceResponse = await this.invoiceService.updateInvoiceStatus(invoice.id, { status: mappedStatus }, null, is_reassignment);
       console.log('updatedInvoiceResponse', updatedInvoiceResponse);
       if (!updatedInvoiceResponse.success) {
         return new ResponseDto(false, updatedInvoiceResponse.message, updatedInvoiceResponse.statusCode, updatedInvoiceResponse.data);
