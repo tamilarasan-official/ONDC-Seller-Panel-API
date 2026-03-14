@@ -52,6 +52,11 @@ export class GenerateInvoiceDto {
   @IsBoolean()
   cancel_entire_order?: boolean;
 
+  @Transform(({ value }) => value === 'true' || value === true)
+  @IsOptional()
+  @IsBoolean()
+  is_from_buyer?: boolean;
+
   @IsNotEmpty({ message: 'Invoice type is required' })
   @IsString()
   @IsIn(['bill', 'cancel', 'return'], { message: 'Invalid invoice type' })
