@@ -2064,22 +2064,99 @@ export class OrdersService {
     }
   }
 
-  async cancelByOrder(dto: UpdateOrderCancelDto) {
-    const { external_order_id, cancel_code } = dto;
+  // async cancelByOrder(dto: UpdateOrderCancelDto) {
+  //   const { external_order_id, cancel_code } = dto;
 
+  //   const order = await this.orderRepository.findOne({
+  //     where: { external_order_id },
+  //     relations: ['order_items', 'invoices', 'store', 'store.config'],
+  //   });
+
+  //   if (!order) {
+  //     return new ResponseDto(false, 'Order not found', 404);
+  //   }
+
+  //   if (order.status !== 'billed') {
+  //     return new ResponseDto(
+  //       false,
+  //       `Order cannot be cancelled in ${order.status} state`,
+  //       400,
+  //     );
+  //   }
+
+  //   let cancelReasonId: number | undefined;
+
+  //   if (cancel_code) {
+  //     const cancelReason = await this.orderCancelReasonRepository.findOne({
+  //       where: { code: cancel_code },
+  //     });
+
+  //     if (!cancelReason) {
+  //       return new ResponseDto(false, 'Invalid cancel reason', 400);
+  //     }
+
+  //     cancelReasonId = cancelReason.id;
+  //   }
+
+  //   const generatedCancelInvoice = await this.invoiceService.generate({
+  //     order_id: order.id,
+  //     type: 'cancel',
+  //     cancel_reason_id: cancelReasonId,
+  //     cancel_entire_order: true,
+  //     items: [],
+  //     preparation_time: order.preparation_time,
+  //   });
+
+  //   order.status = 'cancelled';
+
+  //   for (const item of order.order_items) {
+  //     item.cancelled_quantity = item.quantity;
+  //   }
+
+  //   await this.orderRepository.save(order);
+
+  //   const billInvoice = await this.invoiceRepository.findOne({
+  //     where: { order: { id: order.id }, type: 'bill' },
+  //   });
+
+  //   if (billInvoice?.id) {
+  //     try {
+  //       await this.invoiceService.createCancelShipment(billInvoice.id);
+  //     } catch (err: any) {
+  //       this.logger.warn(`Shiprocket/partner cancel failed for order ${order.id}: ${err?.message}`);
+  //     }
+  //   }
+
+  //   return new ResponseDto(
+  //     true,
+  //     'Invoice cancelled successfully',
+  //     200,
+  //     {
+  //       order,
+  //       generated_cancel_invoice: generatedCancelInvoice,
+  //     },
+  //   );
+  // }
+
+  async cancelByOrder(dto: UpdateOrderCancelDto) {
+    const { external_order_id, cancel_code, cancelled_by } = dto;
+    console.log('cancelByOrder DTO:', dto);
     const order = await this.orderRepository.findOne({
       where: { external_order_id },
-      relations: ['order_items', 'invoices', 'store', 'store.config'],
+      relations: ['order_items', 'store', 'store.config'],
     });
-
+    console.log('cancelByOrder DTO:', external_order_id);
     if (!order) {
       return new ResponseDto(false, 'Order not found', 404);
     }
 
-    if (order.status !== 'billed') {
+    if (
+      ['cancelled', 'completed'].includes(order.status) ||
+      (order.payment_method !== 'cod' && order.status !== 'billed')
+    ) {
       return new ResponseDto(
         false,
-        `Order cannot be cancelled in ${order.status} state`,
+        `Order cannot be cancelled in ${order.status} state.`,
         400,
       );
     }
@@ -2090,11 +2167,9 @@ export class OrdersService {
       const cancelReason = await this.orderCancelReasonRepository.findOne({
         where: { code: cancel_code },
       });
-
       if (!cancelReason) {
         return new ResponseDto(false, 'Invalid cancel reason', 400);
       }
-
       cancelReasonId = cancelReason.id;
     }
 
@@ -2105,6 +2180,7 @@ export class OrdersService {
       cancel_entire_order: true,
       items: [],
       preparation_time: order.preparation_time,
+      is_from_buyer: cancelled_by === 'buyer',
     });
 
     order.status = 'cancelled';
@@ -2123,19 +2199,16 @@ export class OrdersService {
       try {
         await this.invoiceService.createCancelShipment(billInvoice.id);
       } catch (err: any) {
-        this.logger.warn(`Shiprocket/partner cancel failed for order ${order.id}: ${err?.message}`);
+        this.logger.warn(
+          `Shiprocket/partner cancel failed for order ${order.id}: ${err?.message}`,
+        );
       }
     }
 
-    return new ResponseDto(
-      true,
-      'Invoice cancelled successfully',
-      200,
-      {
-        order,
-        generated_cancel_invoice: generatedCancelInvoice,
-      },
-    );
+    return new ResponseDto(true, 'Invoice cancelled successfully', 200, {
+      order,
+      generated_cancel_invoice: generatedCancelInvoice,
+    });
   }
 
   private getDateRange(range: string) {

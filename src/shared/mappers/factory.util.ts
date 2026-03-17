@@ -524,11 +524,11 @@ export class DtoFactory {
     // Handle both cases: when updated_by is a number (from loadRelationIds) or an object (from full relation load)
     let updatedById: number | null = null;
     if (auditLog.updated_by) {
-      updatedById = typeof auditLog.updated_by === 'number' 
-        ? auditLog.updated_by 
+      updatedById = typeof auditLog.updated_by === 'number'
+        ? auditLog.updated_by
         : (auditLog.updated_by as any)?.id ?? null;
     }
-    
+
     return {
       id: auditLog.id,
       type: auditLog.type,
@@ -590,10 +590,10 @@ export class DtoFactory {
       instructions: invoice?.order?.instructions || '',
       store: invoice.order.store_data,
       payment_method: invoice.order.payment_method,
+      payment_status: invoice.order.payment_status,
       invoice_date: invoice.created_at,
       type: invoice.type,
       status: invoice.status,
-      payment_status: invoice.payment_status,
       sub_total: Number(summary.sub_total.toFixed(2)),
       tax_amount: Number(summary.total_tax.toFixed(2)),
       discount_amount: Number(summary.discount_total.toFixed(2)),
@@ -655,7 +655,7 @@ export class DtoFactory {
         dto.tip_amount = 0.00;
         dto.total_amount = orderTotal;
         console.log('dto.total_amount: ', dto.total_amount);
-      } 
+      }
       return dto;
     }));
   }
@@ -709,6 +709,7 @@ export class DtoFactory {
       order_code: invoice.order.order_code,
       external_order_id: invoice.order.external_order_id,
       payment_method: invoice.order.payment_method,
+      payment_status: invoice.order.payment_status,
       invoice_date: invoice.created_at,
       status: invoice.status,
       type: invoice.type,
