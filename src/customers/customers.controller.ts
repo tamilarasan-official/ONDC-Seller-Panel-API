@@ -35,9 +35,7 @@ export class CustomersController {
   ) {
     const orgCode = (req.headers['org-code'] as string) || '';
     return this.customersService.findAll(page, limit, orgCode, req.user, {
-      name: query.name,
-      email: query.email,
-      phone: query.phone,
+      search: query.search,
     });
   }
 
