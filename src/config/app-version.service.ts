@@ -50,7 +50,10 @@ export class AppVersionService {
 
     return {
       isCompliant,
-      requiresUpdate: !isCompliant || config.force_update,
+      // `force_update` should only matter when the app is NOT compliant.
+      // If version_code/version is compliant, we should allow the request
+      // even if force_update is set to true.
+      requiresUpdate: !isCompliant && config.force_update,
       config,
     };
   }
