@@ -39,7 +39,6 @@ import 'dotenv/config';
 import { HealthModule } from './health/health.module';
 import { ExotelModule } from './exotel/exotel.module';
 import { ShiprocketModule } from './shiprocket/shiprocket.module';
-import { PrinterModule } from './printer/printer.module';
 import { ReportModule } from './report/report.module';
 
 @Module({
@@ -142,7 +141,6 @@ import { ReportModule } from './report/report.module';
     HealthModule,
     ExotelModule,
     ShiprocketModule,
-    PrinterModule,
     ReportModule,
   ],
   controllers: [AppController],
