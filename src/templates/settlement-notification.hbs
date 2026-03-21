@@ -44,13 +44,15 @@
                   <td style="vertical-align: middle;">{{storeName}}</td>
                 </tr>
                 <tr>
-                  <td><strong>Settlement ID:</strong></td>
+                  <td><strong>Invoice No:</strong></td>
                   <td>{{settlementId}}</td>
                 </tr>
+                {{#if settlementReferenceId}}
                 <tr>
-                  <td><strong>Settlement Reference ID:</strong></td>
+                  <td><strong>Bank / Transaction reference:</strong></td>
                   <td>{{settlementReferenceId}}</td>
                 </tr>
+                {{/if}}
                 <tr>
                   <td><strong>Settlement Date:</strong></td>
                   <td>{{settlementDate}}</td>

@@ -26,6 +26,7 @@ export class SettlementSchedulerWorker implements OnModuleInit {
     const job = new CronJob(
       this.cronExpression,
       () => {
+        this.logger.log('⏰ Auto settlements cron tick fired');
         this.createAutomaticSettlements();
       },
       null,

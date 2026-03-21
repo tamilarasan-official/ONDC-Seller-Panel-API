@@ -315,13 +315,13 @@ export class SettlementsService {
         'oi.total_price AS item_amount',
       ]);
 
-    // Debug: Log the SQL query
-    console.log('🔍 ELIGIBLE ORDERS SQL:', finalQuery.getSql());
-    console.log('🔍 PARAMETERS:', finalQuery.getParameters());
+    // Debug (disabled in production): full SQL + parameters are very noisy
+    // console.log('🔍 ELIGIBLE ORDERS SQL:', finalQuery.getSql());
+    // console.log('🔍 PARAMETERS:', finalQuery.getParameters());
 
     const orderRows: any[] = await finalQuery.getRawMany();
 
-    console.log(`🔍 FOUND ${orderRows.length} eligible orders:`, orderRows.map(r => r.order_id));
+    // console.log(`🔍 FOUND ${orderRows.length} eligible orders:`, orderRows.map(r => r.order_id));
 
     if (orderRows.length === 0) {
       return new ResponseDto(true, 'No eligible orders found', 200, { settlements: [] });
@@ -408,12 +408,12 @@ export class SettlementsService {
 
     // Helper function to calculate settlement breakdown
     const calculateBreakdown = (orderData: any) => {
-      console.log('📊 calculateBreakdown called for order:', orderData.order_id, orderData);
+      // console.log('📊 calculateBreakdown called for order:', orderData.order_id, orderData);
 
       // Check if order is cancelled - if so, return all zeros
       const isCancelled = orderData.order_status === 'cancelled' || orderData.status === 'cancelled';
       if (isCancelled) {
-        console.log('🚫 Order is cancelled - returning all zero amounts');
+        // console.log('🚫 Order is cancelled - returning all zero amounts');
         return {
           productValue: 0,
           deliveryCharge: 0,
@@ -438,14 +438,14 @@ export class SettlementsService {
       const productGst = parseFloat(orderData.tax_amount || '0');
       const isCODPayment = orderData.payment_method === 'cash' || orderData.payment_method === 'cod';
 
-      console.log('💰 Calculation inputs:', {
-        totalCustomerPayment,
-        productSubtotal,
-        productGst,
-        deliveryChargesInclusive,
-        tipAmount,
-        isCODPayment
-      });
+      // console.log('💰 Calculation inputs:', {
+      //   totalCustomerPayment,
+      //   productSubtotal,
+      //   productGst,
+      //   deliveryChargesInclusive,
+      //   tipAmount,
+      //   isCODPayment
+      // });
 
       // Calculate delivery charges excluding GST
       const deliveryCharges = deliveryChargesInclusive / 1.18;
@@ -498,7 +498,7 @@ export class SettlementsService {
         settlementAmount: parseFloat(settlementAmount.toFixed(2)),
       };
 
-      console.log('✅ Breakdown calculated:', breakdown);
+      // console.log('✅ Breakdown calculated:', breakdown);
       return breakdown;
     };
 
@@ -578,29 +578,29 @@ export class SettlementsService {
         }
 
         // Debug: Log first order to verify fields are present
-        if (orderAggregationMap.size === 0) {
-          console.log('🔍 First order item fields:', {
-            order_id: orderItem.order_id,
-            order_code: orderItem.order_code,
-            external_order_id: orderItem.external_order_id,
-            has_order_settlement: !!orderSettlement,
-            has_order: !!orderSettlement?.order,
-            order_id_from_relation: orderSettlement?.order?.id,
-            platform_fee_from_query: orderItem.platform_fee,
-            platform_fee_from_order_raw: platformFeeFromOrder,
-            platform_fee_from_order_type: typeof platformFeeFromOrder,
-            platform_fee_final: platformFee,
-            platform_fee_tax_from_order_raw: platformFeeTaxFromOrder,
-            platform_fee_tax_final: platformFeeTax,
-            delivery_fee_tax_from_order_raw: deliveryFeeTaxFromOrder,
-            delivery_fee_tax_final: deliveryFeeTax,
-            total_gross_amount_from_query: orderItem.total_gross_amount,
-            total_gross_amount_from_order: totalGrossAmountFromOrder,
-            gross_amount_final: grossAmountForOrder,
-            is_cancelled: isCancelled,
-            order_keys: orderSettlement?.order ? Object.keys(orderSettlement.order) : []
-          });
-        }
+        // if (orderAggregationMap.size === 0) {
+        //   console.log('🔍 First order item fields:', {
+        //     order_id: orderItem.order_id,
+        //     order_code: orderItem.order_code,
+        //     external_order_id: orderItem.external_order_id,
+        //     has_order_settlement: !!orderSettlement,
+        //     has_order: !!orderSettlement?.order,
+        //     order_id_from_relation: orderSettlement?.order?.id,
+        //     platform_fee_from_query: orderItem.platform_fee,
+        //     platform_fee_from_order_raw: platformFeeFromOrder,
+        //     platform_fee_from_order_type: typeof platformFeeFromOrder,
+        //     platform_fee_final: platformFee,
+        //     platform_fee_tax_from_order_raw: platformFeeTaxFromOrder,
+        //     platform_fee_tax_final: platformFeeTax,
+        //     delivery_fee_tax_from_order_raw: deliveryFeeTaxFromOrder,
+        //     delivery_fee_tax_final: deliveryFeeTax,
+        //     total_gross_amount_from_query: orderItem.total_gross_amount,
+        //     total_gross_amount_from_order: totalGrossAmountFromOrder,
+        //     gross_amount_final: grossAmountForOrder,
+        //     is_cancelled: isCancelled,
+        //     order_keys: orderSettlement?.order ? Object.keys(orderSettlement.order) : []
+        //   });
+        // }
 
         // ✅ For cancelled orders, set net_payout to 0, otherwise use order_settlement value
         const netPayout = isCancelled ? 0 : (orderSettlement ? parseFloat(orderSettlement.net_payout?.toString() || '0') : 0);
@@ -791,26 +791,25 @@ export class SettlementsService {
 
     const settlements = Array.from(orderAggregationMap.values());
 
-    console.log('📦 Total settlements to return:', settlements.length);
-    if (settlements.length > 0) {
-      console.log('🔍 First settlement (full):', JSON.stringify(settlements[0], null, 2));
-      console.log('✅ First settlement has breakdown?', !!settlements[0]?.breakdown);
-      // Debug cancelled orders
-      const cancelledOrders = settlements.filter(s => s.status === 'cancelled');
-      if (cancelledOrders.length > 0) {
-        console.log('🚫 Cancelled orders found:', cancelledOrders.length);
-        cancelledOrders.forEach((order, idx) => {
-          console.log(`🚫 Cancelled order ${idx + 1}:`, {
-            order_id: order.order_id,
-            order_code: order.order_code,
-            gross_amount: order.gross_amount,
-            total_gross_amount: order.total_gross_amount,
-            net_payout: order.order_settlement?.net_payout,
-            status: order.status
-          });
-        });
-      }
-    }
+    // console.log('📦 Total settlements to return:', settlements.length);
+    // if (settlements.length > 0) {
+    //   console.log('🔍 First settlement (full):', JSON.stringify(settlements[0], null, 2));
+    //   console.log('✅ First settlement has breakdown?', !!settlements[0]?.breakdown);
+    //   const cancelledOrders = settlements.filter(s => s.status === 'cancelled');
+    //   if (cancelledOrders.length > 0) {
+    //     console.log('🚫 Cancelled orders found:', cancelledOrders.length);
+    //     cancelledOrders.forEach((order, idx) => {
+    //       console.log(`🚫 Cancelled order ${idx + 1}:`, {
+    //         order_id: order.order_id,
+    //         order_code: order.order_code,
+    //         gross_amount: order.gross_amount,
+    //         total_gross_amount: order.total_gross_amount,
+    //         net_payout: order.order_settlement?.net_payout,
+    //         status: order.status
+    //       });
+    //     });
+    //   }
+    // }
 
     return new ResponseDto(
       true,
@@ -825,7 +824,8 @@ export class SettlementsService {
     status?: string,
     page: number = 1,
     limit: number = 10,
-    includeVoided: boolean = false
+    includeVoided: boolean = false,
+    invoiceNo?: string,
   ) {
     const queryBuilder = this.storeSettlementRepository
       .createQueryBuilder('ss')
@@ -838,6 +838,20 @@ export class SettlementsService {
 
     if (storeId) {
       queryBuilder.andWhere('ss.storeId = :storeId', { storeId });
+    }
+
+    const trimmedInvoice = invoiceNo?.trim();
+    if (trimmedInvoice) {
+      const invLike = `%${trimmedInvoice}%`;
+      queryBuilder.andWhere(
+        new Brackets((qb) => {
+          qb.where('ss.settlement_id ILIKE :invLike', { invLike })
+            .orWhere('CAST(ss.id AS text) LIKE :invLike', { invLike })
+            .orWhere("CONCAT('S-', CAST(ss.id AS text)) ILIKE :invLike", {
+              invLike,
+            });
+        }),
+      );
     }
 
     if (status && status.toLowerCase() !== 'all') {
@@ -861,22 +875,20 @@ export class SettlementsService {
       queryBuilder.andWhere('LOWER(ss.settlement_status) != LOWER(:voidedStatus)', { voidedStatus: 'voided' });
     }
 
-    // Debug logging
-    console.log(`🔍 getStoreSettlements - storeId: ${storeId}, status: ${status}, page: ${page}, limit: ${limit}`);
-    const sql = queryBuilder.getSql();
-    const params = queryBuilder.getParameters();
-    console.log(`🔍 SQL Query: ${sql}`);
-    console.log(`🔍 Parameters: ${JSON.stringify(params)}`);
+    // Debug logging (disabled in production)
+    // console.log(`🔍 getStoreSettlements - storeId: ${storeId}, status: ${status}, page: ${page}, limit: ${limit}`);
+    // console.log(`🔍 SQL Query: ${queryBuilder.getSql()}`);
+    // console.log(`🔍 Parameters: ${JSON.stringify(queryBuilder.getParameters())}`);
 
     const [settlements, total] = await queryBuilder
       .skip((page - 1) * limit)
       .take(limit)
       .getManyAndCount();
 
-    console.log(`🔍 Found ${settlements.length} settlements (total: ${total})`);
-    if (settlements.length > 0) {
-      console.log(`🔍 Settlement statuses: ${settlements.map(s => s.settlement_status).join(', ')}`);
-    }
+    // console.log(`🔍 Found ${settlements.length} settlements (total: ${total})`);
+    // if (settlements.length > 0) {
+    //   console.log(`🔍 Settlement statuses: ${settlements.map(s => s.settlement_status).join(', ')}`);
+    // }
 
     // ✅ NEW: Fetch order_settlement records for all orders in settlements
     const allOrderIds: number[] = [];
@@ -1067,7 +1079,7 @@ export class SettlementsService {
       const existingIds = orderSettlements.map((os) => os.order.id);
       const missingIds = orderIds.filter((id) => !existingIds.includes(id));
 
-      console.log(`⚠️ [CREATE] Creating missing order_settlement records for orders: ${missingIds.join(', ')}`);
+      // console.log(`⚠️ [CREATE] Creating missing order_settlement records for orders: ${missingIds.join(', ')}`);
 
       // Create missing order_settlement records
       const missingOrders = orders.filter(o => missingIds.includes(o.id));
@@ -1096,7 +1108,7 @@ export class SettlementsService {
       const savedSettlements = await orderSettlementRepo.save(newOrderSettlements);
       orderSettlements.push(...savedSettlements);
 
-      console.log(`✅ [CREATE] Created ${newOrderSettlements.length} order_settlement record(s)`);
+      // console.log(`✅ [CREATE] Created ${newOrderSettlements.length} order_settlement record(s)`);
     }
 
     const orderMap = new Map(orders.map((o) => [o.id, o]));
@@ -1116,7 +1128,7 @@ export class SettlementsService {
 
       // Validation: If net_payout is missing/invalid for non-cancelled orders, recalculate and update
       if (order.status !== 'cancelled' && (!os.net_payout || Number(os.net_payout) === 0)) {
-        console.warn(`⚠️ [CREATE] Order ${order.id} has invalid/missing net_payout (${os.net_payout}), recalculating...`);
+        // console.warn(`⚠️ [CREATE] Order ${order.id} has invalid/missing net_payout (${os.net_payout}), recalculating...`);
         const calculatedAmount = this.calculateSettlementAmount(order, commissionRate);
         
         // Update order_settlement record to fix the data
@@ -1129,7 +1141,7 @@ export class SettlementsService {
         os.tax_amount = commissionGst;
         os.tcs_amount = tcs;
         await orderSettlementRepo.save(os);
-        console.log(`✅ [CREATE] Updated order_settlement.net_payout for order ${order.id} to ${calculatedAmount}`);
+        // console.log(`✅ [CREATE] Updated order_settlement.net_payout for order ${order.id} to ${calculatedAmount}`);
       }
     }
 
@@ -1175,7 +1187,7 @@ export class SettlementsService {
       });
     });
 
-    // Generate Settlement ID: {ORG_CODE}-{YYYYMMDD}-{SEQ}
+    // Generate business invoice no (settlement_id): {ORG_CODE}-{YYYYMMDD}-{SEQ}
     // Use pessimistic locking when inside a transaction to prevent duplicate IDs
     const orgCode = (store.organization_code || 'DEFAULT').toUpperCase();
     const today = new Date();
@@ -1305,7 +1317,7 @@ export class SettlementsService {
       const existingIds = orderSettlements.map((os) => os.order.id);
       const missingIds = orderIds.filter((id) => !existingIds.includes(id));
 
-      console.log(`⚠️ Creating missing order_settlement records for orders: ${missingIds.join(', ')}`);
+      // console.log(`⚠️ Creating missing order_settlement records for orders: ${missingIds.join(', ')}`);
 
       // Create missing order_settlement records
       const missingOrders = orders.filter(o => missingIds.includes(o.id));
@@ -1334,7 +1346,7 @@ export class SettlementsService {
       const savedSettlements = await this.orderSettlementRepository.save(newOrderSettlements);
       orderSettlements.push(...savedSettlements);
 
-      console.log(`✅ Created ${newOrderSettlements.length} order_settlement record(s)`);
+      // console.log(`✅ Created ${newOrderSettlements.length} order_settlement record(s)`);
     }
 
     const orderMap = new Map(orders.map((o) => [o.id, o]));
@@ -1354,7 +1366,7 @@ export class SettlementsService {
 
       // Validation: If net_payout is missing/invalid for non-cancelled orders, recalculate and update
       if (order.status !== 'cancelled' && (!os.net_payout || Number(os.net_payout) === 0)) {
-        console.warn(`⚠️ [UPDATE] Order ${order.id} has invalid/missing net_payout (${os.net_payout}), recalculating...`);
+        // console.warn(`⚠️ [UPDATE] Order ${order.id} has invalid/missing net_payout (${os.net_payout}), recalculating...`);
         const calculatedAmount = this.calculateSettlementAmount(order, commissionRate);
         
         // Update order_settlement record to fix the data
@@ -1367,7 +1379,7 @@ export class SettlementsService {
         os.tax_amount = commissionGst;
         os.tcs_amount = tcs;
         await this.orderSettlementRepository.save(os);
-        console.log(`✅ [UPDATE] Updated order_settlement.net_payout for order ${order.id} to ${calculatedAmount}`);
+        // console.log(`✅ [UPDATE] Updated order_settlement.net_payout for order ${order.id} to ${calculatedAmount}`);
       }
     }
 
@@ -1435,15 +1447,14 @@ export class SettlementsService {
     const logger = new Logger('AutomaticSettlements');
     logger.log('🚀 Starting automatic settlements for all stores...');
 
-    // ✅ Get only active stores with organization_code = 'tazty' (case-insensitive)
+    // ✅ Get all stores with organization_code = 'tazty' (case-insensitive)
     const stores = await this.storeRepository
       .createQueryBuilder('store')
-      .where('store.status = :status', { status: 'active' })
       .andWhere('LOWER(store.organization_code) = :orgCode', { orgCode: 'tazty' })
       .leftJoinAndSelect('store.config', 'config')
       .getMany();
 
-    logger.log(`📦 Found ${stores.length} active stores with organization_code 'tazty'`);
+    logger.log(`📦 Found ${stores.length} stores with organization_code 'tazty'`);
 
     const results = {
       totalStores: stores.length,
@@ -1596,7 +1607,7 @@ export class SettlementsService {
     if (dto.status.toLowerCase() === 'settled') {
       if (settlementWithDetails?.details && settlementWithDetails.details.length > 0) {
         const orderIds = settlementWithDetails.details.map(d => d.order.id);
-        console.log(`🔍 [SETTLED] Updating order_settlement for order IDs:`, orderIds);
+        // console.log(`🔍 [SETTLED] Updating order_settlement for order IDs:`, orderIds);
 
         // ✅ CRITICAL: Filter by settled_by_type: 'store' to update the correct order_settlement records
         // An order can have multiple order_settlement records (one for logistics, one for store)
@@ -1609,17 +1620,17 @@ export class SettlementsService {
           relations: ['order'],
         });
 
-        console.log(`📊 Found ${existingRecords.length} order_settlement records:`,
-          existingRecords.map(r => ({
-            id: r.id,
-            orderId: r.order.id,
-            settled_by: r.settled_by,
-            current_status: r.settled_status
-          }))
-        );
+        // console.log(`📊 Found ${existingRecords.length} order_settlement records:`,
+        //   existingRecords.map(r => ({
+        //     id: r.id,
+        //     orderId: r.order.id,
+        //     settled_by: r.settled_by,
+        //     current_status: r.settled_status
+        //   }))
+        // );
 
         if (existingRecords.length === 0) {
-          console.warn(`⚠️ No order_settlement records found for these orders. They need to be created first.`);
+          // console.warn(`⚠️ No order_settlement records found for these orders. They need to be created first.`);
         } else {
           // Update order_settlement status to 'settled'
           // Update records where settled_by_type = 'STORE' (store settlement records)
@@ -1634,7 +1645,7 @@ export class SettlementsService {
             .andWhere('settled_by_type = :settledByType', { settledByType: 'store' })
             .execute();
 
-          console.log(`✅ Updated ${updateResult.affected} order_settlement record(s) to 'settled' for store settlements`);
+          // console.log(`✅ Updated ${updateResult.affected} order_settlement record(s) to 'settled' for store settlements`);
         }
       }
 
@@ -1698,8 +1709,8 @@ export class SettlementsService {
           const settlementDetails = {
             orgCode: store.organization_code || 'valar',
             storeName: store.name || store.display_name || 'Store',
-            settlementId: fullSettlement.settlement_id || fullSettlement.id.toString(), // Use new settlement_id format
-            settlementReferenceId: fullSettlement.settlement_reference_id || fullSettlement.settlement_id || `SN${String(fullSettlement.id).padStart(3, '0')}`,
+            settlementId: fullSettlement.settlement_id || fullSettlement.id.toString(), // Business invoice no (TAZTY-… / numeric id)
+            settlementReferenceId: fullSettlement.settlement_reference_id || '', // Bank/UTR only; optional in email
             settlementDate,
             paymentMode: fullSettlement.payment_mode || 'NEFT',
             orderCount,
@@ -1721,10 +1732,10 @@ export class SettlementsService {
             attachments,
           );
 
-          console.log(`✅ Settlement notification email sent to ${recipientEmail}`);
+          // console.log(`✅ Settlement notification email sent to ${recipientEmail}`);
         }
       } catch (error) {
-        console.error(`❌ Failed to send settlement notification email:`, error);
+        // console.error(`❌ Failed to send settlement notification email:`, error);
         // Don't throw error - settlement status update should succeed even if email fails
       }
     }
@@ -1733,7 +1744,7 @@ export class SettlementsService {
     if (dto.status.toLowerCase() === 'voided') {
       if (settlementWithDetails?.details && settlementWithDetails.details.length > 0) {
         const orderIds = settlementWithDetails.details.map(d => d.order.id);
-        console.log(`🔍 [VOIDED] Releasing orders and resetting status for IDs:`, orderIds);
+        // console.log(`🔍 [VOIDED] Releasing orders and resetting status for IDs:`, orderIds);
 
         // Delete store_settlement_detail records to release orders
         await this.storeSettlementDetailRepository
@@ -1742,7 +1753,7 @@ export class SettlementsService {
           .where('settlementId = :settlementId', { settlementId: id })
           .execute();
 
-        console.log(`🗑️ Deleted store_settlement_detail records for settlement ${id}`);
+        // console.log(`🗑️ Deleted store_settlement_detail records for settlement ${id}`);
 
         // Reset order_settlement back to 'pending' so orders become eligible again
         const resetResult = await this.orderSettlementRepository
@@ -1756,8 +1767,8 @@ export class SettlementsService {
           .andWhere('settled_by = :settledBy', { settledBy: 'store' })
           .execute();
 
-        console.log(`✅ Reset ${resetResult.affected} order_settlement record(s) to 'pending'`);
-        console.log(`✅ Orders are now eligible for new settlements`);
+        // console.log(`✅ Reset ${resetResult.affected} order_settlement record(s) to 'pending'`);
+        // console.log(`✅ Orders are now eligible for new settlements`);
       }
     }
 
@@ -1801,7 +1812,6 @@ export class SettlementsService {
   }
 
   private async generateInvoiceForSettlement(settlement: StoreSettlement) {
-    const invoiceNumber = `INV-${settlement.id}-${Date.now()}`;
     const invoiceDate = new Date().toLocaleDateString();
 
     // Always fetch store with all necessary relations to ensure data is available
@@ -1824,18 +1834,18 @@ export class SettlementsService {
       throw new NotFoundException(`Store not found for settlement ID ${settlement.id}`);
     }
 
-    // Debug logging - comprehensive check
-    console.log('📄 Invoice Generation - Store Data:', {
-      storeId: store.id,
-      hasAddress: !!store.address,
-      addressPhone: store.address?.phone_number,
-      ownerPhone: store.owner_phone_number,
-      hasBankDetail: !!store.bankDetail,
-      bankDetailPan: store.bankDetail?.pan_number,
-      hasKycDocument: !!store.kycDocument,
-      kycPanCard: store.kycDocument?.pan_card, // Should NOT be used - this is a URL
-      kycOwnerPanCard: store.kycDocument?.owner_pan_card, // Should NOT be used - this is a URL
-    });
+    // Debug logging - comprehensive check (disabled in production)
+    // console.log('📄 Invoice Generation - Store Data:', {
+    //   storeId: store.id,
+    //   hasAddress: !!store.address,
+    //   addressPhone: store.address?.phone_number,
+    //   ownerPhone: store.owner_phone_number,
+    //   hasBankDetail: !!store.bankDetail,
+    //   bankDetailPan: store.bankDetail?.pan_number,
+    //   hasKycDocument: !!store.kycDocument,
+    //   kycPanCard: store.kycDocument?.pan_card,
+    //   kycOwnerPanCard: store.kycDocument?.owner_pan_card,
+    // });
 
     // Get commission rate from store config, default to 8% if not set
     const commissionRate = Number(store.config?.order_commission_percentage ?? 8);
@@ -2020,19 +2030,18 @@ export class SettlementsService {
         // ✅ Product Value = sub_total only (not sub_total + tax_amount)
         const productValueForInvoice = Math.max(0, productSubtotal); // Product Value = sub_total
         
-        // Debug logging
-        console.log(`📄 Invoice Order ${orderId}:`, {
-          orderGrossAmount: orderGrossAmount > 0 ? orderGrossAmount : 'calculated',
-          grossAmount,
-          productSubtotal, // Product Value = sub_total only
-          productGst,
-          productValue: productValueForInvoice, // This is sub_total
-          commissionAmount, // From order_settlement.commission_amount
-          taxAmount, // From order_settlement.tax_amount
-          tcsAmount, // From order_settlement.tcs_amount
-          platformCommission, // Should equal commissionAmount
-          netPayout, // From order_settlement.net_payout
-        });
+        // console.log(`📄 Invoice Order ${orderId}:`, {
+        //   orderGrossAmount: orderGrossAmount > 0 ? orderGrossAmount : 'calculated',
+        //   grossAmount,
+        //   productSubtotal,
+        //   productGst,
+        //   productValue: productValueForInvoice,
+        //   commissionAmount,
+        //   taxAmount,
+        //   tcsAmount,
+        //   platformCommission,
+        //   netPayout,
+        // });
 
         // Round values to 2 decimal places for display
         // ✅ Gross Amount from order table: total_amount - tip_amount
@@ -2200,35 +2209,34 @@ export class SettlementsService {
         if (panRegex.test(pan)) {
           panNumber = pan.toUpperCase();
         } else {
-          console.warn(`⚠️ PAN format invalid: "${pan}" - should be 5 letters + 4 digits + 1 letter`);
+          // console.warn(`⚠️ PAN format invalid: "${pan}" - should be 5 letters + 4 digits + 1 letter`);
         }
       } else if (isUrl) {
-        console.warn(`⚠️ PAN appears to be a URL/path: "${pan.substring(0, 50)}..." - rejecting`);
+        // console.warn(`⚠️ PAN appears to be a URL/path: "${pan.substring(0, 50)}..." - rejecting`);
       } else {
-        console.warn(`⚠️ PAN length invalid: "${pan}" - should be 10 characters, got ${pan.length}`);
+        // console.warn(`⚠️ PAN length invalid: "${pan}" - should be 10 characters, got ${pan.length}`);
       }
     } else {
-      console.warn('⚠️ bankDetail.pan_number is missing or null');
+      // console.warn('⚠️ bankDetail.pan_number is missing or null');
     }
     
     // If bankDetail pan_number is not valid, do NOT fallback to kycDocument fields (they are URLs)
     if (panNumber === '-') {
-      console.error('❌ PAN number not found or invalid in bankDetail.pan_number. kycDocument fields contain URLs and should NOT be used.');
+      // console.error('❌ PAN number not found or invalid in bankDetail.pan_number. kycDocument fields contain URLs and should NOT be used.');
     }
 
-    console.log('📄 Invoice Data - Contact Info:', {
-      phoneNumber,
-      panNumber,
-      email: address?.email,
-      ownerPhone: store.owner_phone_number, // Primary source for phone
-      hasBankDetail: !!bankDetail,
-      bankDetailPan: bankDetail?.pan_number, // Primary source for PAN
-      kycPanCard: kyc?.pan_card, // This should NOT be used (contains URL)
-      kycOwnerPanCard: kyc?.owner_pan_card, // This should NOT be used (contains URL)
-    });
+    // console.log('📄 Invoice Data - Contact Info:', {
+    //   phoneNumber,
+    //   panNumber,
+    //   email: address?.email,
+    //   ownerPhone: store.owner_phone_number,
+    //   hasBankDetail: !!bankDetail,
+    //   bankDetailPan: bankDetail?.pan_number,
+    //   kycPanCard: kyc?.pan_card,
+    //   kycOwnerPanCard: kyc?.owner_pan_card,
+    // });
 
     const invoiceData: any = {
-      invoiceNumber,
       invoiceDate,
       entity_name: store.name,
       trade_name: store.display_name,
@@ -2273,7 +2281,7 @@ export class SettlementsService {
   private calculateSettlementAmount(order: Order, commissionRate: number = 8): number {
     // If order is cancelled, store payout should be zero
     if (order.status === 'cancelled') {
-      console.log(`🚫 Order ${order.id} is cancelled - returning settlement amount 0`);
+      // console.log(`🚫 Order ${order.id} is cancelled - returning settlement amount 0`);
       return 0;
     }
 
@@ -2549,7 +2557,7 @@ export class SettlementsService {
     const isUPI = paymentMode?.toUpperCase() === 'UPI';
 
     const paymentDetails = {
-      'Settlement ID': settlement.settlement_reference_id || `SN${String(settlement.id).padStart(3, '0')}`,
+      'Invoice No': settlement.settlement_id || `S-${settlement.id}`,
       'Store Name': settlement.store?.name || '-',
       'Beneficiary Name': bankDetail?.account_holder_name || '-',
       'Bank Name': bankDetail?.bank_name || '-',
@@ -2563,7 +2571,7 @@ export class SettlementsService {
     const paymentArray = [paymentDetails];
     const paymentSheet = XLSX.utils.json_to_sheet(paymentArray);
     paymentSheet['!cols'] = [
-      { wch: 15 }, // Settlement ID
+      { wch: 18 }, // Invoice No
       { wch: 30 }, // Store Name
       { wch: 30 }, // Beneficiary Name
       { wch: 20 }, // Bank Name
@@ -2637,8 +2645,17 @@ export class SettlementsService {
 
     const companyCode = organization.company_code || process.env.SETTLEMENT_COMPANY_CODE || '';
     const bankCode = organization.bank_code || process.env.SETTLEMENT_BANK_CODE || '';
-    const paymentMode = 'NEFT';
     const companyAccount = organization.account_number;
+
+    /** Same bank = first 4 IFSC chars match (bank code). IFT for internal/same-bank file rows; else NEFT. */
+    const resolveNeftPaymentMode = (orgIfsc: string, vendorIfsc: string): 'IFT' | 'NEFT' => {
+      const o = (orgIfsc || '').trim().toUpperCase();
+      const v = (vendorIfsc || '').trim().toUpperCase();
+      if (o.length >= 4 && v.length >= 4 && o.slice(0, 4) === v.slice(0, 4)) {
+        return 'IFT';
+      }
+      return 'NEFT';
+    };
 
     // Create workbook
     const workbook = XLSX.utils.book_new();
@@ -2648,7 +2665,7 @@ export class SettlementsService {
      * Columns (0-based index):
      *  A(0) - Company Code              -> organization.company_code
      *  B(1) - Bank Code                 -> organization.bank_code
-     *  C(2) - Payment Mode              -> 'NEFT'
+     *  C(2) - Payment Mode              -> 'IFT' if org vs vendor IFSC first 4 chars match (same bank), else 'NEFT'
      *  D(3) - (empty)
      *  E(4) - Date                      -> today (dd/MM/yyyy)
      *  F(5) - (empty)
@@ -2689,7 +2706,7 @@ export class SettlementsService {
     // O–W blank
     headerRow[23] = 'Narration';              // X
     headerRow[24] = 'Narration';              // Y
-    headerRow[25] = 'Settlement ID';       // Z - For UTR upload matching
+    headerRow[25] = 'Invoice No';          // Z - For UTR upload matching (business settlement_id)
     headerRow[26] = 'UTR Number';          // AA - For accountant to fill
 
     rows.push(headerRow);
@@ -2703,6 +2720,11 @@ export class SettlementsService {
 
       const amount = parseFloat(
         settlement.settlement_amount?.toString() || '0',
+      );
+
+      const paymentMode = resolveNeftPaymentMode(
+        organization.ifsc_code || '',
+        ifsc,
       );
 
       const row: (string | number)[] = [];
@@ -2730,7 +2752,7 @@ export class SettlementsService {
       row[23] = `Settlement -${settlementId} (${valueDate})`;
       // Y - Narration (Payment Status: <Status>)
       row[24] = `Payment Status: ${statusText}`;
-      // Z - Settlement ID (for bulk UTR upload matching)
+      // Z - Invoice No (for bulk UTR upload matching)
       row[25] = settlementId;
       // AA - UTR Number (pre-filled if already settled, otherwise empty for accountant to fill)
       row[26] = settlement.settlement_reference_id || '';
@@ -2787,7 +2809,7 @@ export class SettlementsService {
 
   /**
    * Parse UTR sheet from uploaded Excel file
-   * Expected columns: "Settlement ID" and "UTR Number"
+   * Expected columns: "Invoice No" (or legacy "Settlement ID") and "UTR Number"
    */
   async parseUtrSheet(file: Express.Multer.File): Promise<Array<{settlement_id: string, utr_number: string}>> {
     try {
@@ -2816,7 +2838,13 @@ export class SettlementsService {
 
       headerRow.forEach((cell: any, index: number) => {
         const normalized = normalizeKey(cell);
-        if (normalized && (normalized.includes('settlement_id') || normalized.includes('settlementid'))) {
+        if (
+          normalized &&
+          (normalized.includes('settlement_id') ||
+            normalized.includes('settlementid') ||
+            normalized === 'invoice_no' ||
+            normalized.includes('invoice_no'))
+        ) {
           settlementIdColIndex = index;
         }
         if (normalized && (normalized.includes('utr_number') || normalized.includes('utrnumber') || normalized.includes('utr'))) {
@@ -2825,7 +2853,9 @@ export class SettlementsService {
       });
 
       if (settlementIdColIndex === -1) {
-        throw new BadRequestException('Column "Settlement ID" not found in Excel file');
+        throw new BadRequestException(
+          'Column "Invoice No" or "Settlement ID" not found in Excel file',
+        );
       }
       if (utrNumberColIndex === -1) {
         throw new BadRequestException('Column "UTR Number" not found in Excel file');
@@ -2900,7 +2930,7 @@ export class SettlementsService {
           results.details.push({
             settlement_id: mapping.settlement_id,
             status: 'not_found',
-            error: `Settlement with ID "${mapping.settlement_id}" not found`,
+            error: `No settlement found for invoice no "${mapping.settlement_id}"`,
           });
           continue;
         }
@@ -2912,14 +2942,14 @@ export class SettlementsService {
             results.details.push({
               settlement_id: mapping.settlement_id,
               status: 'already_settled',
-              message: `Settlement "${mapping.settlement_id}" is already settled`,
+              message: `Invoice "${mapping.settlement_id}" is already settled`,
             });
           } else {
             results.invalidStatus++;
             results.details.push({
               settlement_id: mapping.settlement_id,
               status: 'invalid_status',
-              error: `Settlement "${mapping.settlement_id}" has status "${settlement.settlement_status}", expected "invoiced"`,
+              error: `Invoice "${mapping.settlement_id}" has status "${settlement.settlement_status}", expected "invoiced"`,
             });
           }
           continue;
@@ -2940,7 +2970,7 @@ export class SettlementsService {
         results.details.push({
           settlement_id: mapping.settlement_id,
           status: 'success',
-          message: `Settlement "${mapping.settlement_id}" marked as settled with UTR "${mapping.utr_number}"`,
+          message: `Invoice "${mapping.settlement_id}" marked as settled with UTR "${mapping.utr_number}"`,
         });
       } catch (error) {
         results.failed++;

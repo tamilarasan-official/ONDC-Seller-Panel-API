@@ -115,13 +115,13 @@ export class MailService {
     try {
       await this.mailerService.sendMail({
         to,
-        subject: `Settlement Completed - ${settlementDetails.settlementReferenceId || `Settlement #${settlementDetails.settlementId}`}`,
+        subject: `Settlement Completed - ${settlementDetails.settlementId}`,
         template: 'settlement-notification',
         context: {
           orgCode: settlementDetails.orgCode,
           storeName: settlementDetails.storeName,
           settlementId: settlementDetails.settlementId,
-          settlementReferenceId: settlementDetails.settlementReferenceId || `SN${String(settlementDetails.settlementId).padStart(3, '0')}`,
+          settlementReferenceId: settlementDetails.settlementReferenceId || '',
           settlementDate: settlementDetails.settlementDate,
           paymentMode: settlementDetails.paymentMode,
           orderCount: settlementDetails.orderCount,
