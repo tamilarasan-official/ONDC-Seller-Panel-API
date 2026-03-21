@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <title>Store Settlement Invoice - {{invoiceNumber}}</title>
+    <title>Store Settlement Invoice - {{settlementId}}</title>
     <style>
       body {
         font-family: "Inter", "Segoe UI", Arial, sans-serif;
@@ -174,8 +174,7 @@
           </div>
         </div>
         <div class="invoice-meta">
-          <div><strong>Invoice No:</strong> {{invoiceNumber}}</div>
-          <div><strong>Settlement ID:</strong> {{settlementId}}</div>
+          <div><strong>Invoice No:</strong> <strong>{{settlementId}}</strong></div>
           <div><strong>Date:</strong> {{invoiceDate}}</div>
           <div><strong>Payment Status:</strong> {{paymentStatus}}</div>
         </div>
