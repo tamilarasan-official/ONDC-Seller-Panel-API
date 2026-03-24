@@ -517,7 +517,7 @@ export class OrdersService {
 
 
           const orderItem = queryRunner.manager.create(OrderItem, {
-            product_id: product.id,
+            product,
             product_variant: variant ?? undefined,
             product_addon: addon ?? undefined,
             fid: variant ? variant.fid : addon ? addon.fid : product.fid,
@@ -788,11 +788,19 @@ export class OrdersService {
         console.log('store.config.is_auto_invoice: ', store.config.is_auto_invoice);
         const generateInvoiceDto: GenerateInvoiceDto = {
           order_id: savedOrder.id,
-          items: orderItems.map((item) => ({
-            item_id: item.id,
-            product_id: item.product_id,
-            quantity: item.quantity,
-          })),
+          items: orderItems.map((item) => {
+            const productId = item.product?.id ?? item.product_id;
+            if (productId == null) {
+              throw new Error(
+                `Auto-invoice: order item ${item.id} has no product_id`,
+              );
+            }
+            return {
+              item_id: item.id,
+              product_id: productId,
+              quantity: item.quantity,
+            };
+          }),
           cancel_entire_order: false,
           type: 'bill',
           preparation_time: savedOrder.preparation_time,
