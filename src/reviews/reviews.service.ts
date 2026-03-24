@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Review } from './entities/review.entity';
@@ -13,6 +13,8 @@ import { ReviewStatus } from './entities/review.entity';
 
 @Injectable()
 export class ReviewService {
+  private readonly logger = new Logger(ReviewService.name);
+
   constructor(
     @InjectRepository(Review)
     private readonly reviewRepository: Repository<Review>,
@@ -84,7 +86,11 @@ export class ReviewService {
 
     const review = this.reviewRepository.create(dto);
     console.log('review: ', review);
-    return await this.reviewRepository.save(review);
+    const saved = await this.reviewRepository.save(review);
+    void this.notifyDeliveryPartnerReviewUpdated(saved).catch((err) =>
+      this.logger.warn(`Delivery partner review sync failed: ${err?.message ?? err}`),
+    );
+    return saved;
   }
 
   async findAll(filters: ReviewFilterDto) {
@@ -141,7 +147,11 @@ export class ReviewService {
   async update(id: number, dto: UpdateReviewDto) {
     const review = await this.findOne(id);
     Object.assign(review, dto);
-    return this.reviewRepository.save(review);
+    const saved = await this.reviewRepository.save(review);
+    void this.notifyDeliveryPartnerReviewUpdated(saved).catch((err) =>
+      this.logger.warn(`Delivery partner review sync failed: ${err?.message ?? err}`),
+    );
+    return saved;
   }
 
   async remove(id: number) {
@@ -290,5 +300,74 @@ export class ReviewService {
       new_status: newStatus,
       review,
     };
+  }
+
+  private deliveryPartnerRatingFromAspects(aspects?: Record<string, number> | null): number {
+    const raw = aspects?.delivery_speed;
+    if (raw === undefined || raw === null || Number.isNaN(Number(raw))) {
+      return 0;
+    }
+    const n = Math.round(Number(raw));
+    if (n < 1 || n > 5) {
+      return 0;
+    }
+    return n;
+  }
+
+  /** POST {TAZTY_DELIVERY_PARTNER_API_BASE_URL}/partner/reviews — same key as /partner/orders; event always review.updated. */
+  private async notifyDeliveryPartnerReviewUpdated(review: Review): Promise<void> {
+    const baseUrl = process.env.TAZTY_DELIVERY_PARTNER_API_BASE_URL?.trim();
+    const apiKey = process.env.TAZTY_DELIVERY_PARTNER_API_KEY?.trim();
+    if (!baseUrl || !apiKey) {
+      return;
+    }
+
+    const externalOrderId = review.order_id?.trim();
+    if (!externalOrderId) {
+      return;
+    }
+
+    const order = await this.orderRepository.findOne({
+      where: { external_order_id: externalOrderId },
+    });
+    if (!order) {
+      this.logger.warn(`Delivery partner review sync skipped: no order for external_order_id=${externalOrderId}`);
+      return;
+    }
+
+    const url = `${baseUrl.replace(/\/$/, '')}/partner/reviews`;
+    const deliveryPartnerRating = this.deliveryPartnerRatingFromAspects(review.aspects);
+
+    const payload = {
+      event: 'review.updated' as const,
+      order_code: String(order.order_code),
+      external_order_id: order.external_order_id,
+      seller_review_id: review.id,
+      delivery_partner_rating: deliveryPartnerRating,
+    };
+
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-API-Key': apiKey,
+      },
+      body: JSON.stringify(payload),
+    });
+
+    const responseText = await response.text().catch(() => '');
+    let data: any = {};
+    if (responseText) {
+      data = JSON.parse(responseText);
+    }
+    if (!response.ok) {
+      const remoteMessage =
+        typeof data?.message === 'string' && data.message.trim()
+          ? data.message
+          : responseText || '{}';
+      throw new Error(
+        `HTTP ${response.status} ${response.statusText || ''} | url=${url} | payload=${JSON.stringify(payload)} | response=${remoteMessage}`,
+      );
+    }
   }
 }

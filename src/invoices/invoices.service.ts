@@ -1202,9 +1202,13 @@ export class InvoicesService {
           const oi: OrderItem = invItem.order_item as any;
           const sellingPrice = Number(oi?.price ?? 0);
           subTotal += oi.total_price;
-          const product = await this.productRepository.findOne({
-            where: { id: oi.product_id },
-          });
+          const productIdNum = oi.product_id ?? oi.product?.id;
+          const product =
+            productIdNum != null
+              ? await this.productRepository.findOne({
+                  where: { id: productIdNum },
+                })
+              : null;
           const weight = product?.weight ?? 0;
           if (weight > 0) {
             orderWeightKg += weight * oi.quantity;
@@ -1212,7 +1216,7 @@ export class InvoicesService {
           return {
             name: oi?.product_name,
             category_name: categoryName,
-            sku: oi.product_id.toString(),
+            sku: String(productIdNum ?? oi.fid ?? ''),
             units: oi.quantity,
             selling_price: String(Math.round(sellingPrice * 100) / 100),
           };
@@ -1963,7 +1967,11 @@ export class InvoicesService {
     const billedQuantities = new Map<number, number>();
     billedInvoices.forEach((inv) => {
       inv.invoice_items.forEach((item) => {
-        const productId = item.order_item.product_id;
+        const productId =
+          item.order_item.product_id ?? item.order_item.product?.id;
+        if (productId == null) {
+          return;
+        }
         billedQuantities.set(
           productId,
           (billedQuantities.get(productId) || 0) + item.quantity,
@@ -2021,7 +2029,7 @@ export class InvoicesService {
       const orderItem = await this.orderItemRepository.findOne({
         where: {
           order: { id: order.id },
-          product_id: product.id,
+          product: { id: product.id },
           ...(addon ? { product_addon: { id: addon.id } } : {}),
           ...(variant ? { product_variant: { id: variant.id } } : {}),
         },
