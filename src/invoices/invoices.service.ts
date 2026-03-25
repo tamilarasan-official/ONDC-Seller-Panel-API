@@ -1716,6 +1716,12 @@ export class InvoicesService {
       // Update order status after invoice cancel
       await this.orderService.updateOrderStatus(invoice.order.id, user);
 
+      // Push cancelled status to buyer + delivery partner for Tazty orders only.
+      // Keep protection: never push webhooks for non-tazty orders.
+      if (invoice.order?.order_through === 'tazty') {
+        await this.updateInvoiceStatusToTazty(invoice.order, updatedInvoice, 'cancelled');
+      }
+
       return new ResponseDto(
         true,
         'Invoice cancelled successfully',
@@ -1740,7 +1746,7 @@ export class InvoicesService {
         'agent-assigned': ['packed', 'agent-arrived-restaurant', 'picked', 'out-for-delivery', 'delivered', 'cancelled'],
         'agent-arrived-restaurant': ['packed', 'agent-assigned', 'picked', 'out-for-delivery', 'delivered', 'cancelled'],
         'picked': ['out-for-delivery', 'delivered', 'cancelled'],
-        'out-for-delivery': ['delivered'],
+        'out-for-delivery': ['delivered', 'cancelled'],
         'delivered': [], // No transitions allowed from delivered
         'cancelled': [] // No transitions allowed from cancelled
       };
@@ -1803,7 +1809,7 @@ export class InvoicesService {
         'restaurant-delay': ['packed', 'picked', 'out-for-delivery', 'cancelled'],
         'packed': ['agent-arrived-restaurant', 'picked', 'out-for-delivery', 'cancelled'],
         'picked': ['out-for-delivery', 'cancelled'],
-        'out-for-delivery': ['delivered'],
+        'out-for-delivery': ['delivered', 'cancelled'],
         'agent-enroute-to-customer': ['agent-nearby', 'traffic-delay', 'weather-delay', 'customer-delay', 'operational-delay', 'delivered'],
         'agent-nearby': ['traffic-delay', 'weather-delay', 'customer-delay', 'operational-delay', 'delivered'],
         'traffic-delay': ['weather-delay', 'customer-delay', 'operational-delay', 'delivered'],
@@ -1925,6 +1931,13 @@ export class InvoicesService {
         break;
       }
       case 'cancelled':
+        // Also notify the delivery-partner (rider app) so rider state/UI updates.
+        // NOTE: Rider ingest endpoint matches on `external_ref`, which we set as `order_code`.
+        await this.pushOrderStatusToDeliveryPartner(order?.order_code.toString(), {
+          status: 'cancelled',
+          // delivery-fleet endpoint currently only hard-validates `status`, but our client expects this field.
+          preparation_time: new Date().toISOString(),
+        });
         param = {
           status: 'cancelled',
           cancel_reason: invoice.cancel_reason ? {
