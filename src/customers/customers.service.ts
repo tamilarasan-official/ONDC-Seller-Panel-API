@@ -31,7 +31,7 @@ export class CustomersService {
     limit: number = 10,
     orgCode: string,
     user?: { roles?: number[] | { id: number }[]; stores?: number[] },
-    filters?: { name?: string; email?: string; phone?: string },
+    filters?: { search?: string },
   ) {
     const trimmedOrg = orgCode?.trim();
     if (!trimmedOrg) {
@@ -100,20 +100,12 @@ export class CustomersService {
       .leftJoinAndSelect('customer.shipping_address', 'shipping_address')
       .where('customer.id IN (:...customerIds)', { customerIds });
 
-    if (filters?.name?.trim()) {
-      customersQuery.andWhere('LOWER(customer.name) LIKE LOWER(:name)', {
-        name: `%${filters.name.trim()}%`,
-      });
-    }
-    if (filters?.email?.trim()) {
-      customersQuery.andWhere('LOWER(customer.email) LIKE LOWER(:email)', {
-        email: `%${filters.email.trim()}%`,
-      });
-    }
-    if (filters?.phone?.trim()) {
-      customersQuery.andWhere('customer.phone LIKE :phone', {
-        phone: `%${filters.phone.trim()}%`,
-      });
+    if (filters?.search?.trim()) {
+      const value = `%${filters.search.trim().toLowerCase()}%`;
+      customersQuery.andWhere(
+        '(LOWER(customer.name) LIKE :value OR LOWER(customer.email) LIKE :value OR LOWER(customer.phone) LIKE :value)',
+        { value },
+      );
     }
 
     const allCustomers = await customersQuery

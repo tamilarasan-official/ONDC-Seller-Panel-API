@@ -1,6 +1,6 @@
 import { PartialType } from '@nestjs/swagger';
 import { CreateOrderDto } from './create-order.dto';
-import { IsNotEmpty, IsNumber, IsString, Matches } from 'class-validator';
+import { IsNotEmpty, IsNumber, IsOptional, IsString, Matches } from 'class-validator';
 import { Type } from 'class-transformer';
 
 export class PreparationTimeDto {
@@ -20,6 +20,15 @@ export class PreparationTimeDto {
 export class UpdateOrderDto extends PartialType(CreateOrderDto) { }
 
 export class UpdateOrderCancelDto {
+  @IsString()
+  @IsNotEmpty()
   external_order_id: string;
+
+  @IsString()
+  @IsOptional()
   cancel_code?: string;
+
+  @IsString()
+  @IsOptional()
+  cancelled_by?: string;
 }

@@ -12,6 +12,7 @@ import { StoreSettlement } from './entities/store-settlement.entity';
 import { OrderSettlement } from './entities/order-settlement.entity';
 import { MailService } from 'src/shared/mail.service';
 import { OrganizationModule } from 'src/organization/organization.module';
+import { SettlementSchedulerWorker } from './schedulers/settlement-scheduler.worker';
 
 @Module({
   imports: [
@@ -19,7 +20,7 @@ import { OrganizationModule } from 'src/organization/organization.module';
     OrganizationModule,
   ],
   controllers: [SettlementsController],
-  providers: [SettlementsService, MailService],
+  providers: [SettlementsService, MailService, SettlementSchedulerWorker],
   exports: [SettlementsService],
 })
 export class SettlementsModule {}

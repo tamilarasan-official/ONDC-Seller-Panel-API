@@ -63,7 +63,7 @@ export class JwtAuthGuard implements CanActivate {
           deviceInfo.version_code,
         );
 
-        if (!versionCheck.isCompliant || versionCheck.requiresUpdate) {
+        if (versionCheck.requiresUpdate) {
           const responseData = new ResponseDto(
             false,
             'App update required',

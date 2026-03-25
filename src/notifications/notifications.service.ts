@@ -189,6 +189,41 @@ export class NotificationsService {
     }
   }
 
+  async unregisterAllStoreTokens(
+    userId: number,
+    token?: string,
+  ): Promise<ResponseDto<any>> {
+    try {
+      const whereCondition: any = {
+        user: { id: userId },
+        // ✅ IMPORTANT: Restrict bulk logout cleanup to web tokens only.
+        // Mobile apps (android/ios) use unregisterStoreToken per-store and should not be affected.
+        device_type: 'web',
+      };
+
+      if (token) {
+        whereCondition.token = token;
+      }
+
+      await this.storeFcmTokenRepository.update(whereCondition, {
+        is_active: false,
+      });
+
+      return new ResponseDto(
+        true,
+        'All store FCM tokens unregistered successfully',
+        200,
+      );
+    } catch (error) {
+      this.logger.error('Failed to unregister all store FCM tokens:', error);
+      return new ResponseDto(
+        false,
+        'Failed to unregister all store FCM tokens',
+        500,
+      );
+    }
+  }
+
   async sendStoreNotification(
     sendStoreNotificationDto: SendStoreNotificationDto,
   ): Promise<ResponseDto<any>> {

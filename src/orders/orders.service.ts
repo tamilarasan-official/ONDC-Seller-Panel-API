@@ -517,7 +517,7 @@ export class OrdersService {
 
 
           const orderItem = queryRunner.manager.create(OrderItem, {
-            product_id: product.id,
+            product,
             product_variant: variant ?? undefined,
             product_addon: addon ?? undefined,
             fid: variant ? variant.fid : addon ? addon.fid : product.fid,
@@ -788,11 +788,19 @@ export class OrdersService {
         console.log('store.config.is_auto_invoice: ', store.config.is_auto_invoice);
         const generateInvoiceDto: GenerateInvoiceDto = {
           order_id: savedOrder.id,
-          items: orderItems.map((item) => ({
-            item_id: item.id,
-            product_id: item.product_id,
-            quantity: item.quantity,
-          })),
+          items: orderItems.map((item) => {
+            const productId = item.product?.id ?? item.product_id;
+            if (productId == null) {
+              throw new Error(
+                `Auto-invoice: order item ${item.id} has no product_id`,
+              );
+            }
+            return {
+              item_id: item.id,
+              product_id: productId,
+              quantity: item.quantity,
+            };
+          }),
           cancel_entire_order: false,
           type: 'bill',
           preparation_time: savedOrder.preparation_time,
@@ -1796,6 +1804,8 @@ export class OrdersService {
         delivery_code,
         delivery_status: delivery_partner_status,
         is_reassignment,
+        payment_status: incoming_payment_status,
+        collected_by: incoming_collected_by,
       } = deliveryPartnerStatusDto.data;
 
       this.logger.log('Delivery partner status Initiated');
@@ -1889,7 +1899,15 @@ export class OrdersService {
 
       console.log('updateInvoice', updateInvoice);
 
-      const updatedInvoiceResponse = await this.invoiceService.updateInvoiceStatus(invoice.id, { status: mappedStatus },null, is_reassignment);
+      if (mappedStatus === 'delivered' && order.payment_method?.toLowerCase() === 'cod' && incoming_payment_status === 'paid' && order.payment_status !== 'received') {
+        const paymentUpdate: any = { payment_status: 'received' };
+        if (incoming_collected_by) {
+          paymentUpdate.collected_by = incoming_collected_by;
+        }
+        await this.orderRepository.update(order.id, paymentUpdate);
+        this.logger.log(`COD order ${order.id} payment_status updated to received`);
+      }
+      const updatedInvoiceResponse = await this.invoiceService.updateInvoiceStatus(invoice.id, { status: mappedStatus }, null, is_reassignment);
       console.log('updatedInvoiceResponse', updatedInvoiceResponse);
       if (!updatedInvoiceResponse.success) {
         return new ResponseDto(false, updatedInvoiceResponse.message, updatedInvoiceResponse.statusCode, updatedInvoiceResponse.data);
@@ -2054,22 +2072,99 @@ export class OrdersService {
     }
   }
 
-  async cancelByOrder(dto: UpdateOrderCancelDto) {
-    const { external_order_id, cancel_code } = dto;
+  // async cancelByOrder(dto: UpdateOrderCancelDto) {
+  //   const { external_order_id, cancel_code } = dto;
 
+  //   const order = await this.orderRepository.findOne({
+  //     where: { external_order_id },
+  //     relations: ['order_items', 'invoices', 'store', 'store.config'],
+  //   });
+
+  //   if (!order) {
+  //     return new ResponseDto(false, 'Order not found', 404);
+  //   }
+
+  //   if (order.status !== 'billed') {
+  //     return new ResponseDto(
+  //       false,
+  //       `Order cannot be cancelled in ${order.status} state`,
+  //       400,
+  //     );
+  //   }
+
+  //   let cancelReasonId: number | undefined;
+
+  //   if (cancel_code) {
+  //     const cancelReason = await this.orderCancelReasonRepository.findOne({
+  //       where: { code: cancel_code },
+  //     });
+
+  //     if (!cancelReason) {
+  //       return new ResponseDto(false, 'Invalid cancel reason', 400);
+  //     }
+
+  //     cancelReasonId = cancelReason.id;
+  //   }
+
+  //   const generatedCancelInvoice = await this.invoiceService.generate({
+  //     order_id: order.id,
+  //     type: 'cancel',
+  //     cancel_reason_id: cancelReasonId,
+  //     cancel_entire_order: true,
+  //     items: [],
+  //     preparation_time: order.preparation_time,
+  //   });
+
+  //   order.status = 'cancelled';
+
+  //   for (const item of order.order_items) {
+  //     item.cancelled_quantity = item.quantity;
+  //   }
+
+  //   await this.orderRepository.save(order);
+
+  //   const billInvoice = await this.invoiceRepository.findOne({
+  //     where: { order: { id: order.id }, type: 'bill' },
+  //   });
+
+  //   if (billInvoice?.id) {
+  //     try {
+  //       await this.invoiceService.createCancelShipment(billInvoice.id);
+  //     } catch (err: any) {
+  //       this.logger.warn(`Shiprocket/partner cancel failed for order ${order.id}: ${err?.message}`);
+  //     }
+  //   }
+
+  //   return new ResponseDto(
+  //     true,
+  //     'Invoice cancelled successfully',
+  //     200,
+  //     {
+  //       order,
+  //       generated_cancel_invoice: generatedCancelInvoice,
+  //     },
+  //   );
+  // }
+
+  async cancelByOrder(dto: UpdateOrderCancelDto) {
+    const { external_order_id, cancel_code, cancelled_by } = dto;
+    console.log('cancelByOrder DTO:', dto);
     const order = await this.orderRepository.findOne({
       where: { external_order_id },
-      relations: ['order_items', 'invoices', 'store', 'store.config'],
+      relations: ['order_items', 'store', 'store.config'],
     });
-
+    console.log('cancelByOrder DTO:', external_order_id);
     if (!order) {
       return new ResponseDto(false, 'Order not found', 404);
     }
 
-    if (order.status !== 'billed') {
+    if (
+      ['cancelled', 'completed'].includes(order.status) ||
+      (order.payment_method !== 'cod' && order.status !== 'billed')
+    ) {
       return new ResponseDto(
         false,
-        `Order cannot be cancelled in ${order.status} state`,
+        `Order cannot be cancelled in ${order.status} state.`,
         400,
       );
     }
@@ -2080,11 +2175,9 @@ export class OrdersService {
       const cancelReason = await this.orderCancelReasonRepository.findOne({
         where: { code: cancel_code },
       });
-
       if (!cancelReason) {
         return new ResponseDto(false, 'Invalid cancel reason', 400);
       }
-
       cancelReasonId = cancelReason.id;
     }
 
@@ -2095,6 +2188,7 @@ export class OrdersService {
       cancel_entire_order: true,
       items: [],
       preparation_time: order.preparation_time,
+      is_from_buyer: cancelled_by === 'buyer',
     });
 
     order.status = 'cancelled';
@@ -2113,19 +2207,16 @@ export class OrdersService {
       try {
         await this.invoiceService.createCancelShipment(billInvoice.id);
       } catch (err: any) {
-        this.logger.warn(`Shiprocket/partner cancel failed for order ${order.id}: ${err?.message}`);
+        this.logger.warn(
+          `Shiprocket/partner cancel failed for order ${order.id}: ${err?.message}`,
+        );
       }
     }
 
-    return new ResponseDto(
-      true,
-      'Invoice cancelled successfully',
-      200,
-      {
-        order,
-        generated_cancel_invoice: generatedCancelInvoice,
-      },
-    );
+    return new ResponseDto(true, 'Invoice cancelled successfully', 200, {
+      order,
+      generated_cancel_invoice: generatedCancelInvoice,
+    });
   }
 
   private getDateRange(range: string) {

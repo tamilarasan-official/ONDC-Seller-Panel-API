@@ -95,6 +95,7 @@ export class InvoiceListResponseDto {
   billing_address: AddressResponseDto;
   shipping_address: AddressResponseDto;
   payment_method: string;
+  payment_status: string;
   invoice_date: Date;
   total_amount: number;
   instructions: string;

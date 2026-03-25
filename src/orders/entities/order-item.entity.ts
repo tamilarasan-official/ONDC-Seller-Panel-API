@@ -3,12 +3,11 @@ import {
   Entity,
   JoinColumn,
   ManyToOne,
-  OneToMany,
   PrimaryGeneratedColumn,
+  RelationId,
 } from 'typeorm';
 import { Order } from './order.entity';
 import { Product } from 'src/products/entities/product.entity';
-import { InvoiceItem } from 'src/invoices/entities/invoice-item.entity';
 import { ProductVariant } from 'src/products/entities/product-variants.entity';
 import { ProductAddon } from 'src/products/entities/product-addon.entity';
 
@@ -24,8 +23,15 @@ export class OrderItem {
   @JoinColumn({ name: 'order_id' })
   order: Order;
 
-  @Column({ type: 'int', nullable: true })
-  product_id: number;
+  @ManyToOne(() => Product, {
+    nullable: true,
+    onDelete: 'SET NULL',
+  })
+  @JoinColumn({ name: 'product_id' })
+  product?: Product;
+
+  @RelationId((item: OrderItem) => item.product)
+  product_id: number | null;
 
   @ManyToOne(() => ProductVariant, {
     nullable: true,

@@ -169,11 +169,13 @@ export class FirebaseService {
             const errorCode = resp.error?.code;
             const token = tokens[idx];
 
-            // Check for invalid token error codes
+            // Check for truly invalid token error codes only.
+            // Do not treat generic invalid-argument as an invalid token, because
+            // payload/schema issues can also return invalid-argument and would
+            // incorrectly deactivate valid tokens.
             if (
               errorCode === 'messaging/invalid-registration-token' ||
-              errorCode === 'messaging/registration-token-not-registered' ||
-              errorCode === 'messaging/invalid-argument'
+              errorCode === 'messaging/registration-token-not-registered'
             ) {
               invalidTokens.push(token);
               this.logger.warn(

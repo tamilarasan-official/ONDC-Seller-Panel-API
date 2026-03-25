@@ -100,7 +100,7 @@ export class InvoicesService {
 
   async generate(generateInvoiceDto: GenerateInvoiceDto, user?: any) {
     this.logger.log("generateInvoiceDto", JSON.stringify(generateInvoiceDto));
-    const { order_id, items, cancel_reason_id, type, preparation_time, cancel_entire_order } = generateInvoiceDto;
+    const { order_id, items, cancel_reason_id, type, preparation_time, cancel_entire_order, is_from_buyer } = generateInvoiceDto;
 
     // Basic validation outside transaction
     if (!items && !cancel_entire_order) {
@@ -295,6 +295,9 @@ export class InvoicesService {
             throw new ResponseDto(false, 'Invalid cancel reason', 404);
           }
           invoice.cancel_reason = cancelReason;
+          // Also store the human-readable text for reporting/exports
+          invoice.cancel_reason_text = cancelReason.reason ?? null;
+          invoice.is_from_buyer = is_from_buyer ?? false;
         } else {
           invoice.status = 'billed';
         }
@@ -557,11 +560,15 @@ export class InvoicesService {
     }
   }
 
-  async pushOrderStatusToBuyer(order_id: string, status: { status: string, 
-    preparation_time?: string, estimated_delivery_time?: string, agent_details?: 
-    { name: string, phone?: string, vehicle_number?: string, eta?: string, 
-      photo?: string }, tracking_url?: string, delivery_code?: string, 
-      cancel_reason?: { code: string, reason: string, cancelled_by?: string}, rider_reassigned?: boolean }) {
+  async pushOrderStatusToBuyer(order_id: string, status: {
+    status: string,
+    preparation_time?: string, estimated_delivery_time?: string, agent_details?:
+    {
+      name: string, phone?: string, vehicle_number?: string, eta?: string,
+      photo?: string
+    }, tracking_url?: string, delivery_code?: string,
+    cancel_reason?: { code: string, reason: string, cancelled_by?: string }, rider_reassigned?: boolean, payment_status?: string
+  }) {
     try {
       const buyer_status = ['billed', 'packed', 'agent-assigned', 'agent-enroute-restaurant',
         'agent-arrived-restaurant', 'restaurant-delay', 'picked', 'out-for-delivery',
@@ -658,6 +665,9 @@ export class InvoicesService {
             break;
           case 'delivered':
             message = `Order delivered. Enjoy your meal.`;
+            if (status?.payment_status) {
+              payload.payment_status = status.payment_status;
+            }
             break;
           case 'cancelled':
             message = status.cancel_reason
@@ -1124,8 +1134,8 @@ export class InvoicesService {
   private async createShiprocketHyperlocalShipment(invoice: Invoice) {
 
     const storeId = invoice.order.store.id;
-    const store = await this.storeRepository.findOne({where: { id: storeId }, relations: ['category']});
-    if(!store){
+    const store = await this.storeRepository.findOne({ where: { id: storeId }, relations: ['category'] });
+    if (!store) {
       throw new Error(`Store not found`);
     }
     const storeName = invoice.order.store_data.name;
@@ -1192,17 +1202,21 @@ export class InvoicesService {
           const oi: OrderItem = invItem.order_item as any;
           const sellingPrice = Number(oi?.price ?? 0);
           subTotal += oi.total_price;
-          const product = await this.productRepository.findOne({
-            where: { id: oi.product_id },
-          });
+          const productIdNum = oi.product_id ?? oi.product?.id;
+          const product =
+            productIdNum != null
+              ? await this.productRepository.findOne({
+                  where: { id: productIdNum },
+                })
+              : null;
           const weight = product?.weight ?? 0;
-          if(weight > 0){
+          if (weight > 0) {
             orderWeightKg += weight * oi.quantity;
           }
           return {
             name: oi?.product_name,
             category_name: categoryName,
-            sku: oi.product_id.toString(),
+            sku: String(productIdNum ?? oi.fid ?? ''),
             units: oi.quantity,
             selling_price: String(Math.round(sellingPrice * 100) / 100),
           };
@@ -1213,7 +1227,7 @@ export class InvoicesService {
         order_date: orderDateModified,
         pickup_location: String(pickup.shiprocketPickupCode),
         billing_customer_name: shippingAddress.name,
-        billing_last_name:'',
+        billing_last_name: '',
         billing_address: `${shippingAddress.address1}, ${shippingAddress.address2}, ${shippingAddress.address3}`.trim(),
         billing_city: shippingAddress.city,
         billing_pincode: shippingAddress.pincode,
@@ -1227,7 +1241,7 @@ export class InvoicesService {
         order_items: order_items.length ? order_items : undefined,
         payment_method: (invoice.order.payment_method === 'COD' ? 'COD' : 'Prepaid') as 'COD' | 'Prepaid',
         sub_total: subTotal,
-        order_weight: orderWeightKg>0 ? orderWeightKg : 1,
+        order_weight: orderWeightKg > 0 ? orderWeightKg : 1,
         length: 10,
         breadth: 15,
         height: 20,
@@ -1312,8 +1326,11 @@ export class InvoicesService {
     }
 
     if (filters?.status?.length) {
+      const statusArray = Array.isArray(filters.status)
+        ? filters.status
+        : [filters.status];
       query.andWhere('invoice.status IN (:...status)', {
-        status: filters.status,
+        status: statusArray,
       });
     }
 
@@ -1387,6 +1404,70 @@ export class InvoicesService {
 
     const total = await query.clone().getCount();
 
+    // Per-status breakdown when multiple statuses are requested (e.g. in-progress merged view)
+    let status_counts: Record<string, number> | undefined;
+    const statusArrayForCounts = filters?.status
+      ? (Array.isArray(filters.status) ? filters.status : [filters.status])
+      : [];
+    if (statusArrayForCounts.length > 1) {
+      const countsQuery = this.invoiceRepository
+        .createQueryBuilder('sc_invoice')
+        .leftJoin('sc_invoice.order', 'sc_order')
+        .leftJoin('sc_order.customer', 'sc_customer')
+        .leftJoin('sc_order.store', 'sc_store')
+        .select('sc_invoice.status', 'status')
+        .addSelect('COUNT(*)', 'count')
+        .where('sc_store.organization_code = :sc_orgCode', { sc_orgCode: organizationCode })
+        .andWhere('sc_invoice.type IN (:...sc_types)', { sc_types: ['bill', 'cancel'] })
+        .andWhere('sc_invoice.status IN (:...sc_statuses)', { sc_statuses: statusArrayForCounts })
+        .groupBy('sc_invoice.status');
+
+      if (filters?.from_date && filters?.to_date) {
+        countsQuery.andWhere('sc_invoice.created_at BETWEEN :sc_from AND :sc_to', {
+          sc_from: filters.from_date,
+          sc_to: filters.to_date,
+        });
+      } else if (filters?.date_range) {
+        const { start: sc_start, end: sc_end } = this.getDateRange(
+          filters.date_range as 'today' | 'this_week' | 'this_month',
+        );
+        countsQuery.andWhere(
+          'sc_invoice.created_at BETWEEN :sc_start AND :sc_end',
+          { sc_start, sc_end },
+        );
+      }
+
+      if (filters?.search?.length) {
+        const terms = Array.isArray(filters.search)
+          ? filters.search
+          : [filters.search];
+        terms.forEach((term, i) => {
+          const scSearch = `%${term.toLowerCase()}%`;
+          countsQuery.andWhere(
+            `(
+              LOWER(CAST(sc_order.order_code AS TEXT)) LIKE :sc_s${i}
+              OR LOWER(CAST(sc_invoice.code AS TEXT)) LIKE :sc_s${i}
+              OR LOWER(sc_customer.name) LIKE :sc_s${i}
+              OR LOWER(COALESCE(sc_customer.phone, '')) LIKE :sc_s${i}
+              OR LOWER(sc_store.name) LIKE :sc_s${i}
+            )`,
+            { [`sc_s${i}`]: scSearch },
+          );
+        });
+      }
+
+      if (store_id) {
+        countsQuery.andWhere('sc_store.id = :sc_storeId', { sc_storeId: store_id });
+      }
+
+      const countsRaw: { status: string; count: string }[] =
+        await countsQuery.getRawMany();
+      status_counts = {};
+      for (const row of countsRaw) {
+        status_counts[row.status] = parseInt(row.count, 10) || 0;
+      }
+    }
+
     if (shouldPaginate) {
       query.skip((page - 1) * limit).take(limit);
     }
@@ -1421,6 +1502,7 @@ export class InvoicesService {
     return new ResponseDto(true, 'Orders retrieved successfully', 200, {
       invoice: result,
       total,
+      ...(status_counts !== undefined && { status_counts }),
       ...(shouldPaginate && {
         page,
         limit,
@@ -1485,8 +1567,7 @@ export class InvoicesService {
 
       return new ResponseDto(true, 'Invoice retrieved successfully', 200, result);
 
-    } catch (error) {
-      console.error('Error fetching invoice (lightweight):', error);
+    } catch {
       return new ResponseDto(false, 'Failed to fetch invoice details', 500);
     }
   }
@@ -1497,7 +1578,6 @@ export class InvoicesService {
     user?: any,
     is_reassignment: boolean = false
   ) {
-    console.log('updateInvoiceStatusDto: ', updateInvoiceStatusDto);
     const invoice = await this.invoiceRepository.findOne({
       where: { id },
       relations: [
@@ -1668,10 +1748,10 @@ export class InvoicesService {
       // Check if the transition is allowed
       const allowedNextStatuses = allowedTransitions[currentStatus] || [];
 
-      if(is_reassignment && invoice.order.order_through === 'tazty'){
+      if (is_reassignment && invoice.order.order_through === 'tazty') {
         await this.updateInvoiceStatusToTazty(invoice.order, invoice, currentStatus, true);
       }
-      
+
       if (!allowedNextStatuses.includes(newStatus)) {
         return new ResponseDto(
           false,
@@ -1736,8 +1816,8 @@ export class InvoicesService {
 
       const allowedNextStatuses = allowedTransitions[currentStatus] || [];
 
-      if(is_reassignment && invoice.order.order_through === 'tazty'){
-          await this.updateInvoiceStatusToTazty(invoice.order, invoice, currentStatus, true);
+      if (is_reassignment && invoice.order.order_through === 'tazty') {
+        await this.updateInvoiceStatusToTazty(invoice.order, invoice, currentStatus, true);
       }
 
       if (!allowedNextStatuses.includes(newStatus)) {
@@ -1748,25 +1828,25 @@ export class InvoicesService {
     }
 
     let storeId = invoice.order.store?.id;
-      const store = await this.storeRepository.findOne({
-        where: { id: storeId},
-        relations: ['config'],
-      });
-    
-    if(!store){
+    const store = await this.storeRepository.findOne({
+      where: { id: storeId },
+      relations: ['config'],
+    });
+
+    if (!store) {
       return new ResponseDto(false, 'Store not found', 404);
     }
-    
-    if(store?.organization_code.toLowerCase() === 'valar'){
-      if(newStatus === 'packed'){
+
+    if (store?.organization_code.toLowerCase() === 'valar') {
+      if (newStatus === 'packed') {
         const response = await this.createShiprocketHyperlocalShipment(invoice);
         logger.log(`Shiprocket shipment created successfully`, JSON.stringify(response));
         const statusCode = (response as any)?.status_code;
-        if(statusCode == 1){
+        if (statusCode == 1) {
           invoice.delivery_reference_id = (response as any)?.order_id;
           await this.invoiceRepository.save(invoice);
         }
-        else{
+        else {
           return new ResponseDto(false, 'Unable to update status to packed due to Logistics error', 400);
         }
       }
@@ -1800,7 +1880,7 @@ export class InvoicesService {
       throw new Error(`Error updating invoice`);
     }
 
-    const order : Order = await this.orderService.updateOrderStatus(invoice.order.id, user) as any;
+    const order: Order = await this.orderService.updateOrderStatus(invoice.order.id, user) as any;
 
     if (!order) {
       throw new Error(`Error updating order status`);
@@ -1814,8 +1894,8 @@ export class InvoicesService {
     return new ResponseDto(true, 'Invoice Status updated successfully', 200, { updatedInvoice });
   }
 
-  async updateInvoiceStatusToTazty(order: Order, invoice: Invoice,status:string,rider_reassigned?:boolean){
-    let param: any = {status};
+  async updateInvoiceStatusToTazty(order: Order, invoice: Invoice, status: string, rider_reassigned?: boolean) {
+    let param: any = { status };
     switch (status) {
       case 'packed':
         param = { status: 'packed', preparation_time: order?.preparation_time, estimated_delivery_time: new Date(new Date().getTime() + 1000 * 60 * 30).toISOString() };
@@ -1839,9 +1919,11 @@ export class InvoicesService {
       case 'operational-delay':
         param = { status, agent_details: invoice?.agent_details, tracking_url: invoice?.tracking_id, delivery_code: invoice?.delivery_code }
         break;
-      case 'delivered':
-        param = { status: 'delivered', agent_details: invoice?.agent_details, tracking_url: invoice?.tracking_id }
+      case 'delivered': {
+        const isCod = order?.payment_method?.toLowerCase() === 'cod' || order?.payment_method?.toLowerCase() === 'cash';
+        param = { status: 'delivered', agent_details: invoice?.agent_details, tracking_url: invoice?.tracking_id, ...(isCod ? { payment_status: 'paid' } : {}) };
         break;
+      }
       case 'cancelled':
         param = {
           status: 'cancelled',
@@ -1853,7 +1935,7 @@ export class InvoicesService {
         };
         break;
     }
-    if(rider_reassigned){
+    if (rider_reassigned) {
       param.rider_reassigned = true;
     }
     await this.pushOrderStatusToBuyer(order?.external_order_id, param);
@@ -1885,7 +1967,11 @@ export class InvoicesService {
     const billedQuantities = new Map<number, number>();
     billedInvoices.forEach((inv) => {
       inv.invoice_items.forEach((item) => {
-        const productId = item.order_item.product_id;
+        const productId =
+          item.order_item.product_id ?? item.order_item.product?.id;
+        if (productId == null) {
+          return;
+        }
         billedQuantities.set(
           productId,
           (billedQuantities.get(productId) || 0) + item.quantity,
@@ -1943,7 +2029,7 @@ export class InvoicesService {
       const orderItem = await this.orderItemRepository.findOne({
         where: {
           order: { id: order.id },
-          product_id: product.id,
+          product: { id: product.id },
           ...(addon ? { product_addon: { id: addon.id } } : {}),
           ...(variant ? { product_variant: { id: variant.id } } : {}),
         },
@@ -2425,4 +2511,3 @@ export class InvoicesService {
     return this.invoiceRepository.save(invoice);
   }
 }
-
