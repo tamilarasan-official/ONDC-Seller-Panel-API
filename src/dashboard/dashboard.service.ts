@@ -1,4 +1,4 @@
-import { ForbiddenException, Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { CreateDashboardDto } from './dto/create-dashboard.dto';
 import { Between, In, Repository } from 'typeorm';
 import { Store } from 'src/stores/entities/store.entity';
@@ -316,245 +316,6 @@ export class DashboardService {
       },
     };
   }
-
-  // async getSellerOverview(
-  //   user: any,
-  //   dateRange?: { start?: Date; end?: Date },
-  //   groupBy: 'day' | 'week' | 'month' | 'year' = 'day',
-  // ): Promise<any> {
-  //   const storeId = user.stores[0];
-
-  //   // let start: Date | undefined = dateRange?.start ? new Date(dateRange.start) : undefined;
-  //   // let end: Date | undefined = dateRange?.end ? new Date(dateRange.end) : undefined;
-  //   const nowDate = new Date();
-
-  //   const start = dateRange?.start
-  //     ? new Date(`${dateRange?.start.toISOString().split('T')[0]}T00:00:00Z`)
-  //     : new Date(`${nowDate.toISOString().split('T')[0]}T00:00:00Z`);
-  //   const end = dateRange?.end
-  //     ? new Date(`${dateRange?.end.toISOString().split('T')[0]}T23:59:59Z`)
-  //     : new Date(`${nowDate.toISOString().split('T')[0]}T23:59:59Z`);
-
-  //   const generateDateList = (start: Date, end: Date, groupBy: string): string[] => {
-  //     const dates: string[] = [];
-  //     let current = new Date(start);
-  //     while (current <= end) {
-  //       if (groupBy === 'day') {
-  //         dates.push(formatDateKey(current));
-  //         current.setDate(current.getDate() + 1);
-  //       } else if (groupBy === 'week') {
-  //         dates.push(formatDateKey(current));
-  //         current.setDate(current.getDate() + 7);
-  //       } else if (groupBy === 'month') {
-  //         dates.push(formatDateKey(current));
-  //         current.setMonth(current.getMonth() + 1);
-  //       } else if (groupBy === 'year') {
-  //         dates.push(formatDateKey(current));
-  //         current.setFullYear(current.getFullYear() + 1);
-  //       }
-  //     }
-  //     return dates;
-  //   };
-
-  //   const formatDateKey = (d: Date) => {
-  //     const ist = new Date(d.toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }));
-  //     if (groupBy === 'day') {
-  //       return `${ist.getFullYear()}-${String(ist.getMonth() + 1).padStart(2, '0')}-${String(ist.getDate()).padStart(2, '0')}`;
-  //     } else if (groupBy === 'week') {
-  //       const day = ist.getDay();
-  //       const diff = day === 0 ? -6 : 1 - day;
-  //       ist.setDate(ist.getDate() + diff);
-  //       return `${ist.getFullYear()}-${String(ist.getMonth() + 1).padStart(2, '0')}-${String(ist.getDate()).padStart(2, '0')}`;
-  //     } else if (groupBy === 'month') {
-  //       return `${ist.getFullYear()}-${String(ist.getMonth() + 1).padStart(2, '0')}`;
-  //     } else {
-  //       return `${ist.getFullYear()}`;
-  //     }
-  //   };
-
-  //   const dateList = start && end ? generateDateList(start, end, groupBy) : [];
-
-  //   const applyDateRange = (query: any, alias = 'created_at') => {
-  //     if (start && end) {
-  //       query.andWhere(`${alias} BETWEEN :start AND :end`, { start, end });
-  //     }
-  //     return query;
-  //   };
-
-  //   const sku_count = await this.productRepository.count({
-  //     where: { store: { id: storeId } },
-  //   });
-
-  //   const totalOrdersRaw = await applyDateRange(
-  //     this.storeRepository
-  //       .createQueryBuilder('store')
-  //       .leftJoin('store.orders', 'o')
-  //       .where('store.id = :id', { id: storeId }),
-  //     'o.created_at',
-  //   )
-  //     .select('COUNT(o.id)', 'totalOrders')
-  //     .getRawOne();
-
-  //   const totalCustomersRaw = await applyDateRange(
-  //     this.storeRepository
-  //       .createQueryBuilder('store')
-  //       .leftJoin('store.orders', 'o')
-  //       .leftJoin('o.customer', 'c')
-  //       .where('store.id = :id', { id: storeId }),
-  //     'o.created_at',
-  //   )
-  //     .select('COUNT(DISTINCT c.id)', 'totalCustomers')
-  //     .getRawOne();
-
-  //   const totalSalesRaw = await applyDateRange(
-  //     this.storeRepository
-  //       .createQueryBuilder('store')
-  //       .leftJoin('store.orders', 'o')
-  //       .where('store.id = :id', { id: storeId }),
-  //     'o.created_at',
-  //   )
-  //     .select('SUM(o.total_amount)', 'totalSales')
-  //     .getRawOne();
-
-  //   const total_orders = Number(totalOrdersRaw?.totalOrders || 0);
-  //   const total_customers = Number(totalCustomersRaw?.totalCustomers || 0);
-  //   const total_sales_value = Number(totalSalesRaw?.totalSales || 0);
-
-  //   let sales_over_time: { x: string; y: number }[] = [];
-  //   if (start && end) {
-  //     const salesOverTimeRaw = await applyDateRange(
-  //       this.storeRepository
-  //         .createQueryBuilder('store')
-  //         .leftJoin('store.orders', 'o')
-  //         .where('store.id = :id', { id: storeId }),
-  //       'o.created_at',
-  //     )
-  //       .select(`DATE_TRUNC('${groupBy}', o.created_at AT TIME ZONE 'Asia/Kolkata') AS date`)
-  //       .addSelect('SUM(o.total_amount)', 'total')
-  //       .groupBy('date')
-  //       .orderBy('date', 'ASC')
-  //       .getRawMany();
-
-  //     const salesMap = new Map<string, number>();
-  //     salesOverTimeRaw.forEach((r: any) => {
-  //       const dateKey = formatDateKey(new Date(r.date));
-  //       salesMap.set(dateKey, Number(r.total));
-  //     });
-
-  //     sales_over_time = dateList.map(d => ({
-  //       x: d,
-  //       y: salesMap.get(d) || 0,
-  //     }));
-  //   }
-
-  //   const sales_category_list = { new: 0, completed: 0, in_progress: 0 };
-
-  //   const now = new Date();
-  //   const todayStart = new Date(new Date(now.toLocaleString('en-US', { timeZone: 'Asia/Kolkata' })).setHours(0, 0, 0, 0));
-  //   const todayEnd = new Date(new Date(now.toLocaleString('en-US', { timeZone: 'Asia/Kolkata' })).setHours(23, 59, 59, 999));
-
-  //   const orderStatusTodayRaw = await this.orderRepository
-  //     .createQueryBuilder('o')
-  //     .where('o.storeId = :id', { id: storeId })
-  //     .andWhere('o.created_at BETWEEN :start AND :end', { start: todayStart, end: todayEnd })
-  //     .select('o.status', 'status')
-  //     .addSelect('COUNT(o.id)', 'count')
-  //     .groupBy('o.status')
-  //     .getRawMany();
-
-  //   orderStatusTodayRaw.forEach(({ status, count }) => {
-  //     const lowerStatus = status.toLowerCase();
-  //     if (lowerStatus === 'pending') sales_category_list.new += Number(count);
-  //     else if (lowerStatus !== 'completed' && lowerStatus !== 'pending' && lowerStatus !== 'cancelled') sales_category_list.in_progress += Number(count);
-  //     else if (lowerStatus === 'completed') sales_category_list.completed += Number(count);
-  //   });
-
-  //   let order_status_list: { type: string; data: { x: string; y: number }[] }[] = [];
-
-  //   if (start && end) {
-  //     const invoiceRaw = await applyDateRange(
-  //       this.invoiceRepository
-  //         .createQueryBuilder('inv')
-  //         .leftJoin('inv.order', 'o')
-  //         .where('o.storeId = :id', { id: storeId }),
-  //       'inv.created_at',
-  //     )
-  //       .select(`DATE_TRUNC('${groupBy}', inv.created_at AT TIME ZONE 'Asia/Kolkata') AS date`)
-  //       .addSelect('inv.type', 'type')
-  //       .addSelect('COUNT(inv.id)', 'count')
-  //       .groupBy('date')
-  //       .addGroupBy('inv.type')
-  //       .orderBy('date', 'ASC')
-  //       .getRawMany();
-
-  //     const completedInvoiceRaw = await applyDateRange(
-  //       this.invoiceRepository
-  //         .createQueryBuilder('inv')
-  //         .leftJoin('inv.order', 'o')
-  //         .where('o.storeId = :id', { id: storeId })
-  //         .andWhere('inv.status = :status', { status: 'delivered' }),
-  //       'inv.created_at',
-  //     )
-  //       .select(`DATE_TRUNC('${groupBy}', inv.created_at AT TIME ZONE 'Asia/Kolkata') AS date`)
-  //       .addSelect('COUNT(inv.id)', 'count')
-  //       .groupBy('date')
-  //       .orderBy('date', 'ASC')
-  //       .getRawMany();
-
-  //     const statusMap = new Map<string, Map<string, number>>();
-
-  //     invoiceRaw.forEach((r: any) => {
-  //       const dateStr = formatDateKey(new Date(r.date));
-  //       const type = (r.type ?? 'delivered').toLowerCase();
-  //       if (!statusMap.has(type)) statusMap.set(type, new Map());
-  //       statusMap.get(type)!.set(dateStr, Number(r.count));
-  //     });
-
-  //     completedInvoiceRaw.forEach((r: any) => {
-  //       const dateStr = formatDateKey(new Date(r.date));
-  //       const type = 'delivered';
-  //       if (!statusMap.has(type)) statusMap.set(type, new Map());
-  //       statusMap.get(type)!.set(dateStr, Number(r.count));
-  //     });
-
-  //     order_status_list = Array.from(statusMap.entries()).map(([type, map]) => ({
-  //       type,
-  //       data: dateList.map(d => ({ x: d, y: map.get(d) || 0 })),
-  //     }));
-  //   }
-
-  //   const bestSellingRaw = await this.orderItemRepository
-  //     .createQueryBuilder('oi')
-  //     .leftJoin('oi.product', 'p')
-  //     .leftJoin('oi.order', 'o')
-  //     .where('p.storeId = :id', { id: storeId })
-  //     .andWhere(start && end ? 'o.created_at BETWEEN :start AND :end' : 'TRUE', { start, end })
-  //     .select('p.id', 'productId')
-  //     .addSelect('oi.product_name', 'productName')
-  //     .addSelect('SUM(oi.quantity - oi.cancelled_quantity - oi.returned_quantity)', 'quantitySold')
-  //     .groupBy('p.id')
-  //     .addGroupBy('oi.product_name')
-  //     .orderBy('"quantitySold"', 'DESC')
-  //     .limit(10)
-  //     .getRawMany();
-
-  //   const best_selling_products = bestSellingRaw.map((r, i) => ({
-  //     id: i,
-  //     value: Number(r.quantitySold),
-  //     label: r.productName,
-  //   }));
-
-  //   return {
-  //     sku_count,
-  //     total_orders,
-  //     total_customers,
-  //     total_sales_value,
-  //     sales_over_time,
-  //     sales_category_list,
-  //     order_status_list,
-  //     best_selling_products,
-  //   };
-  // }
 
   async getSellerOverview(
     user: any,
@@ -1065,13 +826,14 @@ export class DashboardService {
     };
   }
 
-  async getDateRange(filter: string) {
+  async getDateRange(filter: { type: string, from: Date, to: Date }) {
     const now = new Date();
     let start: Date;
     let end: Date;
 
-    switch (filter) {
+    switch (filter.type) {
       case 'today':
+      default:
         start = new Date(now.setHours(0, 0, 0, 0));
         end = new Date(now.setHours(23, 59, 59, 999));
         break;
@@ -1090,18 +852,44 @@ export class DashboardService {
         end = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
         break;
 
-      default:
-        // For particular date
-        start = new Date(filter);
+      case 'selection':
+        start = filter.from;
         start.setHours(0, 0, 0, 0);
-        end = new Date(filter);
+        end = filter.to;
         end.setHours(23, 59, 59, 999);
+        break;
     }
 
     return { start, end };
   }
 
-  async getKpiSummary(user: any, filter: string, orgCode?: string) {
+  private getPreviousRange(currentStart: Date, currentEnd: Date): { start: Date; end: Date } {
+    const durationMs = currentEnd.getTime() - currentStart.getTime() + 1;
+    const prevEnd = new Date(currentStart.getTime() - 1);
+    const prevStart = new Date(prevEnd.getTime() - durationMs + 1);
+    return { start: prevStart, end: prevEnd };
+  }
+
+  private calculateChange(current: number, previous: number): number | null {
+    if (!previous || previous === 0) {
+      if (!current || current === 0) {
+        return 0;
+      }
+      // Treat any jump from 0 to a positive value as 100% increase
+      return 100;
+    }
+    return ((current - previous) / previous) * 100;
+  }
+
+  private toIstDateString(date: Date | null | undefined): string | null {
+    if (!date) return null;
+    // IST is UTC+5:30 → add 5.5 hours
+    const istMillis = date.getTime() + 5.5 * 60 * 60 * 1000;
+    const ist = new Date(istMillis);
+    return ist.toISOString().slice(0, 10); // YYYY-MM-DD
+  }
+
+  async getKpiSummary(user: any, filter: { type: string, from: Date, to: Date }, orgCode?: string) {
     const allowedRoles = [1, 2, 5];
 
     const hasAccess = user.roles.some((r: number) => allowedRoles.includes(r));
@@ -1111,6 +899,12 @@ export class DashboardService {
     }
 
     const { start, end } = await this.getDateRange(filter);
+    const { start: prevStart, end: prevEnd } = this.getPreviousRange(start, end);
+    const filterInfo = {
+      type: filter.type,
+      from: this.toIstDateString(start),
+      to: this.toIstDateString(end),
+    };
 
     const total_restaurants = await this.storeRepository.count({ where: { organization_code: orgCode } });
 
@@ -1156,47 +950,129 @@ export class DashboardService {
       .andWhere("o.status IN ('completed')")
       .andWhere('s.organization_code = :orgCode', { orgCode })
       .select([
-        // GMV = item price + item GST + delivery (tip excluded as it goes to riders)
-        'COALESCE(SUM(oi.total_price + oi.gst_price), 0) + COALESCE(SUM(o.shipping_charge), 0) AS total_gmv',
+        // GMV = merchandise value (item price + item GST) for billed items only
+        // Platform owns delivery, so shipping_charge tracked separately
+        // billed_quantity weighting ensures only fulfilled items counted
+        'COALESCE(SUM((oi.total_price + oi.gst_price) * (oi.billed_quantity / NULLIF(oi.quantity, 0))), 0) AS total_gmv',
 
         'COUNT(DISTINCT o.id) AS total_orders',
         'SUM(o.shipping_charge) AS total_delivery',
-        // Track tips separately (tips go to delivery riders)
+        'COALESCE(SUM(o.tip_amount), 0) AS total_tips',
+      ])
+      .getRawOne();
+
+    const prevOrderStats = await this.orderRepository
+      .createQueryBuilder('o')
+      .leftJoin('o.order_items', 'oi')
+      .leftJoin('o.store', 's')
+      .where('o.created_at BETWEEN :start AND :end', { start: prevStart, end: prevEnd })
+      .andWhere("o.status IN ('completed')")
+      .andWhere('s.organization_code = :orgCode', { orgCode })
+      .select([
+        // Same GMV formula: merchandise value (items + GST) for billed items only, no shipping
+        'COALESCE(SUM((oi.total_price + oi.gst_price) * (oi.billed_quantity / NULLIF(oi.quantity, 0))), 0) AS total_gmv',
+        'COUNT(DISTINCT o.id) AS total_orders',
+        'SUM(o.shipping_charge) AS total_delivery',
         'COALESCE(SUM(o.tip_amount), 0) AS total_tips',
       ])
       .getRawOne();
 
     const commissionStats = await this.orderRepository
       .createQueryBuilder('o')
+      .leftJoin('o.order_items', 'oi')
       .leftJoin('o.store', 's')
       .leftJoin('s.config', 'sc')
       .where('o.created_at BETWEEN :start AND :end', { start, end })
       .andWhere("o.status IN ('completed')")
       .andWhere('s.organization_code = :orgCode', { orgCode })
       .select([
-        // total commission = SUM((order total - tip) * commission%)
-        // Tip excluded from commission as it goes to delivery riders
-        'COALESCE(SUM(((o.total_amount - COALESCE(o.tip_amount, 0)) * sc.order_commission_percentage) / 100), 0) AS total_commission'
+        // Commission calculated on GMV (merchandise value) with billed quantity weighting
+        // Exclude delivery (platform-owned) and tips (go to delivery riders)
+        'COALESCE(SUM((((oi.total_price + oi.gst_price) * (oi.billed_quantity / NULLIF(oi.quantity, 0))) * sc.order_commission_percentage) / 100), 0) AS total_commission'
+      ])
+      .getRawOne();
+
+    const prevCommissionStats = await this.orderRepository
+      .createQueryBuilder('o')
+      .leftJoin('o.order_items', 'oi')
+      .leftJoin('o.store', 's')
+      .leftJoin('s.config', 'sc')
+      .where('o.created_at BETWEEN :start AND :end', { start: prevStart, end: prevEnd })
+      .andWhere("o.status IN ('completed')")
+      .andWhere('s.organization_code = :orgCode', { orgCode })
+      .select([
+        // Commission on previous period GMV for trend comparison
+        'COALESCE(SUM((((oi.total_price + oi.gst_price) * (oi.billed_quantity / NULLIF(oi.quantity, 0))) * sc.order_commission_percentage) / 100), 0) AS total_commission'
+      ])
+      .getRawOne();
+
+    const platformFeeStats = await this.orderRepository
+      .createQueryBuilder('o')
+      .leftJoin('o.store', 's')
+      .where('o.created_at BETWEEN :start AND :end', { start, end })
+      .andWhere("o.status IN ('completed')")
+      .andWhere('s.organization_code = :orgCode', { orgCode })
+      .select([
+        // Platform fees: direct charge + tax on charge + tax on delivery
+        'COALESCE(SUM(o.platform_fee + COALESCE(o.platform_fee_tax, 0) + COALESCE(o.delivery_fee_tax, 0)), 0) AS total_platform_fees'
+      ])
+      .getRawOne();
+
+    const prevPlatformFeeStats = await this.orderRepository
+      .createQueryBuilder('o')
+      .leftJoin('o.store', 's')
+      .where('o.created_at BETWEEN :start AND :end', { start: prevStart, end: prevEnd })
+      .andWhere("o.status IN ('completed')")
+      .andWhere('s.organization_code = :orgCode', { orgCode })
+      .select([
+        'COALESCE(SUM(o.platform_fee + COALESCE(o.platform_fee_tax, 0) + COALESCE(o.delivery_fee_tax, 0)), 0) AS total_platform_fees'
+      ])
+      .getRawOne();
+
+    const orderStatusStats = await this.orderRepository
+      .createQueryBuilder('o')
+      .leftJoin('o.store', 's')
+      .where('o.created_at BETWEEN :start AND :end', { start, end })
+      .andWhere('s.organization_code = :orgCode', { orgCode })
+      .select([
+        "SUM(CASE WHEN o.status = 'pending' THEN 1 ELSE 0 END) AS new_orders",
+        "SUM(CASE WHEN o.status NOT IN ('pending', 'completed', 'cancelled') THEN 1 ELSE 0 END) AS inprogress_orders",
+        "SUM(CASE WHEN o.status = 'completed' THEN 1 ELSE 0 END) AS completed_orders",
+        "SUM(CASE WHEN o.status = 'cancelled' THEN 1 ELSE 0 END) AS cancelled_orders",
       ])
       .getRawOne();
 
     const gmv = Number(orderStats?.total_gmv || 0);
-    console.log('orderStats: ', orderStats);
+    const prevGmv = Number(prevOrderStats?.total_gmv || 0);
+
     const orders = Number(orderStats?.total_orders || 0);
+    const prevOrders = Number(prevOrderStats?.total_orders || 0);
+
     const aov = orders > 0 ? gmv / orders : 0;
+    const prevAov = prevOrders > 0 ? prevGmv / prevOrders : 0;
     const totalTips = Number(orderStats?.total_tips || 0);
 
     const commission = Number(commissionStats?.total_commission || 0);
+    const prevCommission = Number(prevCommissionStats?.total_commission || 0);
 
     const commissionGST = commission * 0.18;
-    const otherPlatformFees = 0;
+    const platformFees = Number(platformFeeStats?.total_platform_fees || 0);
+    const prevPlatformFees = Number(prevPlatformFeeStats?.total_platform_fees || 0);
     const discountsBorne = 0;
 
     const takeRate = gmv ? (commission / gmv) * 100 : 0;
+    // Platform aggregator revenue: commission + platform fees - discounts
+    // (Commission GST excluded as it's a pass-through tax owed to government)
     const netRevenue =
       commission +
-      commissionGST +
-      otherPlatformFees -
+      platformFees -
+      discountsBorne;
+
+    const prevCommissionGST = prevCommission * 0.18;
+    // Previous period platform aggregator revenue for trend comparison
+    const prevNetRevenue =
+      prevCommission +
+      prevPlatformFees -
       discountsBorne;
 
     const top_seller_gmv = await this.storeRepository
@@ -1294,7 +1170,8 @@ export class DashboardService {
       .innerJoin(Product, 'p', 'p.id = oi.product_id')
       .select('p.id', 'product_id')
       .addSelect('p.name', 'product_name')
-      .addSelect('COALESCE(SUM(oi.total_price + oi.gst_price), 0)', 'gmv')
+      // Weight by fulfilled quantity to exclude cancelled/returned items from product GMV
+      .addSelect('COALESCE(SUM((oi.total_price + oi.gst_price) * (oi.billed_quantity / NULLIF(oi.quantity, 0))), 0)', 'gmv')
       .where("o.status = 'completed'")
       .andWhere('s.organization_code = :orgCode', { orgCode })
       .groupBy('p.id')
@@ -1312,7 +1189,8 @@ export class DashboardService {
       .where('s.organization_code = :orgCode', { orgCode })
       .select('c.id', 'category_id')
       .addSelect('c.name', 'category_name')
-      .addSelect('SUM(oi.total_price)', 'gmv')
+      // Weight by fulfilled quantity to exclude cancelled/returned items from category GMV
+      .addSelect('SUM((oi.total_price + oi.gst_price) * ((oi.quantity - COALESCE(oi.cancelled_quantity, 0) - COALESCE(oi.returned_quantity, 0)) / NULLIF(oi.quantity, 0)))', 'gmv')
       .groupBy('c.id')
       .orderBy('gmv', 'DESC')
       .limit(5)
@@ -1357,7 +1235,7 @@ export class DashboardService {
       .getRawMany();
 
     return {
-      filter,
+      filter: filterInfo,
       restaurant_cards: {
         total_restaurants,
         new_restaurants: {
@@ -1371,13 +1249,54 @@ export class DashboardService {
         },
         inactive_restaurants,
       },
-      financials: {
-        gmv,
-        orders,
-        aov,
-        takeRate,
-        netRevenue,
-      },
+      financials: (() => {
+        const gmv_change_pct = this.calculateChange(gmv, prevGmv);
+        const orders_change_pct = this.calculateChange(orders, prevOrders);
+        const aov_change_pct = this.calculateChange(aov, prevAov);
+        const net_revenue_change_pct = this.calculateChange(
+          netRevenue,
+          prevNetRevenue,
+        );
+
+        const resolveTrend = (pct: number | null) => {
+          if (pct === null || pct === undefined) return 'neutral';
+          if (pct > 0) return 'increase';
+          if (pct < 0) return 'decrease';
+          return 'neutral';
+        };
+
+        return {
+          gmv,
+          gmv_change_pct,
+          gmv_trend: resolveTrend(gmv_change_pct),
+          orders,
+          orders_change_pct,
+          orders_trend: resolveTrend(orders_change_pct),
+          aov,
+          aov_change_pct,
+          aov_trend: resolveTrend(aov_change_pct),
+          takeRate,
+          netRevenue,
+          net_revenue_change_pct,
+          net_revenue_trend: resolveTrend(net_revenue_change_pct),
+        };
+      })(),
+      order_status: (() => {
+        const newCount = Number(orderStatusStats?.new_orders || 0);
+        const inprogressCount = Number(orderStatusStats?.inprogress_orders || 0);
+        const completedCount = Number(orderStatusStats?.completed_orders || 0);
+        const cancelledCount = Number(orderStatusStats?.cancelled_orders || 0);
+        const totalCount =
+          newCount + inprogressCount + completedCount + cancelledCount;
+
+        return {
+          total: totalCount,
+          new: newCount,
+          inprogress: inprogressCount,
+          completed: completedCount,
+          cancelled: cancelledCount,
+        };
+      })(),
       seller_product_performance: {
         top_sellers: {
           top_seller_gmv,
@@ -1398,7 +1317,7 @@ export class DashboardService {
     };
   }
 
-  async getStoreAdminKpiSummary(user: any, filter: string, orgCode?: string) {
+  async getStoreAdminKpiSummary(user: any, filter: { type: string, from: Date, to: Date }, orgCode?: string) {
     const allowedRoles = [3];
 
     const hasAccess = user.roles.some((r: number) => allowedRoles.includes(r));
@@ -1461,27 +1380,38 @@ export class DashboardService {
       .andWhere("o.status IN ('completed')")
       .andWhere('o.storeId IN (:...storeIds)', { storeIds: orgStoreIds })
       .select([
-        // GMV = item price + item GST + delivery (tip excluded as it goes to riders)
-        'COALESCE(SUM(oi.total_price + oi.gst_price), 0) + COALESCE(SUM(o.shipping_charge), 0) AS total_gmv',
+        // GMV = merchandise value (items + GST) for billed items; delivery tracked separately
+        'COALESCE(SUM((oi.total_price + oi.gst_price) * (oi.billed_quantity / NULLIF(oi.quantity, 0))), 0) AS total_gmv',
 
         'COUNT(DISTINCT o.id) AS total_orders',
         'SUM(o.shipping_charge) AS total_delivery',
-        // Track tips separately (tips go to delivery riders)
         'COALESCE(SUM(o.tip_amount), 0) AS total_tips',
       ])
       .getRawOne();
 
     const commissionStats = await this.orderRepository
       .createQueryBuilder('o')
+      .leftJoin('o.order_items', 'oi')
       .leftJoin('o.store', 's')
       .leftJoin('s.config', 'sc')
       .where('o.created_at BETWEEN :start AND :end', { start, end })
       .andWhere("o.status IN ('completed')")
       .andWhere('o.storeId IN (:...storeIds)', { storeIds: orgStoreIds })
       .select([
-        // total commission = SUM((order total - tip) * commission%)
-        // Tip excluded from commission as it goes to delivery riders
-        'COALESCE(SUM(((o.total_amount - COALESCE(o.tip_amount, 0)) * sc.order_commission_percentage) / 100), 0) AS total_commission'
+        // Commission calculated on GMV with billed quantity weighting, not on total_amount
+        'COALESCE(SUM((((oi.total_price + oi.gst_price) * (oi.billed_quantity / NULLIF(oi.quantity, 0))) * sc.order_commission_percentage) / 100), 0) AS total_commission'
+      ])
+      .getRawOne();
+
+    const platformFeeStats = await this.orderRepository
+      .createQueryBuilder('o')
+      .leftJoin('o.store', 's')
+      .where('o.created_at BETWEEN :start AND :end', { start, end })
+      .andWhere("o.status IN ('completed')")
+      .andWhere('o.storeId IN (:...storeIds)', { storeIds: orgStoreIds })
+      .select([
+        // Store-level platform fees aggregation
+        'COALESCE(SUM(o.platform_fee + COALESCE(o.platform_fee_tax, 0) + COALESCE(o.delivery_fee_tax, 0)), 0) AS total_platform_fees'
       ])
       .getRawOne();
 
@@ -1491,16 +1421,16 @@ export class DashboardService {
     const totalTips = Number(orderStats?.total_tips || 0);
 
     const commission = Number(commissionStats?.total_commission || 0);
-
     const commissionGST = commission * 0.18;
-    const otherPlatformFees = 0;
     const discountsBorne = 0;
 
     const takeRate = gmv ? (commission / gmv) * 100 : 0;
+    // Store settlement = GMV - Commission - CommissionGST (what store actually receives)
+    // Platform fees & delivery charges are paid by buyer, not deducted from store
     const netRevenue =
-      commission +
-      commissionGST +
-      otherPlatformFees -
+      gmv -
+      commission -
+      commissionGST -
       discountsBorne;
 
     const top_seller_gmv = await this.storeRepository
@@ -1583,7 +1513,8 @@ export class DashboardService {
       .innerJoin(Product, 'p', 'p.id = oi.product_id')
       .select('p.id', 'product_id')
       .addSelect('p.name', 'product_name')
-      .addSelect('COALESCE(SUM(oi.total_price + oi.gst_price), 0)', 'gmv')
+      // Weight by fulfilled quantity to exclude cancelled/returned items from product GMV
+      .addSelect('COALESCE(SUM((oi.total_price + oi.gst_price) * (oi.billed_quantity / NULLIF(oi.quantity, 0))), 0)', 'gmv')
       .where('o.status IN (:...statuses)', { statuses: ['completed'] })
       .andWhere('s.id IN (:...storeIds)', { storeIds: orgStoreIds })
       .groupBy('p.id')
@@ -1600,7 +1531,8 @@ export class DashboardService {
       .innerJoin('p.category', 'c')
       .select('c.id', 'category_id')
       .addSelect('c.name', 'category_name')
-      .addSelect('SUM(oi.total_price)', 'gmv')
+      // Weight by fulfilled quantity to exclude cancelled/returned items from category GMV
+      .addSelect('SUM((oi.total_price + oi.gst_price) * (oi.billed_quantity / NULLIF(oi.quantity, 0)))', 'gmv')
       .andWhere('s.id IN (:...storeIds)', { storeIds: orgStoreIds })
       .groupBy('c.id')
       .orderBy('gmv', 'DESC')
@@ -1645,8 +1577,14 @@ export class DashboardService {
       .limit(5)
       .getRawMany();
 
+    const filterInfo = {
+      type: filter.type,
+      from: this.toIstDateString(start),
+      to: this.toIstDateString(end),
+    };
+
     return {
-      filter,
+      filter: filterInfo,
       restaurant_cards: {
         total_restaurants,
         new_restaurants: {
@@ -1685,6 +1623,291 @@ export class DashboardService {
         cancel_order_rate,
         item_return_rate
       },
+    };
+  }
+
+  /**
+   * Validates that a user has access to a specific store within an organization.
+   * Enforces multi-tenant isolation by checking:
+   * 1. Store exists and belongs to the organization
+   * 2. Store is mapped to the user
+   * 3. User has appropriate roles for store access
+   * 
+   * @param user - Request user object with roles and stores
+   * @param storeId - Store ID to access
+   * @param orgCode - Organization code for tenant isolation
+   * @param allowedRoles - Array of role IDs allowed to access store dashboard
+   * @returns Store entity if all validations pass
+   * @throws ForbiddenException - If user lacks permission or store access
+   * @throws BadRequestException - If store doesn't exist
+   */
+  private async validateStoreAccess(
+    user: any,
+    storeId: number,
+    orgCode: string | undefined,
+    allowedRoles: number[],
+  ) {
+    // Validate user has required roles
+    const userRoles = Array.isArray(user?.roles)
+      ? user.roles.map((r: any) => typeof r === 'number' ? r : r.id)
+      : [];
+    const hasRequiredRole = userRoles.some((r: number) => allowedRoles.includes(r));
+
+    if (!hasRequiredRole) {
+      throw new ForbiddenException(
+        'Insufficient permissions: only store admin or store user roles can access this dashboard',
+      );
+    }
+
+    // Validate organization code is provided
+    if (!orgCode) {
+      throw new BadRequestException('Organization code is required');
+    }
+
+    // Validate user has stores mapped
+    const userStoreIds = Array.isArray(user?.stores)
+      ? user.stores.map((s: any) => typeof s === 'number' ? s : s.id)
+      : [];
+
+    if (!userStoreIds.length) {
+      throw new ForbiddenException('User does not have access to any stores');
+    }
+
+    // Validate store is in user's store list (user-level access control)
+    if (!userStoreIds.includes(storeId)) {
+      throw new ForbiddenException(
+        `Store ${storeId} is not assigned to this user`,
+      );
+    }
+
+    // Multi-tenant isolation: Verify store exists and belongs to org (DB-level access control)
+    const store = await this.storeRepository.findOne({
+      where: {
+        id: storeId,
+        organization_code: orgCode
+      },
+      select: ['id', 'name', 'organization_code', 'status'],
+    });
+
+    if (!store) {
+      throw new ForbiddenException(
+        `Store ${storeId} does not exist in organization ${orgCode}`,
+      );
+    }
+
+    return store;
+  }
+
+  async getStoreKpiSummary(
+    user: any,
+    storeId: number,
+    filter: { type: string, from: Date, to: Date },
+    orgCode?: string,
+  ) {
+    const allowedRoles = [3, 4]; // Store Admin, Store User
+
+    // Validate store access before processing (enforces multi-tenant isolation)
+    const store = await this.validateStoreAccess(user, storeId, orgCode, allowedRoles);
+
+    const { start, end } = await this.getDateRange(filter);
+    const { start: prevStart, end: prevEnd } = this.getPreviousRange(start, end);
+
+    const orderStats = await this.orderRepository
+      .createQueryBuilder('o')
+      .leftJoin('o.order_items', 'oi')
+      .leftJoin('o.store', 's')
+      .where('o.created_at BETWEEN :start AND :end', { start, end })
+      .andWhere("o.status IN ('completed')")
+      .andWhere('o.storeId = :storeId', { storeId })
+      .andWhere('s.organization_code = :orgCode', { orgCode })
+      .select([
+        // GMV = merchandise value (items + GST) for billed items only
+        'COALESCE(SUM((oi.total_price + oi.gst_price) * (oi.billed_quantity / NULLIF(oi.quantity, 0))), 0) AS total_gmv',
+        'COUNT(DISTINCT o.id) AS total_orders',
+        'COALESCE(SUM(o.tip_amount), 0) AS total_tips',
+      ])
+      .getRawOne();
+
+    const prevOrderStats = await this.orderRepository
+      .createQueryBuilder('o')
+      .leftJoin('o.order_items', 'oi')
+      .leftJoin('o.store', 's')
+      .where('o.created_at BETWEEN :start AND :end', { start: prevStart, end: prevEnd })
+      .andWhere("o.status IN ('completed')")
+      .andWhere('o.storeId = :storeId', { storeId })
+      .andWhere('s.organization_code = :orgCode', { orgCode })
+      .select([
+        // Same GMV formula: merchandise value (items + GST) for comparison period
+        'COALESCE(SUM((oi.total_price + oi.gst_price) * (oi.billed_quantity / NULLIF(oi.quantity, 0))), 0) AS total_gmv',
+        'COUNT(DISTINCT o.id) AS total_orders',
+        'COALESCE(SUM(o.tip_amount), 0) AS total_tips',
+      ])
+      .getRawOne();
+
+    const commissionStats = await this.orderRepository
+      .createQueryBuilder('o')
+      .leftJoin('o.order_items', 'oi')
+      .leftJoin('o.store', 's')
+      .leftJoin('s.config', 'sc')
+      .where('o.created_at BETWEEN :start AND :end', { start, end })
+      .andWhere("o.status IN ('completed')")
+      .andWhere('o.storeId = :storeId', { storeId })
+      .andWhere('s.organization_code = :orgCode', { orgCode })
+      .select([
+        // Commission on GMV with billed quantity weighting, not on total_amount
+        'COALESCE(SUM((((oi.total_price + oi.gst_price) * (oi.billed_quantity / NULLIF(oi.quantity, 0))) * sc.order_commission_percentage) / 100), 0) AS total_commission',
+      ])
+      .getRawOne();
+
+    const prevCommissionStats = await this.orderRepository
+      .createQueryBuilder('o')
+      .leftJoin('o.order_items', 'oi')
+      .leftJoin('o.store', 's')
+      .leftJoin('s.config', 'sc')
+      .where('o.created_at BETWEEN :start AND :end', { start: prevStart, end: prevEnd })
+      .andWhere("o.status IN ('completed')")
+      .andWhere('o.storeId = :storeId', { storeId })
+      .andWhere('s.organization_code = :orgCode', { orgCode })
+      .select([
+        // Previous period commission on GMV for trend comparison
+        'COALESCE(SUM((((oi.total_price + oi.gst_price) * (oi.billed_quantity / NULLIF(oi.quantity, 0))) * sc.order_commission_percentage) / 100), 0) AS total_commission',
+      ])
+      .getRawOne();
+
+    const platformFeeStats = await this.orderRepository
+      .createQueryBuilder('o')
+      .leftJoin('o.store', 's')
+      .where('o.created_at BETWEEN :start AND :end', { start, end })
+      .andWhere("o.status IN ('completed')")
+      .andWhere('o.storeId = :storeId', { storeId })
+      .andWhere('s.organization_code = :orgCode', { orgCode })
+      .select([
+        // Platform fees aggregation for single store
+        'COALESCE(SUM(o.platform_fee + COALESCE(o.platform_fee_tax, 0) + COALESCE(o.delivery_fee_tax, 0)), 0) AS total_platform_fees'
+      ])
+      .getRawOne();
+
+    const prevPlatformFeeStats = await this.orderRepository
+      .createQueryBuilder('o')
+      .leftJoin('o.store', 's')
+      .where('o.created_at BETWEEN :start AND :end', { start: prevStart, end: prevEnd })
+      .andWhere("o.status IN ('completed')")
+      .andWhere('o.storeId = :storeId', { storeId })
+      .andWhere('s.organization_code = :orgCode', { orgCode })
+      .select([
+        // Previous period platform fees
+        'COALESCE(SUM(o.platform_fee + COALESCE(o.platform_fee_tax, 0) + COALESCE(o.delivery_fee_tax, 0)), 0) AS total_platform_fees'
+      ])
+      .getRawOne();
+
+    const orderStatusStats = await this.orderRepository
+      .createQueryBuilder('o')
+      .leftJoin('o.store', 's')
+      .where('o.created_at BETWEEN :start AND :end', { start, end })
+      .andWhere('o.storeId = :storeId', { storeId })
+      .andWhere('s.organization_code = :orgCode', { orgCode })
+      .select([
+        "SUM(CASE WHEN o.status = 'pending' THEN 1 ELSE 0 END) AS new_orders",
+        "SUM(CASE WHEN o.status IN ('billed','agent-assigned','agent-arrived-restaurant','packed','picked','out-for-delivery') THEN 1 ELSE 0 END) AS inprogress_orders",
+        "SUM(CASE WHEN o.status = 'completed' THEN 1 ELSE 0 END) AS completed_orders",
+        "SUM(CASE WHEN o.status = 'cancelled' THEN 1 ELSE 0 END) AS cancelled_orders",
+      ])
+      .getRawOne();
+
+    const gmv = Number(orderStats?.total_gmv || 0);
+    const prevGmv = Number(prevOrderStats?.total_gmv || 0);
+    const orders = Number(orderStats?.total_orders || 0);
+    const prevOrders = Number(prevOrderStats?.total_orders || 0);
+    const aov = orders > 0 ? gmv / orders : 0;
+    const prevAov = prevOrders > 0 ? prevGmv / prevOrders : 0;
+
+    const commission = Number(commissionStats?.total_commission || 0);
+    const prevCommission = Number(prevCommissionStats?.total_commission || 0);
+    const commissionGST = commission * 0.18;
+    const discountsBorne = 0;
+    const takeRate = gmv ? (commission / gmv) * 100 : 0;
+    // Store settlement = GMV - Commission - CommissionGST (what store owner receives)
+    // Platform fees & delivery charges are paid by buyer, not deducted from store
+    const netRevenue =
+      gmv - commission - (commission * 0.18) - discountsBorne;
+
+    const prevCommissionGST = prevCommission * 0.18;
+    // Previous period store settlement for trend comparison
+    const prevNetRevenue =
+      prevGmv - prevCommission - prevCommissionGST - discountsBorne;
+
+    const resolveTrend = (pct: number | null) => {
+      if (pct === null || pct === undefined) return 'neutral';
+      if (pct > 0) return 'increase';
+      if (pct < 0) return 'decrease';
+      return 'neutral';
+    };
+
+    const gmv_change_pct = this.calculateChange(gmv, prevGmv);
+    const orders_change_pct = this.calculateChange(orders, prevOrders);
+    const aov_change_pct = this.calculateChange(aov, prevAov);
+    const net_revenue_change_pct = this.calculateChange(netRevenue, prevNetRevenue);
+
+    const groupBy: 'day' | 'week' | 'month' | 'time' =
+      filter.type === 'today' ? 'time' : filter.type === 'this_week' ? 'day' : 'week';
+
+    const stats = await this.getOrderDashboardStats(
+      storeId,
+      orgCode || '',
+      start,
+      end,
+      groupBy,
+    );
+
+    const productTotals = stats?.products ?? stats?.product_totals ?? undefined;
+    const topSellingItems = stats?.topSellingItems ?? [];
+
+    const newCount = Number(orderStatusStats?.new_orders || 0);
+    const inprogressCount = Number(orderStatusStats?.inprogress_orders || 0);
+    const completedCount = Number(orderStatusStats?.completed_orders || 0);
+    const cancelledCount = Number(orderStatusStats?.cancelled_orders || 0);
+
+    const filterInfo = {
+      type: filter.type,
+      from: this.toIstDateString(start),
+      to: this.toIstDateString(end),
+    };
+
+    return {
+      filter: filterInfo,
+      store_id: store.id,
+      store_name: store.name,
+      financials: {
+        gmv,
+        gmv_change_pct,
+        gmv_trend: resolveTrend(gmv_change_pct),
+        orders,
+        orders_change_pct,
+        orders_trend: resolveTrend(orders_change_pct),
+        aov,
+        aov_change_pct,
+        aov_trend: resolveTrend(aov_change_pct),
+        takeRate,
+        netRevenue,
+        net_revenue_change_pct,
+        net_revenue_trend: resolveTrend(net_revenue_change_pct),
+      },
+      order_status: {
+        total: newCount + inprogressCount + completedCount + cancelledCount,
+        new: newCount,
+        inprogress: inprogressCount,
+        completed: completedCount,
+        cancelled: cancelledCount,
+      },
+      orders_trend: stats?.order_trend ?? [],
+      revenue_trend: stats?.revenue_trend ?? [],
+      menu_overview: {
+        total_products: Number(productTotals?.total_products ?? 0),
+        active_products: Number(productTotals?.active_products ?? 0),
+        inactive_products: Number(productTotals?.inactive_products ?? 0),
+      },
+      top_selling_items: topSellingItems ?? [],
+      // Keep response extensible; can add customer_overview later
     };
   }
 

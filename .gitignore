@@ -34,6 +34,16 @@ lerna-debug.log*
 !.vscode/tasks.json
 !.vscode/extensions.json
 
+# Cursor IDE — local AI rules, skills, and subagents (not committed)
+.cursor/rules/
+.cursor/skills/
+.cursor/agents/
+
+# Gitgub agent rules, skills, and subagents (not committed)
+.github/agents/
+.github/rules/
+.github/skills/
+
 # dotenv environment variable files
 .env
 .env.dev

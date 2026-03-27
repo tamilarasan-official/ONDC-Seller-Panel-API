@@ -17,6 +17,7 @@ import { DashboardService } from './dashboard.service';
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 import { CreateDashboardDto } from './dto/create-dashboard.dto';
 import { UserRole } from 'src/config/constants';
+import { StoreOverallKpiQueryDto } from './dto/store-overall-kpi-query.dto';
 
 @Controller('dashboard')
 export class DashboardController {
@@ -32,6 +33,7 @@ export class DashboardController {
     return this.dashboardService.getDashboardOverview(req.user, body, orgCode);
   }
 
+  @UseGuards(JwtAuthGuard)
   @Get('overview')
   async getOrderDashboardStats(
     @Req() req,
@@ -41,6 +43,19 @@ export class DashboardController {
     @Query('group_by') group_by: 'day' | 'week' | 'month' | 'time' = 'day'
   ) {
     const orgCode = req.headers['org-code'] || '';
+    const user = req.user;
+
+    // Validate store access before processing (multi-tenant isolation)
+    const userStoreIds = Array.isArray(user?.stores)
+      ? user.stores.map((s: any) => typeof s === 'number' ? s : s.id)
+      : [];
+
+    if (!userStoreIds.includes(store_id)) {
+      throw new ForbiddenException(
+        `Store ${store_id} is not assigned to this user`,
+      );
+    }
+
     // Validate group_by parameter to prevent SQL injection
     const allowedGroupBy = ['day', 'week', 'month', 'time'];
     if (!allowedGroupBy.includes(group_by)) {
@@ -79,33 +94,66 @@ export class DashboardController {
       throw new BadRequestException('Both from_date and to_date must be provided together');
     }
 
-    // Debug logging for date parsing
-    console.log('🗓️ Controller Date Debug:', {
-      input_from_date: from_date,
-      input_to_date: to_date,
-      parsed_from: from?.toISOString(),
-      parsed_to: to?.toISOString(),
-      store_id,
-      group_by
-    });
-
     return this.dashboardService.getOrderDashboardStats(store_id, orgCode, from, to, group_by);
   }
 
-  @UseGuards(JwtAuthGuard)
-  @Get('super-admin')
-  async getKpiSummary(@Req() req: any, @Query('filter') filter = 'this_month') {
-    return this.dashboardService.getKpiSummary(req.user, filter);
-  }
+  // @UseGuards(JwtAuthGuard)
+  // @Get('super-admin')
+  // async getKpiSummary(@Req() req: any, @Query('filter') filter = 'this_month') {
+  //   return this.dashboardService.getKpiSummary(req.user, filter);
+  // }
 
   @UseGuards(JwtAuthGuard)
   @Get('overall')
   async getOverallKpiSummary(
     @Req() req: any,
-    @Query('filter') filter = 'this_month'
+    @Query() query: StoreOverallKpiQueryDto,
   ) {
+    const {
+      filter,
+      store_id,
+      from_date,
+      to_date,
+    } = query;
+
+    let from: Date | undefined;
+    let to: Date | undefined;
+
+    if (filter && !['today', 'this_week', 'this_month', 'selection'].includes(filter)) {
+      throw new BadRequestException(
+        'filter type is invalid. Allowed values: today, this_week, this_month, selection',
+      );
+    }
+
+    if (filter === 'selection' && from_date && to_date) {
+      const [year, month, day] = from_date.split('-').map(Number);
+      from = new Date(Date.UTC(year, month - 1, day - 1, 18, 30, 0, 0)); // Previous day 18:30 UTC = 00:00 IST
+      if (isNaN(from.getTime())) {
+        throw new BadRequestException('Invalid from_date format. Use YYYY-MM-DD format');
+      }
+
+      const [to_year, to_month, to_day] = to_date.split('-').map(Number);
+      to = new Date(Date.UTC(to_year, to_month - 1, to_day, 18, 29, 59, 999)); // 18:29:59 UTC = 23:59:59 IST
+      if (isNaN(to.getTime())) {
+        throw new BadRequestException('Invalid to_date format. Use YYYY-MM-DD format');
+      }
+
+      if (from > to) {
+        return new BadRequestException('from_date cannot be later than to_date');
+      }
+    }
+
+    let searchFilter: any = {
+      type: filter,
+      from: from,
+      to: to
+    }
+
     const user = req.user;
     const orgCode = req.headers['org-code'] || '';
+    const deviceTypeHeader = req.headers['x-device-type'] || req.get?.('X-Device-Type');
+    const versionCodeHeader = req.headers['x-version-code'] || req.get?.('X-Version-Code');
+    const versionCode = versionCodeHeader ? Number(versionCodeHeader) : undefined;
 
     const roles = user.roles || [];
 
@@ -118,11 +166,38 @@ export class DashboardController {
       roles.some(r => r === UserRole.StoreAdmin);
 
     if (isSuper) {
-      return this.dashboardService.getKpiSummary(user, filter, orgCode);
+      return this.dashboardService.getKpiSummary(user, searchFilter, orgCode);
     }
 
     if (isStoreAdmin) {
-      return this.dashboardService.getStoreAdminKpiSummary(user, filter, orgCode);
+      // Backward compatibility:
+      // - old apps (no version code) continue to receive legacy payload
+      // - new apps (version code present) receive v2 store KPI payload
+      const shouldUseV2 =
+        (typeof versionCode === 'number' &&
+          !Number.isNaN(versionCode) &&
+          Number(versionCode) >= 375) ||
+        deviceTypeHeader?.toLowerCase() === 'web';
+      if (!shouldUseV2) {
+        return this.dashboardService.getStoreAdminKpiSummary(user, searchFilter, orgCode);
+      }
+
+      const storeIdNum =
+        typeof store_id === 'number'
+          ? store_id
+          : store_id
+            ? Number(store_id)
+            : undefined;
+      if (!storeIdNum || Number.isNaN(storeIdNum) || storeIdNum <= 0) {
+        return new BadRequestException('Valid store_id is required');
+      }
+
+      return this.dashboardService.getStoreKpiSummary(
+        user,
+        Number(storeIdNum),
+        searchFilter,
+        orgCode,
+      );
     }
 
     throw new ForbiddenException(
