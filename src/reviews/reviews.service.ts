@@ -46,7 +46,7 @@ export class ReviewService {
 
     const order = await this.orderRepository.findOne({
       where: { external_order_id: externalOrderId },
-      relations: ['store', 'order_items', 'order_items.product'],
+      relations: ['store', 'order_items'],
     });
 
     if (!order) {

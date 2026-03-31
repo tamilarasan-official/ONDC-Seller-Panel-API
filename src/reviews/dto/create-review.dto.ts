@@ -13,7 +13,7 @@ export class CreateReviewDto {
     @IsOptional()
     @IsObject({ each: true })
     food_quality?: Array<{
-        product_id: number;
+        product_id?: number;
         rating: number;
         review: string;
         media_urls?: string[];
