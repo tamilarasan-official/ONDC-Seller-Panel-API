@@ -41,6 +41,7 @@ import { ExotelModule } from './exotel/exotel.module';
 import { ShiprocketModule } from './shiprocket/shiprocket.module';
 import { ReportModule } from './report/report.module';
 import { OutboundSyncModule } from './outbound-sync/outbound-sync.module';
+import { NotificationDeliveryModule } from './notification-delivery/notification-delivery.module';
 
 @Module({
   imports: [
@@ -139,11 +140,12 @@ import { OutboundSyncModule } from './outbound-sync/outbound-sync.module';
     OtpModule,
     NotificationsModule,
     ReviewsModule,
+    OutboundSyncModule.forRoot(),
+    NotificationDeliveryModule.forRoot(),
     HealthModule,
     ExotelModule,
     ShiprocketModule,
     ReportModule,
-    OutboundSyncModule.forRoot(),
   ],
   controllers: [AppController],
   providers: [AppService],

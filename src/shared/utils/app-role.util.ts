@@ -17,7 +17,8 @@ export function isAppRoleWorkerOnly(role: string): boolean {
 }
 
 /**
- * Roles that start `OutboundSyncWorkerService` (BullMQ consumer).
+ * Roles that start BullMQ consumers: `OutboundSyncWorkerService` and
+ * `NotificationDeliveryWorkerService` (outbound HTTP + FCM notification delivery).
  * `api` does not consume; scale consumers separately or use `all`/`both`/`full`.
  */
 export function appRoleRunsOutboundConsumer(role: string): boolean {

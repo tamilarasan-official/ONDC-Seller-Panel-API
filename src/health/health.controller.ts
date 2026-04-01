@@ -35,5 +35,17 @@ export class HealthController {
       result,
     );
   }
+
+  /** BullMQ `notification-delivery` + `notification_delivery_outbox` aggregates. */
+  @Get('notification-delivery')
+  async notificationDeliveryHealth() {
+    const result = await this.healthService.checkNotificationDelivery();
+    return new ResponseDto(
+      true,
+      'Notification delivery snapshot',
+      200,
+      result,
+    );
+  }
 }
 

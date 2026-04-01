@@ -746,113 +746,117 @@ export class NotificationsService {
 
   /**
    * Send order notification to eligible users (by role + opt-in + org access).
-   * Fire-and-forget; no persistence. Super Admin/Super User get all orgs; others only orgs they have store access to.
+   * Super Admin/Super User get all orgs; others only orgs they have store access to.
+   * Throws on FCM / DB errors so BullMQ workers can retry; callers that need sync-only
+   * behaviour should wrap in try/catch (e.g. OrdersService fallback).
    */
   async sendOrderNotificationToEligibleUsers(
     storeId: number,
     orderId: number,
     status: string,
   ): Promise<void> {
-    try {
-      const store = await this.storeRepository.findOne({
-        where: { id: storeId },
-      });
-      if (!store) {
-        return;
-      }
+    const store = await this.storeRepository.findOne({
+      where: { id: storeId },
+    });
+    if (!store) {
+      return;
+    }
 
-      const orgCode = store.organization_code;
+    const orgCode = store.organization_code;
 
-      const prefs = await this.userNotificationPreferenceRepository.find({
-        where: { receive_order_notifications: true },
-        relations: ['user', 'user.roles', 'user.stores', 'user.stores.store'],
-      });
+    const prefs = await this.userNotificationPreferenceRepository.find({
+      where: { receive_order_notifications: true },
+      relations: ['user', 'user.roles', 'user.stores', 'user.stores.store'],
+    });
 
-      const eligibleUserIds: number[] = [];
+    const eligibleUserIds: number[] = [];
 
-      for (const pref of prefs) {
-        const user = pref.user as User & { roles?: { name: string }[]; stores?: { store?: { organization_code: string } }[] };
-        const roleNames = (user.roles || []).map((r) => r.name);
-        const hasEligibleRole = NOTIFICATION_ORDER_ELIGIBLE_ROLE_NAMES.some(
-          (name) => roleNames.includes(name),
-        );
-        if (!hasEligibleRole) {
-          continue;
-        }
-
-        const hasSuperRole = NOTIFICATION_SUPER_ROLE_NAMES.some((name) =>
-          roleNames.includes(name),
-        );
-        if (hasSuperRole) {
-          eligibleUserIds.push(user.id);
-          continue;
-        }
-
-        const hasAccessToOrg = (user.stores || []).some(
-          (us) => us.store?.organization_code === orgCode,
-        );
-        if (hasAccessToOrg) {
-          eligibleUserIds.push(user.id);
-        }
-      }
-
-      if (eligibleUserIds.length === 0) {
-        return;
-      }
-
-      const tokens = await this.userFcmTokenRepository.find({
-        where: {
-          user: { id: In(eligibleUserIds) },
-          is_active: true,
-        },
-      });
-
-      if (tokens.length === 0) {
-        return;
-      }
-
-      let title = '';
-      let body = '';
-
-      if (status === 'pending') {
-        title = 'New Order Placed';
-        body = `New Order #${orderId} has been placed. Please review the details below and prepare for fulfillment.`;
-      } else if (status === 'cancelled') {
-        title = 'Order Cancelled';
-        body = `Order #${orderId} has been cancelled.`;
-      } else if (status === 'billed') {
-        title = 'Order Accepted';
-        body = `Order #${orderId} has been accepted. Please prepare for fulfillment.`;
-      } else if (status === 'delivered') {
-        title = 'Order Delivered';
-        body = `Order #${orderId} has been delivered`;
-      } else {
-        return;
-      }
-
-      const tokenStrings = tokens.map((t) => t.token);
-      const payload = {
-        title,
-        body,
-        icon: '/order-icon.png',
-        clickAction: `/orders/${orderId}`,
-        data: {
-          store_id: String(storeId),
-          order_id: String(orderId),
-          status: String(status),
-          type: 'order_update',
-          organization_code: String(orgCode),
-        },
+    for (const pref of prefs) {
+      const user = pref.user as User & {
+        roles?: { name: string }[];
+        stores?: { store?: { organization_code: string } }[];
       };
-
-      await this.firebaseService.sendNotificationToMultipleTokens(
-        tokenStrings,
-        payload,
+      const roleNames = (user.roles || []).map((r) => r.name);
+      const hasEligibleRole = NOTIFICATION_ORDER_ELIGIBLE_ROLE_NAMES.some(
+        (name) => roleNames.includes(name),
       );
-    } catch (error) {
-      this.logger.error(
-        `Failed to send order notification to eligible users: ${error?.message}`,
-        error?.stack,
+      if (!hasEligibleRole) {
+        continue;
+      }
+
+      const hasSuperRole = NOTIFICATION_SUPER_ROLE_NAMES.some((name) =>
+        roleNames.includes(name),
+      );
+      if (hasSuperRole) {
+        eligibleUserIds.push(user.id);
+        continue;
+      }
+
+      const hasAccessToOrg = (user.stores || []).some(
+        (us) => us.store?.organization_code === orgCode,
+      );
+      if (hasAccessToOrg) {
+        eligibleUserIds.push(user.id);
+      }
+    }
+
+    if (eligibleUserIds.length === 0) {
+      return;
+    }
+
+    const tokens = await this.userFcmTokenRepository.find({
+      where: {
+        user: { id: In(eligibleUserIds) },
+        is_active: true,
+      },
+    });
+
+    if (tokens.length === 0) {
+      return;
+    }
+
+    let title = '';
+    let body = '';
+
+    if (status === 'pending') {
+      title = 'New Order Placed';
+      body = `New Order #${orderId} has been placed. Please review the details below and prepare for fulfillment.`;
+    } else if (status === 'cancelled') {
+      title = 'Order Cancelled';
+      body = `Order #${orderId} has been cancelled.`;
+    } else if (status === 'billed') {
+      title = 'Order Accepted';
+      body = `Order #${orderId} has been accepted. Please prepare for fulfillment.`;
+    } else if (status === 'delivered') {
+      title = 'Order Delivered';
+      body = `Order #${orderId} has been delivered`;
+    } else {
+      return;
+    }
+
+    const tokenStrings = tokens.map((t) => t.token);
+    const payload = {
+      title,
+      body,
+      icon: '/order-icon.png',
+      clickAction: `/orders/${orderId}`,
+      data: {
+        store_id: String(storeId),
+        order_id: String(orderId),
+        status: String(status),
+        type: 'order_update',
+        organization_code: String(orgCode),
+      },
+    };
+
+    const result = await this.firebaseService.sendNotificationToMultipleTokens(
+      tokenStrings,
+      payload,
+    );
+
+    if (result.successCount === 0 && tokenStrings.length > 0) {
+      throw new Error(
+        `Eligible user FCM: zero successes for order ${orderId} (failures=${result.failureCount})`,
       );
     }
   }
@@ -880,7 +884,7 @@ export class NotificationsService {
       body = `Order #${orderId} has been delivered`;
     }
 
-    await this.sendStoreNotification({
+    const res = await this.sendStoreNotification({
       store_id: storeId,
       title,
       body,
@@ -894,6 +898,11 @@ export class NotificationsService {
         type: 'order_update',
       },
     });
+    if (!res.success && res.statusCode >= 500) {
+      throw new Error(
+        res.message || `Store order notification failed (${res.statusCode})`,
+      );
+    }
   }
 
   async sendInvoiceNotificationToStore(
