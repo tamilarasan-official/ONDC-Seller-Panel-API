@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { randomUUID } from 'crypto';
 import { Repository } from 'typeorm';
 import { Review } from './entities/review.entity';
 import { CreateReviewDto, ReviewFilterDto } from './dto/create-review.dto';
@@ -10,6 +11,11 @@ import { Order } from 'src/orders/entities/order.entity';
 import { Store } from 'src/stores/entities/store.entity';
 import { Product } from 'src/products/entities/product.entity';
 import { ReviewStatus } from './entities/review.entity';
+import { OutboundSyncQueueService } from 'src/outbound-sync/outbound-sync.queue.service';
+import {
+  OUTBOUND_DELIVERY_PARTNER_PATH_REVIEWS,
+  OUTBOUND_JOB_TYPE_DELIVERY_PARTNER_REVIEW,
+} from 'src/outbound-sync/outbound-sync.types';
 
 @Injectable()
 export class ReviewService {
@@ -29,7 +35,9 @@ export class ReviewService {
     private readonly storeRepository: Repository<Store>,
 
     @InjectRepository(Product)
-    private readonly productRepository: Repository<Product>
+    private readonly productRepository: Repository<Product>,
+
+    private readonly outboundSyncQueueService: OutboundSyncQueueService,
   ) { }
 
   async create(dto: CreateReviewDto) {
@@ -345,6 +353,22 @@ export class ReviewService {
       seller_review_id: review.id,
       delivery_partner_rating: deliveryPartnerRating,
     };
+
+    if (this.outboundSyncQueueService.isEnabled()) {
+      const referenceId = `dp-review-${review.id}-${randomUUID()}`;
+      await this.outboundSyncQueueService.enqueueOutboundJob({
+        type: OUTBOUND_JOB_TYPE_DELIVERY_PARTNER_REVIEW,
+        referenceId,
+        target: 'delivery_partner',
+        path: OUTBOUND_DELIVERY_PARTNER_PATH_REVIEWS,
+        payload: payload as Record<string, unknown>,
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+      });
+      return;
+    }
 
     const response = await fetch(url, {
       method: 'POST',
