@@ -1,6 +1,5 @@
 import {
   BadRequestException,
-  ForbiddenException,
   Injectable,
   Logger,
   UnauthorizedException,
@@ -277,34 +276,29 @@ export class AuthService {
   }
 
   async refreshToken(refreshTokenDto: RefreshTokenDto) {
-    let user: any;
     try {
-      user = verifyRefreshToken(refreshTokenDto.refresh_token);
-    } catch (err: any) {
-      if (err?.name === 'TokenExpiredError') {
-        throw new UnauthorizedException(new ResponseDto(false, 'Refresh token expired. Please log in again.', 401));
+      const user = verifyRefreshToken(refreshTokenDto.refresh_token) as any;
+      if (user.stores.length === 0 && [3, 4].includes(user.roles[0])) {
+        throw new ResponseDto(false, 'Access denied. User does not belong to any store. Please contact the support team.', 400);
+      } else {
+        return new ResponseDto(true, 'Token updated', 200, {
+          accessToken: generateAccessToken({
+            id: user.id,
+            email: user.email,
+            roles: user.roles,
+            stores: user.stores,
+          }),
+          refresh_token: generateRefreshToken({
+            id: user.id,
+            email: user.email,
+            roles: user.roles,
+            stores: user.stores,
+          }),
+        });
       }
-      throw new BadRequestException(new ResponseDto(false, 'Invalid refresh token', 400));
+    } catch {
+      throw new ResponseDto(false, 'Invalid refresh token', 400);
     }
-
-    if (user.stores?.length === 0 && [3, 4].includes(user.roles?.[0])) {
-      throw new ForbiddenException(new ResponseDto(false, 'Access denied. User does not belong to any store. Please contact the support team.', 403));
-    }
-
-    return new ResponseDto(true, 'Token updated', 200, {
-      accessToken: generateAccessToken({
-        id: user.id,
-        email: user.email,
-        roles: user.roles,
-        stores: user.stores,
-      }),
-      refresh_token: generateRefreshToken({
-        id: user.id,
-        email: user.email,
-        roles: user.roles,
-        stores: user.stores,
-      }),
-    });
   }
 
   private isEmail(value: string): boolean {

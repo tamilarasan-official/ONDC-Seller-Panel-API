@@ -20,7 +20,7 @@ import { AuditLogsModule } from './audit-logs/audit-logs.module';
 import { CustomersModule } from './customers/customers.module';
 import { OrdersModule } from './orders/orders.module';
 import { OrganizationModule } from './organization/organization.module';
-import { HandlebarsAdapter } from '@nestjs-modules/mailer/adapters/handlebars.adapter';
+import { HandlebarsAdapter } from '@nestjs-modules/mailer/dist/adapters/handlebars.adapter';
 import * as Handlebars from 'handlebars';
 import { InvoicesModule } from './invoices/invoices.module';
 import { RolesModule } from './roles/roles.module';
