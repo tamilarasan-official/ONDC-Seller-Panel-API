@@ -36,6 +36,7 @@ import { ProductAddon } from 'src/products/entities/product-addon.entity';
 import { FilterDto } from 'src/filters/dto/create-filter.dto';
 import { MailService } from 'src/shared/mail.service';
 import { NotificationsService } from 'src/notifications/notifications.service';
+import { NotificationDeliveryQueueService } from 'src/notification-delivery/notification-delivery.queue.service';
 import { StoreConfig } from 'src/stores/entities/store-config.entity';
 import { OrderSettlement, SettledByType } from 'src/settlements/entities/order-settlement.entity';
 import { AuditLogContext } from 'src/audit-logs/audit-log-context.util';
@@ -129,6 +130,8 @@ export class OrdersService {
 
     @Inject(forwardRef(() => NotificationsService))
     private readonly notificationsService: NotificationsService,
+
+    private readonly notificationDeliveryQueueService: NotificationDeliveryQueueService,
 
     private readonly dataSource: DataSource,
   ) { }
@@ -802,28 +805,7 @@ export class OrdersService {
       }
 
 
-      // Send push notification to store users (after successful commit)
-      try {
-        await this.notificationsService.sendOrderNotificationToStore(
-          store.id,
-          savedOrder.id,
-          'pending'
-        );
-      } catch (error) {
-        console.error('Failed to send order notification:', error);
-        // Don't fail the order creation if notification fails
-      }
-
-      // Send order notification to eligible users (Super Admin, Super User, Support Admin, Fleet Admin with opt-in)
-      try {
-        await this.notificationsService.sendOrderNotificationToEligibleUsers(
-          store.id,
-          savedOrder.id,
-          'pending',
-        );
-      } catch (error) {
-        console.error('Failed to send order notification to eligible users:', error);
-      }
+      await this.sendNewOrderPushNotifications(store.id, savedOrder.id);
 
       // Send notification email (after successful commit)
       const orderData = await this.orderRepository
@@ -1346,6 +1328,49 @@ export class OrdersService {
     });
   }
 
+  /**
+   * Store + eligible-staff FCM for a new order. Uses BullMQ when enabled, else sync.
+   */
+  private async sendNewOrderPushNotifications(
+    storeId: number,
+    orderId: number,
+  ): Promise<void> {
+    if (this.notificationDeliveryQueueService.isEnabled()) {
+      try {
+        await this.notificationDeliveryQueueService.enqueueNewOrderPush(
+          storeId,
+          orderId,
+        );
+        return;
+      } catch (err) {
+        this.logger.warn(
+          `Notification queue enqueue failed for new order ${orderId}, falling back to sync: ${(err as Error)?.message}`,
+        );
+      }
+    }
+    try {
+      await this.notificationsService.sendOrderNotificationToStore(
+        storeId,
+        orderId,
+        'pending',
+      );
+    } catch (error) {
+      this.logger.error('Failed to send order notification (sync):', error);
+    }
+    try {
+      await this.notificationsService.sendOrderNotificationToEligibleUsers(
+        storeId,
+        orderId,
+        'pending',
+      );
+    } catch (error) {
+      this.logger.error(
+        'Failed to send order notification to eligible users (sync):',
+        error,
+      );
+    }
+  }
+
   async generateInvoice(generateInvoiceDto: GenerateInvoiceDto, user?: any) {
     this.logger.log("generateInvoiceDto", JSON.stringify(generateInvoiceDto));
     this.logger.log(`[GENERATE_INVOICE] User received: ${user ? `ID=${user.id}, Email=${user.email}` : 'null/undefined'}`);
@@ -1414,12 +1439,39 @@ export class OrdersService {
       }),
     );
 
-    if (order?.store_data?.id) {
-      await this.notificationsService.sendOrderNotificationToStore(
-        order?.store_data?.id as number,
-        order?.id as number,
-        generateInvoiceDto.type === 'cancel' ? 'cancelled' : 'billed'
-      );
+    if (order?.store_data?.id && savedInvoice?.id) {
+      const invoiceNotifyStatus =
+        generateInvoiceDto.type === 'cancel' ? 'cancelled' : 'billed';
+      let invoiceNotifyQueued = false;
+      if (this.notificationDeliveryQueueService.isEnabled()) {
+        try {
+          await this.notificationDeliveryQueueService.enqueueInvoiceStorePush(
+            order.store_data.id as number,
+            order.id as number,
+            invoiceNotifyStatus,
+            savedInvoice.id,
+          );
+          invoiceNotifyQueued = true;
+        } catch (err) {
+          this.logger.warn(
+            `Notification queue enqueue failed for invoice ${savedInvoice.id}, falling back to sync: ${(err as Error)?.message}`,
+          );
+        }
+      }
+      if (!invoiceNotifyQueued) {
+        try {
+          await this.notificationsService.sendOrderNotificationToStore(
+            order.store_data.id as number,
+            order.id as number,
+            invoiceNotifyStatus,
+          );
+        } catch (e) {
+          this.logger.error(
+            'Failed to send invoice order notification (sync):',
+            e,
+          );
+        }
+      }
     }
 
     if (order.order_through === 'tazty') {
