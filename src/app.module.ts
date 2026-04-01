@@ -40,6 +40,7 @@ import { HealthModule } from './health/health.module';
 import { ExotelModule } from './exotel/exotel.module';
 import { ShiprocketModule } from './shiprocket/shiprocket.module';
 import { ReportModule } from './report/report.module';
+import { OutboundSyncModule } from './outbound-sync/outbound-sync.module';
 
 @Module({
   imports: [
@@ -142,6 +143,7 @@ import { ReportModule } from './report/report.module';
     ExotelModule,
     ShiprocketModule,
     ReportModule,
+    OutboundSyncModule.forRoot(),
   ],
   controllers: [AppController],
   providers: [AppService],

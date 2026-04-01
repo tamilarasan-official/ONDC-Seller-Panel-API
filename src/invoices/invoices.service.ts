@@ -46,6 +46,15 @@ import { ShiprocketService } from 'src/shiprocket/shiprocket.service';
 import { StoreShiprocketPickup } from 'src/stores/entities/store-shiprocket-pickup.entity';
 import { ShiprocketAddPickupDto } from 'src/shiprocket/dto/add-pickup.dto';
 import { Store } from 'src/stores/entities/store.entity';
+import { OutboundSyncQueueService } from 'src/outbound-sync/outbound-sync.queue.service';
+import {
+  OUTBOUND_BUYER_PATH_SELLER_STATUS,
+  OUTBOUND_DELIVERY_PARTNER_PATH_ORDERS,
+  OUTBOUND_JOB_TYPE_BUYER_SELLER_STATUS,
+  OUTBOUND_JOB_TYPE_DELIVERY_PARTNER_ORDER_CREATE,
+  OUTBOUND_JOB_TYPE_DELIVERY_PARTNER_ORDER_STATUS,
+  outboundDeliveryPartnerOrderStatusPath,
+} from 'src/outbound-sync/outbound-sync.types';
 
 const logger = new AppLoggerService();
 
@@ -95,6 +104,8 @@ export class InvoicesService {
 
     @InjectRepository(Store)
     private readonly storeRepository: Repository<Store>,
+
+    private readonly outboundSyncQueueService: OutboundSyncQueueService,
 
   ) { }
 
@@ -409,9 +420,17 @@ export class InvoicesService {
 
   async pushtoDeliveryPartner(order: Order, invoice: Invoice, items: { name: string, qty: number, price: number }[]) {
     try {
-      const apiUrl = process.env.TAZTY_DELIVERY_PARTNER_API_BASE_URL + '/partner/orders';
-      const apiKey = process.env.TAZTY_DELIVERY_PARTNER_API_KEY;
-      if (!apiUrl || !apiKey) {
+      const partnerBase = (
+        this.configService.get<string>('TAZTY_DELIVERY_PARTNER_API_BASE_URL') ||
+        process.env.TAZTY_DELIVERY_PARTNER_API_BASE_URL ||
+        ''
+      ).trim();
+      const apiKey = (
+        this.configService.get<string>('TAZTY_DELIVERY_PARTNER_API_KEY') ||
+        process.env.TAZTY_DELIVERY_PARTNER_API_KEY ||
+        ''
+      ).trim();
+      if (!partnerBase || !apiKey) {
         return new ResponseDto(false, 'Delivery partner credentials missing', 500);
       }
 
@@ -477,6 +496,46 @@ export class InvoicesService {
       };
       logger.log(`Pushing order to delivery partner: ${JSON.stringify(payload)}`);
 
+      if (this.outboundSyncQueueService.isEnabled()) {
+        try {
+          const referenceId = `dp-order-${order.order_code}-${uuidv4()}`;
+          await this.outboundSyncQueueService.enqueueOutboundJob({
+            type: OUTBOUND_JOB_TYPE_DELIVERY_PARTNER_ORDER_CREATE,
+            referenceId,
+            target: 'delivery_partner',
+            path: OUTBOUND_DELIVERY_PARTNER_PATH_ORDERS,
+            payload: payload as Record<string, unknown>,
+            headers: {
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+            },
+            invoiceFollowUp: {
+              invoiceId: invoice.id,
+              pickupCode: pickup_code,
+              deliveryCode: delivery_code,
+            },
+          });
+          return new ResponseDto(
+            true,
+            'Order queued for delivery partner',
+            202,
+            { reference_id: referenceId, queued: true },
+          );
+        } catch (e) {
+          const msg = (e as Error)?.message ?? String(e);
+          logger.error(
+            `Delivery partner order create enqueue failed (no sync fallback): ${msg}`,
+          );
+          return new ResponseDto(
+            false,
+            'Failed to queue order for delivery partner',
+            503,
+            { reason: msg },
+          );
+        }
+      }
+
+      const apiUrl = `${partnerBase.replace(/\/$/, '')}${OUTBOUND_DELIVERY_PARTNER_PATH_ORDERS}`;
       const response = await fetch(apiUrl, {
         method: 'POST',
         headers: {
@@ -522,18 +581,64 @@ export class InvoicesService {
 
   async pushOrderStatusToDeliveryPartner(order_id: string, status: { status: string, preparation_time: string }) {
     try {
-      const apiUrl = process.env.TAZTY_DELIVERY_PARTNER_API_BASE_URL + '/partner/orders/' + order_id + '/status';
-      const apiKey = process.env.TAZTY_DELIVERY_PARTNER_API_KEY;
-      if (!apiUrl || !apiKey) {
+      const partnerBase = (
+        this.configService.get<string>('TAZTY_DELIVERY_PARTNER_API_BASE_URL') ||
+        process.env.TAZTY_DELIVERY_PARTNER_API_BASE_URL ||
+        ''
+      ).trim();
+      const apiKey = (
+        this.configService.get<string>('TAZTY_DELIVERY_PARTNER_API_KEY') ||
+        process.env.TAZTY_DELIVERY_PARTNER_API_KEY ||
+        ''
+      ).trim();
+      if (!partnerBase || !apiKey) {
         return new ResponseDto(false, 'Delivery partner credentials missing', 500);
       }
 
+      const path = outboundDeliveryPartnerOrderStatusPath(order_id);
+      const apiUrl = `${partnerBase.replace(/\/$/, '')}${path}`;
+
       const payload: any = {
         status: status.status,
-        preparation_time: status.preparation_time
+        preparation_time: status.preparation_time,
       };
       logger.log(`Delivery partner API payload: ${JSON.stringify(payload)}`);
       logger.log(`Delivery partner API URL: ${apiUrl}`);
+
+      if (this.outboundSyncQueueService.isEnabled()) {
+        try {
+          const referenceId = uuidv4();
+          await this.outboundSyncQueueService.enqueueOutboundJob({
+            type: OUTBOUND_JOB_TYPE_DELIVERY_PARTNER_ORDER_STATUS,
+            referenceId,
+            target: 'delivery_partner',
+            path,
+            payload: payload as Record<string, unknown>,
+            headers: {
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+            },
+          });
+          return new ResponseDto(
+            true,
+            'Order status queued for delivery partner',
+            202,
+            { reference_id: referenceId, queued: true },
+          );
+        } catch (e) {
+          const msg = (e as Error)?.message ?? String(e);
+          logger.error(
+            `Delivery partner outbound enqueue failed (no sync fallback): ${msg}`,
+          );
+          return new ResponseDto(
+            false,
+            'Failed to queue order status for delivery partner',
+            503,
+            { reason: msg },
+          );
+        }
+      }
+
       const response = await fetch(apiUrl, {
         method: 'POST',
         headers: {
@@ -550,7 +655,7 @@ export class InvoicesService {
           false,
           data?.message || `Delivery partner API failed with ${response.status}`,
           response.status,
-          { error: data }
+          { error: data },
         );
       }
 
@@ -575,10 +680,15 @@ export class InvoicesService {
         'agent-enroute-to-customer', 'agent-nearby', 'traffic-delay', 'weather-delay',
         'customer-delay', 'operational-delay', 'delivered', 'cancelled'];
 
-      const apiUrl = process.env.TAZTY_BUYER_API_BASE_URL + '/api/buyer/webhook/seller-status';
-      if (!apiUrl) {
+      const buyerBase = (
+        this.configService.get<string>('TAZTY_BUYER_API_BASE_URL') ||
+        process.env.TAZTY_BUYER_API_BASE_URL ||
+        ''
+      ).trim();
+      if (!buyerBase) {
         return new ResponseDto(false, 'Buyer API credentials missing', 500);
       }
+      const apiUrl = `${buyerBase}/api${OUTBOUND_BUYER_PATH_SELLER_STATUS}`;
       const payload: any = {
         order_number: order_id,
         status: status.status,
@@ -684,6 +794,40 @@ export class InvoicesService {
         message = `Order ${status.status} status not pushed to buyer`;
       }
       logger.log(`Pushing order status to buyer: ${JSON.stringify(payload)}`);
+
+      if (this.outboundSyncQueueService.isEnabled()) {
+        try {
+          const referenceId = uuidv4();
+          await this.outboundSyncQueueService.enqueueOutboundJob({
+            type: OUTBOUND_JOB_TYPE_BUYER_SELLER_STATUS,
+            referenceId,
+            target: 'buyer',
+            path: OUTBOUND_BUYER_PATH_SELLER_STATUS,
+            payload: payload as Record<string, unknown>,
+            headers: {
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+            },
+          });
+          return new ResponseDto(
+            true,
+            'Order status queued for buyer webhook',
+            202,
+            { reference_id: referenceId, queued: true },
+          );
+        } catch (e) {
+          const msg = (e as Error)?.message ?? String(e);
+          logger.error(
+            `Buyer webhook outbound enqueue failed (no sync fallback): ${msg}`,
+          );
+          return new ResponseDto(
+            false,
+            'Failed to queue order status for buyer webhook',
+            503,
+            { reason: msg },
+          );
+        }
+      }
 
       const response = await fetch(apiUrl, {
         method: 'POST',
