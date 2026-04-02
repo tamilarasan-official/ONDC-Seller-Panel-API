@@ -165,22 +165,7 @@ export class DashboardController {
     const isStoreAdmin =
       roles.some(r => r === UserRole.StoreAdmin);
 
-    if (isSuper) {
-      return this.dashboardService.getKpiSummary(user, searchFilter, orgCode);
-    }
-
-    if (isStoreAdmin) {
-      // Backward compatibility:
-      // - old apps (no version code) continue to receive legacy payload
-      // - new apps (version code present) receive v2 store KPI payload
-      const shouldUseV2 =
-        (typeof versionCode === 'number' &&
-          !Number.isNaN(versionCode) &&
-          Number(versionCode) >= 375) ||
-        deviceTypeHeader?.toLowerCase() === 'web';
-      if (!shouldUseV2) {
-        return this.dashboardService.getStoreAdminKpiSummary(user, searchFilter, orgCode);
-      }
+    if (isStoreAdmin || (isSuper && store_id)) {
 
       const storeIdNum =
         typeof store_id === 'number'
@@ -188,6 +173,7 @@ export class DashboardController {
           : store_id
             ? Number(store_id)
             : undefined;
+
       if (!storeIdNum || Number.isNaN(storeIdNum) || storeIdNum <= 0) {
         return new BadRequestException('Valid store_id is required');
       }
@@ -198,11 +184,14 @@ export class DashboardController {
         searchFilter,
         orgCode,
       );
-    }
 
-    throw new ForbiddenException(
-      'You are not authorized to access this resource'
-    );
+    }else if(isSuper && !store_id){
+      return this.dashboardService.getOverallKpiSummary(user, searchFilter, orgCode);
+    }else{
+        throw new ForbiddenException(
+              'You are not authorized to access this resource'
+            );
+    }
   }
 
 }

@@ -8,6 +8,7 @@ import { Customer } from 'src/customers/entities/customer.entity';
 import { Product } from 'src/products/entities/product.entity';
 import { OrderItem } from 'src/orders/entities/order-item.entity';
 import { Invoice } from 'src/invoices/entities/invoice.entity';
+import { AuditLog } from 'src/audit-logs/entities/audit-log.entity';
 
 @Module({
   imports: [
@@ -18,9 +19,10 @@ import { Invoice } from 'src/invoices/entities/invoice.entity';
       Product,
       OrderItem,
       Invoice,
+      AuditLog,
     ]),
   ],
   controllers: [DashboardController],
   providers: [DashboardService],
 })
-export class DashboardModule {}
+export class DashboardModule { }
