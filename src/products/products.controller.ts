@@ -30,6 +30,7 @@ import { CreateMenuDto, MenuListDto, UpdateMenuDto } from './dto/menu.dto';
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 import { ApiConsumes } from '@nestjs/swagger';
 import { Response } from 'express';
+import { UpdateCatalogTaxPolicyDto } from 'src/catalog-tax-policy/dto/update-catalog-tax-policy.dto';
 
 @Controller('products')
 export class ProductsController {
@@ -64,6 +65,18 @@ export class ProductsController {
       store_id,
       type,
     );
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('catalog-tax-policy')
+  getCatalogTaxPolicy() {
+    return this.productsService.getCatalogTaxPolicy();
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Patch('catalog-tax-policy')
+  updateCatalogTaxPolicy(@Body() dto: UpdateCatalogTaxPolicyDto) {
+    return this.productsService.updateCatalogTaxPolicy(dto);
   }
 
   @Get(':id')

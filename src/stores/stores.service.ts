@@ -58,6 +58,7 @@ import { Review } from 'src/reviews/entities/review.entity';
 import { BulkInsertUtil } from './utils/bulk-insert.util';
 import { Organization } from 'src/organization/entities/organization.entity';
 import { OndcService } from 'src/ondc/ondc.service';
+import { CatalogTaxPolicyService } from 'src/catalog-tax-policy/catalog-tax-policy.service';
 
 @Injectable()
 export class StoresService {
@@ -117,7 +118,43 @@ export class StoresService {
     private readonly organizationRepository: Repository<Organization>,
     private readonly ondcService: OndcService,
     private readonly configService: ConfigService,
+    private readonly catalogTaxPolicyService: CatalogTaxPolicyService,
   ) { }
+
+  private async validateStoreCommissionAgainstPolicy(
+    orderCommissionPercentage?: number,
+  ): Promise<void> {
+    if (orderCommissionPercentage == null) return;
+
+    const commission = Number(orderCommissionPercentage);
+    if (!Number.isFinite(commission)) return;
+
+    const policy = await this.catalogTaxPolicyService.getPolicyResponse();
+    const requiredCommission = Number(policy.minSellerCommission);
+
+    if (policy.fixedSellerCommission) {
+      if (Math.abs(commission - requiredCommission) > 0.009) {
+        throw new BadRequestException(
+          new ResponseDto(
+            false,
+            `Order commission percentage must be exactly ${requiredCommission}% because Fixed seller commission is enabled in Rules & Defaults.`,
+            400,
+          ),
+        );
+      }
+      return;
+    }
+
+    if (commission + 1e-9 < requiredCommission) {
+      throw new BadRequestException(
+        new ResponseDto(
+          false,
+          `Order commission percentage must be at least ${requiredCommission}% as per Rules & Defaults.`,
+          400,
+        ),
+      );
+    }
+  }
 
   async create(
     createStoreDto: CreateStoreDto,
@@ -512,6 +549,13 @@ export class StoresService {
             zones = [],
             ...configFields
           } = createStoreDto.config || {};
+
+          // F&B overwrites commission from org defaults; other categories must match Rules & Defaults.
+          if (!isFoodStore) {
+            await this.validateStoreCommissionAgainstPolicy(
+              createStoreDto.config.order_commission_percentage,
+            );
+          }
 
           const storeConfig = queryRunner.manager.create(StoreConfig, {
             ...configFields,
@@ -2618,6 +2662,10 @@ export class StoresService {
 
       // Update Config (keep sequential due to product timings dependency)
       if (updateStoreDto.config) {
+        await this.validateStoreCommissionAgainstPolicy(
+          updateStoreDto.config.order_commission_percentage,
+        );
+
         const storeConfig =
           store.config || this.storeConfigRepository.create({ store });
         Object.assign(storeConfig, updateStoreDto.config);

@@ -51,6 +51,7 @@ import { OndcTransactionLog, OndcTransactionLogSchema } from 'src/ondc/schemas/o
 import { City, CitySchema } from 'src/ondc/schemas/city.schema';
 import { MongooseModule } from '@nestjs/mongoose';
 import { OndcModule } from 'src/ondc/ondc.module';
+import { CatalogTaxPolicyModule } from 'src/catalog-tax-policy/catalog-tax-policy.module';
 
 @Module({
   imports: [
@@ -103,6 +104,7 @@ import { OndcModule } from 'src/ondc/ondc.module';
     ]),
     UsersModule,
     OndcModule,
+    CatalogTaxPolicyModule,
   ],
   controllers: [StoresController, StoreStateController],
   providers: [
