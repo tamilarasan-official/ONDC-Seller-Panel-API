@@ -59,6 +59,9 @@ import { Review } from 'src/reviews/entities/review.entity';
 import { ExcelErrorHandler } from './utils/excel-error-handler.util';
 import { OndcService } from 'src/ondc/ondc.service';
 import { StoreStateService } from 'src/stores/store-state.service';
+import { CatalogTaxPolicyService } from 'src/catalog-tax-policy/catalog-tax-policy.service';
+import type { CatalogProductTaxSnapshot } from 'src/catalog-tax-policy/catalog-tax-policy.service';
+import { UpdateCatalogTaxPolicyDto } from 'src/catalog-tax-policy/dto/update-catalog-tax-policy.dto';
 
 interface ProductRow {
   [key: string]: string | number;
@@ -140,8 +143,40 @@ export class ProductsService {
 
     private readonly storeStateService: StoreStateService,
 
+    private readonly catalogTaxPolicyService: CatalogTaxPolicyService,
+
     private dataSource: DataSource,
   ) { }
+
+  private assertValidGstOrThrow(
+    raw: number,
+    snap: CatalogProductTaxSnapshot,
+  ): number {
+    const msg =
+      this.catalogTaxPolicyService.validateProductGstAgainstSnapshot(
+        raw,
+        snap,
+      );
+    if (msg) {
+      throw new BadRequestException(new ResponseDto(false, msg, 400));
+    }
+    return this.catalogTaxPolicyService.coercePersistedProductGst(raw, snap);
+  }
+
+  async getCatalogTaxPolicy() {
+    const data = await this.catalogTaxPolicyService.getPolicyResponse();
+    return new ResponseDto(true, 'Catalog tax policy retrieved', 200, data);
+  }
+
+  async updateCatalogTaxPolicy(dto: UpdateCatalogTaxPolicyDto) {
+    const data = await this.catalogTaxPolicyService.updatePolicy(dto);
+    return new ResponseDto(
+      true,
+      'Catalog tax policy updated',
+      200,
+      data,
+    );
+  }
 
   async create(
     createProductDto: CreateProductDto,
@@ -175,6 +210,13 @@ export class ProductsService {
       );
     }
 
+    const taxSnap =
+      await this.catalogTaxPolicyService.getProductTaxSnapshot();
+    const gstCoerced = this.assertValidGstOrThrow(
+      Number(createProductDto.gst_percentage ?? 0),
+      taxSnap,
+    );
+
     const { images, tags, inventory, variants, thumbnail_image, ...restDto } =
       createProductDto;
 
@@ -182,6 +224,7 @@ export class ProductsService {
       store,
       category,
       ...restDto,
+      gst_percentage: gstCoerced,
     });
 
     product.created_by = user.id;
@@ -257,8 +300,14 @@ export class ProductsService {
 
             const { combinations, id, image, ...restVariant } = variantData;
 
+            const variantGst = this.assertValidGstOrThrow(
+              Number(restVariant.gst_percentage ?? 0),
+              taxSnap,
+            );
+
             variant = this.productVariantRepository.create({
               ...restVariant,
+              gst_percentage: variantGst,
               product,
             });
 
@@ -612,6 +661,9 @@ export class ProductsService {
       );
     }
 
+    const taxSnap =
+      await this.catalogTaxPolicyService.getProductTaxSnapshot();
+
     const {
       category_id,
       store_id,
@@ -619,6 +671,20 @@ export class ProductsService {
       variants,
       ...shallowProductFields
     } = updateProductDto;
+
+    if (
+      Object.prototype.hasOwnProperty.call(
+        shallowProductFields,
+        'gst_percentage',
+      ) &&
+      shallowProductFields.gst_percentage !== undefined &&
+      shallowProductFields.gst_percentage !== null
+    ) {
+      shallowProductFields.gst_percentage = this.assertValidGstOrThrow(
+        Number(shallowProductFields.gst_percentage),
+        taxSnap,
+      );
+    }
 
     product.updated_by = user.id;
     Object.assign(product, shallowProductFields);
@@ -708,6 +774,16 @@ export class ProductsService {
 
               variant = existingVariant;
 
+              if (
+                restVariant.gst_percentage !== undefined &&
+                restVariant.gst_percentage !== null
+              ) {
+                restVariant.gst_percentage = this.assertValidGstOrThrow(
+                  Number(restVariant.gst_percentage),
+                  taxSnap,
+                );
+              }
+
               Object.assign(variant, restVariant);
 
               const imageFile = files.find(
@@ -728,8 +804,13 @@ export class ProductsService {
                 productVariant: { id: variant.id },
               });
             } else {
+              const newVariantGst = this.assertValidGstOrThrow(
+                Number(restVariant.gst_percentage ?? 0),
+                taxSnap,
+              );
               variant = this.productVariantRepository.create({
                 ...restVariant,
+                gst_percentage: newVariantGst,
                 product: { id: product.id } as any,
               });
 
@@ -918,6 +999,9 @@ export class ProductsService {
       throw new ResponseDto(false, 'Product not found', 404);
     }
 
+    const taxSnap =
+      await this.catalogTaxPolicyService.getProductTaxSnapshot();
+
     const variants = variantsDto || [];
 
     const existingVariantIds =
@@ -956,6 +1040,16 @@ export class ProductsService {
 
           variant = existingVariant;
 
+          if (
+            restDto.gst_percentage !== undefined &&
+            restDto.gst_percentage !== null
+          ) {
+            restDto.gst_percentage = this.assertValidGstOrThrow(
+              Number(restDto.gst_percentage),
+              taxSnap,
+            );
+          }
+
           Object.assign(variant, restDto);
 
           if (variantDto.image) {
@@ -978,8 +1072,13 @@ export class ProductsService {
             productVariant: { id: variant.id },
           });
         } else {
+          const newVariantGst = this.assertValidGstOrThrow(
+            Number(restDto.gst_percentage ?? 0),
+            taxSnap,
+          );
           variant = this.productVariantRepository.create({
             ...restDto,
+            gst_percentage: newVariantGst,
             product,
           });
 
@@ -1087,6 +1186,9 @@ export class ProductsService {
         new ResponseDto(false, 'Store category not found', 400),
       );
     }
+
+    const bulkTaxSnap =
+      await this.catalogTaxPolicyService.getProductTaxSnapshot();
 
     const workbook = XLSX.read(file.buffer, { type: 'buffer' });
     const worksheet = workbook.Sheets[workbook.SheetNames[0]];
@@ -1390,6 +1492,17 @@ export class ProductsService {
         }
       }
 
+      const gstPolicyMsg =
+        this.catalogTaxPolicyService.validateProductGstAgainstSnapshot(
+          typeof product.gst_percentage === 'number'
+            ? product.gst_percentage
+            : Number(product.gst_percentage ?? 0),
+          bulkTaxSnap,
+        );
+      if (gstPolicyMsg) {
+        rowErrors['gst_percentage'] = gstPolicyMsg;
+      }
+
       if (Object.keys(rowErrors).length > 0) {
         errors.push({
           row: i + 2,
@@ -1405,9 +1518,17 @@ export class ProductsService {
           }
         };
 
+        const gstPctCoerced =
+          this.catalogTaxPolicyService.coercePersistedProductGst(
+            typeof product.gst_percentage === 'number'
+              ? product.gst_percentage
+              : Number(product.gst_percentage ?? 0),
+            bulkTaxSnap,
+          );
+
         let gst_price = 0;
-        if (product.gst_percentage != 0) {
-          gst_price = (product.price * product.gst_percentage) / 100;
+        if (gstPctCoerced != 0) {
+          gst_price = (product.price * gstPctCoerced) / 100;
         }
 
         const newProduct: Partial<Product> = {
@@ -1432,10 +1553,7 @@ export class ProductsService {
             typeof product.discount_value === 'number'
               ? product.discount_value
               : 0,
-          gst_percentage:
-            typeof product.gst_percentage === 'number'
-              ? product.gst_percentage
-              : 0,
+          gst_percentage: gstPctCoerced,
 
           gst_price: gst_price,
 
@@ -1997,6 +2115,18 @@ export class ProductsService {
         );
       }
 
+      const menuTaxSnap =
+        await this.catalogTaxPolicyService.getProductTaxSnapshot();
+      if (
+        restMenuDto.gst_percentage !== undefined &&
+        restMenuDto.gst_percentage !== null
+      ) {
+        restMenuDto.gst_percentage = this.assertValidGstOrThrow(
+          Number(restMenuDto.gst_percentage),
+          menuTaxSnap,
+        );
+      }
+
       // menu static data
       const menuStaticData = {
         ...restMenuDto,
@@ -2076,7 +2206,10 @@ export class ProductsService {
             price: restVariant.price,
             image: menu.images?.[0]?.image || '',
             product: menu,
-            gst_percentage: restVariant.gst_percentage ?? 0,
+            gst_percentage: this.assertValidGstOrThrow(
+              Number(restVariant.gst_percentage ?? 0),
+              menuTaxSnap,
+            ),
           });
 
           variant = await queryRunner.manager.save(variant);
@@ -2597,6 +2730,18 @@ export class ProductsService {
         );
       }
 
+      const menuUpdateTaxSnap =
+        await this.catalogTaxPolicyService.getProductTaxSnapshot();
+      if (
+        restMenuDto.gst_percentage !== undefined &&
+        restMenuDto.gst_percentage !== null
+      ) {
+        restMenuDto.gst_percentage = this.assertValidGstOrThrow(
+          Number(restMenuDto.gst_percentage),
+          menuUpdateTaxSnap,
+        );
+      }
+
       if (sub_category_id) {
         const subCategory = await queryRunner.manager.findOne(ProductCategory, {
           where: { id: sub_category_id },
@@ -2761,10 +2906,19 @@ export class ProductsService {
 
                 variant = existingVariant;
 
+                if (
+                  restVariant.gst_percentage !== undefined &&
+                  restVariant.gst_percentage !== null
+                ) {
+                  restVariant.gst_percentage = this.assertValidGstOrThrow(
+                    Number(restVariant.gst_percentage),
+                    menuUpdateTaxSnap,
+                  );
+                }
+
                 Object.assign(variant, restVariant);
                 variant.original_price = restVariant.price;
                 variant.price = restVariant.price;
-                variant.gst_percentage = restVariant.gst_percentage ?? 0;
                 variant.discount_type = 'flat';
                 variant.discount_value = 0;
 
@@ -2838,7 +2992,10 @@ export class ProductsService {
                   discount_type: 'flat',
                   discount_value: 0,
                   price: restVariant.price,
-                  gst_percentage: restVariant.gst_percentage ?? 0,
+                  gst_percentage: this.assertValidGstOrThrow(
+                    Number(restVariant.gst_percentage ?? 0),
+                    menuUpdateTaxSnap,
+                  ),
                 });
 
                 // Load product entity and assign it to variant before saving
@@ -3383,7 +3540,12 @@ export class ProductsService {
     throw new BadRequestException('Invalid upload flow');
   }
 
-  private validateCatalogRow(row: any, rowIndex: number, categoryMap: Map<string, ProductCategory>) {
+  private validateCatalogRow(
+    row: any,
+    rowIndex: number,
+    categoryMap: Map<string, ProductCategory>,
+    taxSnap: CatalogProductTaxSnapshot,
+  ) {
     const errors: Record<string, string> = {};
 
     const requiredString = (field: string, name: string) => {
@@ -3405,6 +3567,18 @@ export class ProductsService {
     requiredNumber('gst_percentage', 'GST Percentage');
     requiredString('description', 'Description');
     requiredString('foodtype', 'Food type');
+
+    if (!errors['gst_percentage']) {
+      const gstVal = Number(row['gst_percentage'] ?? 0) || 0;
+      const gstMsg =
+        this.catalogTaxPolicyService.validateProductGstAgainstSnapshot(
+          gstVal,
+          taxSnap,
+        );
+      if (gstMsg) {
+        errors['gst_percentage'] = gstMsg;
+      }
+    }
 
     // Category validation
     const catName = String(
@@ -3455,10 +3629,17 @@ export class ProductsService {
     categoryMap: Map<string, ProductCategory>,
     store: Store
   ) {
+    const catalogTaxSnap =
+      await this.catalogTaxPolicyService.getProductTaxSnapshot();
     const errors: any[] = [];
 
     catalogData.forEach((row, index) => {
-      const val = this.validateCatalogRow(row, index, categoryMap);
+      const val = this.validateCatalogRow(
+        row,
+        index,
+        categoryMap,
+        catalogTaxSnap,
+      );
       if (Object.keys(val.errors).length > 0) errors.push(val);
     });
 
@@ -3522,6 +3703,11 @@ export class ProductsService {
 
       const price = Number(row['mrp'] ?? 0) || 0;
       const gst = Number(row['gst_percentage'] ?? 0) || 0;
+      const gstCoerced =
+        this.catalogTaxPolicyService.coercePersistedProductGst(
+          gst,
+          catalogTaxSnap,
+        );
 
       const baseProduct: Partial<Product> = {
         store: { id: store.id } as Store,
@@ -3531,7 +3717,7 @@ export class ProductsService {
         long_description: row['description'] ?? '',
         original_price: price,
         price,
-        gst_percentage: gst,
+        gst_percentage: gstCoerced,
         status:
           String(row['status'] ?? 'active').trim().toLowerCase() === 'active',
         sequence: i + 1,
@@ -3730,6 +3916,11 @@ export class ProductsService {
     if (products.length === 0)
       throw new NotFoundException(`No products found for store ID ${storeId}`);
 
+    const exportTaxSnap =
+      await this.catalogTaxPolicyService.getProductTaxSnapshot();
+    const exportPolicy =
+      await this.catalogTaxPolicyService.getPolicyResponse();
+
     const templatePath = path.join(__dirname, '../templates/Tazty - F&B Product Catalog.xlsx');
     const workbook = XLSX.readFile(templatePath, { cellStyles: true });
     const sheet = workbook.Sheets['Catalog'];
@@ -3747,7 +3938,10 @@ export class ProductsService {
         'Product Category': p.category?.parentCategory?.name ?? '',
         'Product Sub Category': p.category?.name ?? '',
         MRP: p.price ?? 0,
-        GST_Percentage: p.gst_percentage ?? 0,
+        GST_Percentage: this.catalogTaxPolicyService.exportProductGstDisplay(
+          Number(p.gst_percentage ?? 0),
+          exportTaxSnap,
+        ),
         'Food type': p.additional_information?.food_type ?? '',
         'Number of People': p.additional_information?.serving_info ?? '',
         'Food timings': p.productConfigTimings?.map(t => t.name).join(', ') ?? '',
@@ -3800,6 +3994,23 @@ export class ProductsService {
 
     sheet['!cols'] = originalCols;
     sheet['!merges'] = originalMerges;
+
+    const policySheetRows = [
+      {
+        min_product_tax: exportPolicy.minProductTax,
+        fixed_product_tax: exportPolicy.fixedProductTax,
+        min_seller_commission: exportPolicy.minSellerCommission,
+        fixed_seller_commission: exportPolicy.fixedSellerCommission,
+        allowed_gst_values: exportPolicy.tax_select_options
+          .map((o) => o.value)
+          .join(', '),
+      },
+    ];
+    XLSX.utils.book_append_sheet(
+      workbook,
+      XLSX.utils.json_to_sheet(policySheetRows),
+      'TaxPolicy',
+    );
 
     // Save locally
     // const exportDir = path.join(__dirname, '../exports');

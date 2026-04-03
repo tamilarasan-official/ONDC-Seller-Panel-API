@@ -7,9 +7,12 @@ import {
   IsEmail,
   IsEnum,
   IsIn,
+  IsInt,
   IsLatitude,
   IsLongitude,
   IsNotEmpty,
+  Max,
+  Min,
   IsNumber,
   IsOptional,
   IsString,
@@ -194,7 +197,9 @@ export class StoreConfigDto {
   is_pickup_available?: boolean;
 
   @IsNumber()
+  @IsInt()
   @Type(() => Number)
+  @Min(100, { message: 'minimum_purchase_amount must be at least 100' })
   @IsOptional()
   minimum_purchase_amount?: number;
 
@@ -225,7 +230,10 @@ export class StoreConfigDto {
   order_preparation_time?: string;
 
   @IsNumber()
+  @IsInt()
   @Type(() => Number)
+  @Min(0, { message: 'order_commission_percentage must be at least 0' })
+  @Max(100, { message: 'order_commission_percentage must be at most 100' })
   @IsOptional()
   order_commission_percentage?: number;
 

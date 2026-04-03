@@ -42,6 +42,7 @@ import { ShiprocketModule } from './shiprocket/shiprocket.module';
 import { ReportModule } from './report/report.module';
 import { OutboundSyncModule } from './outbound-sync/outbound-sync.module';
 import { NotificationDeliveryModule } from './notification-delivery/notification-delivery.module';
+import { TaxReportsModule } from './tax-reports/tax-reports.module';
 
 @Module({
   imports: [
@@ -146,6 +147,7 @@ import { NotificationDeliveryModule } from './notification-delivery/notification
     ExotelModule,
     ShiprocketModule,
     ReportModule,
+    TaxReportsModule,
   ],
   controllers: [AppController],
   providers: [AppService],
