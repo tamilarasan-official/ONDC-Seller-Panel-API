@@ -33,7 +33,6 @@ import { OndcTransactionLog, OndcTransactionLogSchema } from 'src/ondc/schemas/o
 import { City, CitySchema } from 'src/ondc/schemas/city.schema';
 import { StoresModule } from 'src/stores/stores.module';
 import { OndcModule } from 'src/ondc/ondc.module';
-import { CatalogTaxPolicyModule } from 'src/catalog-tax-policy/catalog-tax-policy.module';
 
 @Module({
   imports: [
@@ -72,7 +71,6 @@ import { CatalogTaxPolicyModule } from 'src/catalog-tax-policy/catalog-tax-polic
     ]),
     StoresModule,
     OndcModule,
-    CatalogTaxPolicyModule,
   ],
   controllers: [ProductsController],
   providers: [ProductsService],

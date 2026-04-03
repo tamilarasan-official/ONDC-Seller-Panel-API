@@ -3,10 +3,7 @@ import {
   IsArray,
   IsBoolean,
   IsDecimal,
-  IsInt,
   IsNotEmpty,
-  Max,
-  Min,
   IsNumber,
   IsOptional,
   IsString,
@@ -39,9 +36,6 @@ export class UpdateStoreConfigDto {
   is_pickup_available?: boolean;
 
   @IsNumber()
-  @Type(() => Number)
-  @IsInt()
-  @Min(100, { message: 'minimum_purchase_amount must be at least 100' })
   @IsOptional()
   minimum_purchase_amount?: number;
 
@@ -67,14 +61,6 @@ export class UpdateStoreConfigDto {
     message: 'order_preparation_time must be in ISO8601 duration format (e.g., PT30M, PT2H30M, PT1H30M30S)'
   })
   order_preparation_time?: string;
-
-  @IsNumber()
-  @Type(() => Number)
-  @IsInt()
-  @Min(0, { message: 'order_commission_percentage must be at least 0' })
-  @Max(100, { message: 'order_commission_percentage must be at most 100' })
-  @IsOptional()
-  order_commission_percentage?: number;
 
   @ValidateIf((o) => o.delivery_type === 1)
   @IsArray()
