@@ -59,7 +59,7 @@ import { ReportModule } from './report/report.module';
       useFactory: (configService: ConfigService) => {
         // Register Handlebars helpers
         Handlebars.registerHelper('eq', (a: any, b: any) => a === b);
-        
+
         return {
           transport: {
             host: configService.get<string>('MAILER_HOST'),
@@ -108,7 +108,7 @@ import { ReportModule } from './report/report.module';
             configService.get<number>('DB_IDLE_TIMEOUT_MS') ?? 30000,
           connectionTimeoutMillis:
             configService.get<number>('DB_CONNECTION_TIMEOUT_MS') ?? 5000,
-            ssl: { rejectUnauthorized: false },
+          ssl: { rejectUnauthorized: false },
         },
       }),
     }),
@@ -146,4 +146,4 @@ import { ReportModule } from './report/report.module';
   controllers: [AppController],
   providers: [AppService],
 })
-export class AppModule {}
+export class AppModule { }
