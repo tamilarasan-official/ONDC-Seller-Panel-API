@@ -62,7 +62,7 @@ import { NotificationDeliveryModule } from './notification-delivery/notification
       useFactory: (configService: ConfigService) => {
         // Register Handlebars helpers
         Handlebars.registerHelper('eq', (a: any, b: any) => a === b);
-        
+
         return {
           transport: {
             host: configService.get<string>('MAILER_HOST'),
@@ -111,7 +111,7 @@ import { NotificationDeliveryModule } from './notification-delivery/notification
             configService.get<number>('DB_IDLE_TIMEOUT_MS') ?? 30000,
           connectionTimeoutMillis:
             configService.get<number>('DB_CONNECTION_TIMEOUT_MS') ?? 5000,
-            ssl: { rejectUnauthorized: false },
+          ssl: { rejectUnauthorized: false },
         },
       }),
     }),
@@ -152,4 +152,4 @@ import { NotificationDeliveryModule } from './notification-delivery/notification
   controllers: [AppController],
   providers: [AppService],
 })
-export class AppModule {}
+export class AppModule { }
