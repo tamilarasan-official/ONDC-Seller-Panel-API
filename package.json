@@ -53,7 +53,7 @@
     "docs:generate": "npm run docs:single-page && npm run docs:analyze && npm run docs:validate"
   },
   "dependencies": {
-    "@nestjs-modules/mailer": "2.3.0",
+    "@nestjs-modules/mailer": "^2.0.2",
     "@nestjs/axios": "^4.0.1",
     "@nestjs/bull": "^11.0.3",
     "@nestjs/common": "^11.0.9",
