@@ -215,22 +215,14 @@ export class TaxReportsService {
         o.id AS order_id,
         s.name AS vendor_name,
         NULLIF(TRIM(s.gst_no), '') AS vendor_gst_no,
-        ROUND(
-          (CASE
-            WHEN NULLIF(TRIM(s.gst_no), '') IS NULL THEN o.sub_total
-            ELSE os.gross
-          END)::numeric,
-          2
-        )::text AS taxable_amount,
+        ROUND(o.sub_total::numeric, 2)::text AS taxable_amount,
         ROUND(os.commission_amount::numeric, 2)::text AS commission_amount,
         ROUND(os.tax_amount::numeric, 2)::text AS commission_tax,
         ROUND(os.tcs_amount::numeric, 2)::text AS tcs_amount,
         ROUND(os.net_payout::numeric, 2)::text AS net_payout,
         CASE
-          WHEN NULLIF(TRIM(s.gst_no), '') IS NULL AND o.sub_total::numeric > 0
+          WHEN o.sub_total::numeric > 0
             THEN ROUND((os.commission_amount::numeric / o.sub_total::numeric) * 100, 2)::text
-          WHEN NULLIF(TRIM(s.gst_no), '') IS NOT NULL AND os.gross::numeric > 0
-            THEN ROUND((os.commission_amount::numeric / os.gross::numeric) * 100, 2)::text
           ELSE '0'
         END AS commission_percentage,
         to_char(ss.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS settlement_date
@@ -394,22 +386,14 @@ export class TaxReportsService {
         o.id AS order_id,
         s.name AS vendor_name,
         NULLIF(TRIM(s.gst_no), '') AS vendor_gst_no,
-        ROUND(
-          (CASE
-            WHEN NULLIF(TRIM(s.gst_no), '') IS NULL THEN o.sub_total
-            ELSE os.gross
-          END)::numeric,
-          2
-        )::text AS taxable_amount,
+        ROUND(o.sub_total::numeric, 2)::text AS taxable_amount,
         ROUND(os.commission_amount::numeric, 2)::text AS commission_amount,
         ROUND(os.tax_amount::numeric, 2)::text AS commission_tax,
         ROUND(os.tcs_amount::numeric, 2)::text AS tcs_amount,
         ROUND(os.net_payout::numeric, 2)::text AS net_payout,
         CASE
-          WHEN NULLIF(TRIM(s.gst_no), '') IS NULL AND o.sub_total::numeric > 0
+          WHEN o.sub_total::numeric > 0
             THEN ROUND((os.commission_amount::numeric / o.sub_total::numeric) * 100, 2)::text
-          WHEN NULLIF(TRIM(s.gst_no), '') IS NOT NULL AND os.gross::numeric > 0
-            THEN ROUND((os.commission_amount::numeric / os.gross::numeric) * 100, 2)::text
           ELSE '0'
         END AS commission_percentage,
         to_char(ss.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS settlement_date
