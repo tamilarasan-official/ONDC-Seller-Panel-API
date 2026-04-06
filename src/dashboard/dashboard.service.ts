@@ -1,6 +1,6 @@
 import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { CreateDashboardDto } from './dto/create-dashboard.dto';
-import { Between, In, Repository } from 'typeorm';
+import { Between, In, Repository, SelectQueryBuilder } from 'typeorm';
 import { Store } from 'src/stores/entities/store.entity';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Order } from 'src/orders/entities/order.entity';
@@ -909,17 +909,147 @@ export class DashboardService {
     return ist.toISOString().slice(0, 10); // YYYY-MM-DD
   }
 
-  async getOverallKpiSummary(user: any, filter: { type: string, from: Date, to: Date }, orgCode?: string) {
-    const allowedRoles = [1, 2, 5];
-    const roleIds = Array.isArray(user?.roles)
-      ? user.roles.map((role: any) => typeof role === 'number' ? role : role.id)
-      : [];
+  /** Dedupe / validate positive integer store ids for overall KPI scoping. */
+  private normalizeStoreIds(storeIds?: number[]): number[] {
+    if (!storeIds?.length) return [];
+    return [
+      ...new Set(
+        storeIds
+          .map((id) => Number(id))
+          .filter((id) => Number.isInteger(id) && id > 0),
+      ),
+    ];
+  }
 
-    const hasAccess = roleIds.some((roleId: number) => allowedRoles.includes(roleId));
-
-    if (!hasAccess) {
-      throw new ForbiddenException('Only super admin or super user allow to access this dashboard');
+  /** When set, restrict order-based KPI queries to these stores (must match org + access). */
+  private scopeOrderStoreIds(
+    qb: SelectQueryBuilder<Order>,
+    scopedStoreIds: number[],
+    orderAlias = 'o',
+  ): SelectQueryBuilder<Order> {
+    if (scopedStoreIds.length) {
+      qb.andWhere(`${orderAlias}.storeId IN (:...scopedStoreIds)`, {
+        scopedStoreIds,
+      });
     }
+    return qb;
+  }
+
+  private scopeStoreEntityIds(
+    qb: SelectQueryBuilder<any>,
+    scopedStoreIds: number[],
+    alias = 's',
+  ): SelectQueryBuilder<any> {
+    if (scopedStoreIds.length) {
+      qb.andWhere(`${alias}.id IN (:...scopedStoreIds)`, { scopedStoreIds });
+    }
+    return qb;
+  }
+
+  /** True if JWT user has a super-level role (platform dashboard / org-wide where allowed). */
+  private userHasSuperRole(user: any): boolean {
+    const roleIds = Array.isArray(user?.roles)
+      ? user.roles.map((role: any) => (typeof role === 'number' ? role : role.id))
+      : [];
+    return roleIds.some((id: number) =>
+      [UserRole.SuperAdmin, UserRole.SuperUser, UserRole.SupportAdmin].includes(
+        id,
+      ),
+    );
+  }
+
+  /**
+   * Org-wide overall: super roles only.
+   * Scoped by storeIds: super (stores must belong to org) or store admin/user (subset of user.stores).
+   */
+  private async assertOverallKpiScope(
+    user: any,
+    scopedStoreIds: number[],
+    orgCode?: string,
+  ): Promise<void> {
+    const roleIds = Array.isArray(user?.roles)
+      ? user.roles.map((role: any) => (typeof role === 'number' ? role : role.id))
+      : [];
+    const isSuper = roleIds.some((id: number) =>
+      [UserRole.SuperAdmin, UserRole.SuperUser, UserRole.SupportAdmin].includes(
+        id,
+      ),
+    );
+    const isStoreStaff = roleIds.some((id: number) =>
+      [UserRole.StoreAdmin, UserRole.StoreUser].includes(id),
+    );
+
+    if (!scopedStoreIds.length) {
+      if (isStoreStaff) {
+        throw new ForbiddenException(
+          'No stores are assigned to this user; cannot load the overall dashboard.',
+        );
+      }
+      if (!isSuper) {
+        throw new ForbiddenException(
+          'Only super admin or super user allow to access this dashboard',
+        );
+      }
+      return;
+    }
+
+    if (!orgCode) {
+      throw new BadRequestException('Organization code is required');
+    }
+
+    if (isSuper) {
+      const n = await this.storeRepository.count({
+        where: { organization_code: orgCode, id: In(scopedStoreIds) },
+      });
+      if (n !== scopedStoreIds.length) {
+        throw new ForbiddenException(
+          'One or more stores are not part of this organization',
+        );
+      }
+      return;
+    }
+
+    if (isStoreStaff) {
+      const userStoreIds = Array.isArray(user?.stores)
+        ? user.stores.map((s: any) => (typeof s === 'number' ? s : s.id))
+        : [];
+      if (
+        !scopedStoreIds.every((id) => userStoreIds.includes(id))
+      ) {
+        throw new ForbiddenException(
+          'You do not have access to one or more requested stores',
+        );
+      }
+      const n = await this.storeRepository.count({
+        where: { organization_code: orgCode, id: In(scopedStoreIds) },
+      });
+      if (n !== scopedStoreIds.length) {
+        throw new ForbiddenException(
+          'One or more stores are not part of this organization',
+        );
+      }
+      return;
+    }
+
+    throw new ForbiddenException(
+      'Only super admin or super user allow to access this dashboard',
+    );
+  }
+
+  /**
+   * Net revenue basis is derived from {@link userHasSuperRole} (not from the client):
+   * - Super: platform take (commission + platform fees).
+   * - Store staff: store settlement (GMV − commission − commission GST), same idea as getStoreKpiSummary.
+   */
+  async getOverallKpiSummary(
+    user: any,
+    filter: { type: string; from: Date; to: Date },
+    orgCode?: string,
+    storeIds?: number[],
+  ) {
+    const viewerIsSuper = this.userHasSuperRole(user);
+    const scopedStoreIds = this.normalizeStoreIds(storeIds);
+    await this.assertOverallKpiScope(user, scopedStoreIds, orgCode);
 
     const { start, end } = await this.getDateRange(filter);
     const { start: prevStart, end: prevEnd } = this.getPreviousRange(start, end);
@@ -935,7 +1065,7 @@ export class DashboardService {
     //   buyer_not_enabled (must have at least one active product to be counted).
     // LEFT JOIN distinct order storeIds: determines active_with/without_orders without correlated subqueries.
     // COUNT(DISTINCT CASE WHEN) deduplicates store rows expanded by the product join.
-    const storeCardRaw = await this.storeRepository
+    const storeCardQb = this.storeRepository
       .createQueryBuilder('s')
       .leftJoin('s.config', 'config')
       .leftJoin('s.products', 'p')
@@ -944,7 +1074,13 @@ export class DashboardService {
         'has_orders',
         'has_orders."storeId" = s.id',
       )
-      .where('s.organization_code = :orgCode', { orgCode })
+      .where('s.organization_code = :orgCode', { orgCode });
+    if (scopedStoreIds.length) {
+      storeCardQb.andWhere('s.id IN (:...scopedStoreIds)', {
+        scopedStoreIds,
+      });
+    }
+    const storeCardRaw = await storeCardQb
       .select('COUNT(DISTINCT s.id)', 'total_stores')
       .addSelect(`COUNT(DISTINCT CASE WHEN s.status = 'pending' THEN s.id END)`, 'pending_stores')
       .addSelect(`COUNT(DISTINCT CASE WHEN s.status = 'active' THEN s.id END)`, 'active_stores')
@@ -976,13 +1112,16 @@ export class DashboardService {
       )
       .getRawOne();
 
-    const orderStats = await this.orderRepository
-      .createQueryBuilder('o')
-      .leftJoin('o.order_items', 'oi')
-      .leftJoin('o.store', 's')
-      .where('o.created_at BETWEEN :start AND :end', { start, end })
-      .andWhere("o.status IN ('completed')")
-      .andWhere('s.organization_code = :orgCode', { orgCode })
+    const orderStats = await this.scopeOrderStoreIds(
+      this.orderRepository
+        .createQueryBuilder('o')
+        .leftJoin('o.order_items', 'oi')
+        .leftJoin('o.store', 's')
+        .where('o.created_at BETWEEN :start AND :end', { start, end })
+        .andWhere("o.status IN ('completed')")
+        .andWhere('s.organization_code = :orgCode', { orgCode }),
+      scopedStoreIds,
+    )
       .select([
         // GMV = merchandise value (item price + item GST) for billed items only
         // Platform owns delivery, so shipping_charge tracked separately
@@ -995,13 +1134,16 @@ export class DashboardService {
       ])
       .getRawOne();
 
-    const prevOrderStats = await this.orderRepository
-      .createQueryBuilder('o')
-      .leftJoin('o.order_items', 'oi')
-      .leftJoin('o.store', 's')
-      .where('o.created_at BETWEEN :start AND :end', { start: prevStart, end: prevEnd })
-      .andWhere("o.status IN ('completed')")
-      .andWhere('s.organization_code = :orgCode', { orgCode })
+    const prevOrderStats = await this.scopeOrderStoreIds(
+      this.orderRepository
+        .createQueryBuilder('o')
+        .leftJoin('o.order_items', 'oi')
+        .leftJoin('o.store', 's')
+        .where('o.created_at BETWEEN :start AND :end', { start: prevStart, end: prevEnd })
+        .andWhere("o.status IN ('completed')")
+        .andWhere('s.organization_code = :orgCode', { orgCode }),
+      scopedStoreIds,
+    )
       .select([
         // Same GMV formula: merchandise value (items + GST) for billed items only, no shipping
         'COALESCE(SUM((oi.total_price + oi.gst_price) * (oi.billed_quantity / NULLIF(oi.quantity, 0))), 0) AS total_gmv',
@@ -1011,14 +1153,17 @@ export class DashboardService {
       ])
       .getRawOne();
 
-    const commissionStats = await this.orderRepository
-      .createQueryBuilder('o')
-      .leftJoin('o.order_items', 'oi')
-      .leftJoin('o.store', 's')
-      .leftJoin('s.config', 'sc')
-      .where('o.created_at BETWEEN :start AND :end', { start, end })
-      .andWhere("o.status IN ('completed')")
-      .andWhere('s.organization_code = :orgCode', { orgCode })
+    const commissionStats = await this.scopeOrderStoreIds(
+      this.orderRepository
+        .createQueryBuilder('o')
+        .leftJoin('o.order_items', 'oi')
+        .leftJoin('o.store', 's')
+        .leftJoin('s.config', 'sc')
+        .where('o.created_at BETWEEN :start AND :end', { start, end })
+        .andWhere("o.status IN ('completed')")
+        .andWhere('s.organization_code = :orgCode', { orgCode }),
+      scopedStoreIds,
+    )
       .select([
         // Commission calculated on GMV (merchandise value) with billed quantity weighting
         // Exclude delivery (platform-owned) and tips (go to delivery riders)
@@ -1026,48 +1171,67 @@ export class DashboardService {
       ])
       .getRawOne();
 
-    const prevCommissionStats = await this.orderRepository
-      .createQueryBuilder('o')
-      .leftJoin('o.order_items', 'oi')
-      .leftJoin('o.store', 's')
-      .leftJoin('s.config', 'sc')
-      .where('o.created_at BETWEEN :start AND :end', { start: prevStart, end: prevEnd })
-      .andWhere("o.status IN ('completed')")
-      .andWhere('s.organization_code = :orgCode', { orgCode })
+    const prevCommissionStats = await this.scopeOrderStoreIds(
+      this.orderRepository
+        .createQueryBuilder('o')
+        .leftJoin('o.order_items', 'oi')
+        .leftJoin('o.store', 's')
+        .leftJoin('s.config', 'sc')
+        .where('o.created_at BETWEEN :start AND :end', { start: prevStart, end: prevEnd })
+        .andWhere("o.status IN ('completed')")
+        .andWhere('s.organization_code = :orgCode', { orgCode }),
+      scopedStoreIds,
+    )
       .select([
         // Commission on previous period GMV for trend comparison
         'COALESCE(SUM((((oi.total_price + oi.gst_price) * (oi.billed_quantity / NULLIF(oi.quantity, 0))) * sc.order_commission_percentage) / 100), 0) AS total_commission'
       ])
       .getRawOne();
 
-    const platformFeeStats = await this.orderRepository
-      .createQueryBuilder('o')
-      .leftJoin('o.store', 's')
-      .where('o.created_at BETWEEN :start AND :end', { start, end })
-      .andWhere("o.status IN ('completed')")
-      .andWhere('s.organization_code = :orgCode', { orgCode })
-      .select([
-        // Platform fees: direct charge + tax on charge + tax on delivery
-        'COALESCE(SUM(o.platform_fee + COALESCE(o.platform_fee_tax, 0) + COALESCE(o.delivery_fee_tax, 0)), 0) AS total_platform_fees'
-      ])
-      .getRawOne();
+    let platformFees = 0;
+    let prevPlatformFees = 0;
+    if (viewerIsSuper) {
+      const platformFeeStats = await this.scopeOrderStoreIds(
+        this.orderRepository
+          .createQueryBuilder('o')
+          .leftJoin('o.store', 's')
+          .where('o.created_at BETWEEN :start AND :end', { start, end })
+          .andWhere("o.status IN ('completed')")
+          .andWhere('s.organization_code = :orgCode', { orgCode }),
+        scopedStoreIds,
+      )
+        .select([
+          // Platform fees: direct charge + tax on charge + tax on delivery
+          'COALESCE(SUM(o.platform_fee + COALESCE(o.platform_fee_tax, 0) + COALESCE(o.delivery_fee_tax, 0)), 0) AS total_platform_fees'
+        ])
+        .getRawOne();
 
-    const prevPlatformFeeStats = await this.orderRepository
-      .createQueryBuilder('o')
-      .leftJoin('o.store', 's')
-      .where('o.created_at BETWEEN :start AND :end', { start: prevStart, end: prevEnd })
-      .andWhere("o.status IN ('completed')")
-      .andWhere('s.organization_code = :orgCode', { orgCode })
-      .select([
-        'COALESCE(SUM(o.platform_fee + COALESCE(o.platform_fee_tax, 0) + COALESCE(o.delivery_fee_tax, 0)), 0) AS total_platform_fees'
-      ])
-      .getRawOne();
+      const prevPlatformFeeStats = await this.scopeOrderStoreIds(
+        this.orderRepository
+          .createQueryBuilder('o')
+          .leftJoin('o.store', 's')
+          .where('o.created_at BETWEEN :start AND :end', { start: prevStart, end: prevEnd })
+          .andWhere("o.status IN ('completed')")
+          .andWhere('s.organization_code = :orgCode', { orgCode }),
+        scopedStoreIds,
+      )
+        .select([
+          'COALESCE(SUM(o.platform_fee + COALESCE(o.platform_fee_tax, 0) + COALESCE(o.delivery_fee_tax, 0)), 0) AS total_platform_fees'
+        ])
+        .getRawOne();
 
-    const orderStatusStats = await this.orderRepository
-      .createQueryBuilder('o')
-      .leftJoin('o.store', 's')
-      .where('o.created_at BETWEEN :start AND :end', { start, end })
-      .andWhere('s.organization_code = :orgCode', { orgCode })
+      platformFees = Number(platformFeeStats?.total_platform_fees || 0);
+      prevPlatformFees = Number(prevPlatformFeeStats?.total_platform_fees || 0);
+    }
+
+    const orderStatusStats = await this.scopeOrderStoreIds(
+      this.orderRepository
+        .createQueryBuilder('o')
+        .leftJoin('o.store', 's')
+        .where('o.created_at BETWEEN :start AND :end', { start, end })
+        .andWhere('s.organization_code = :orgCode', { orgCode }),
+      scopedStoreIds,
+    )
       .select([
         "SUM(CASE WHEN o.status = 'pending' THEN 1 ELSE 0 END) AS new_orders",
         "SUM(CASE WHEN o.status NOT IN ('pending', 'completed', 'cancelled') THEN 1 ELSE 0 END) AS inprogress_orders",
@@ -1090,32 +1254,36 @@ export class DashboardService {
     const prevCommission = Number(prevCommissionStats?.total_commission || 0);
 
     const commissionGST = commission * 0.18;
-    const platformFees = Number(platformFeeStats?.total_platform_fees || 0);
-    const prevPlatformFees = Number(prevPlatformFeeStats?.total_platform_fees || 0);
     const discountsBorne = 0;
 
     const takeRate = gmv ? (commission / gmv) * 100 : 0;
-    // Platform aggregator revenue: commission + platform fees - discounts
-    // (Commission GST excluded as it's a pass-through tax owed to government)
-    const netRevenue =
-      commission +
-      platformFees -
-      discountsBorne;
-
     const prevCommissionGST = prevCommission * 0.18;
-    // Previous period platform aggregator revenue for trend comparison
-    const prevNetRevenue =
-      prevCommission +
-      prevPlatformFees -
-      discountsBorne;
 
-    const top_seller_gmv = await this.orderRepository
-      .createQueryBuilder('o')
-      .leftJoin('o.order_items', 'oi')
-      .leftJoin('o.store', 's')
-      .where('o.created_at BETWEEN :start AND :end', { start, end })
-      .andWhere("o.status IN ('completed')")
-      .andWhere('s.organization_code = :orgCode', { orgCode })
+    let netRevenue: number;
+    let prevNetRevenue: number;
+
+    if (viewerIsSuper) {
+      // Platform aggregator revenue: commission + platform fees - discounts
+      // (Commission GST excluded as it's a pass-through tax owed to government)
+      netRevenue = commission + platformFees - discountsBorne;
+      prevNetRevenue = prevCommission + prevPlatformFees - discountsBorne;
+    } else {
+      // Store settlement: GMV - commission - commission GST (aligned with getStoreKpiSummary)
+      netRevenue = gmv - commission - commissionGST - discountsBorne;
+      prevNetRevenue =
+        prevGmv - prevCommission - prevCommissionGST - discountsBorne;
+    }
+
+    const top_seller_gmv = await this.scopeOrderStoreIds(
+      this.orderRepository
+        .createQueryBuilder('o')
+        .leftJoin('o.order_items', 'oi')
+        .leftJoin('o.store', 's')
+        .where('o.created_at BETWEEN :start AND :end', { start, end })
+        .andWhere("o.status IN ('completed')")
+        .andWhere('s.organization_code = :orgCode', { orgCode }),
+      scopedStoreIds,
+    )
       .select('s.id', 'store_id')
       .addSelect('s.name', 'store_name')
       .addSelect(
@@ -1128,12 +1296,15 @@ export class DashboardService {
       .limit(5)
       .getRawMany();
 
-    const top_seller_order_count = await this.orderRepository
-      .createQueryBuilder('o')
-      .leftJoin('o.store', 's')
-      .where('o.created_at BETWEEN :start AND :end', { start, end })
-      .andWhere("o.status IN ('completed')")
-      .andWhere('s.organization_code = :orgCode', { orgCode })
+    const top_seller_order_count = await this.scopeOrderStoreIds(
+      this.orderRepository
+        .createQueryBuilder('o')
+        .leftJoin('o.store', 's')
+        .where('o.created_at BETWEEN :start AND :end', { start, end })
+        .andWhere("o.status IN ('completed')")
+        .andWhere('s.organization_code = :orgCode', { orgCode }),
+      scopedStoreIds,
+    )
       .select('s.id', 'store_id')
       .addSelect('s.name', 'store_name')
       .addSelect('COUNT(o.id)', 'total_orders')
@@ -1142,12 +1313,15 @@ export class DashboardService {
       .limit(5)
       .getRawMany();
 
-    const high_cancel = await this.orderRepository
-      .createQueryBuilder('o')
-      .innerJoin('o.store', 's')
-      .select('s.id', 'store_id')
-      .where('s.organization_code = :orgCode', { orgCode })
-      .andWhere('o.created_at BETWEEN :start AND :end', { start, end })
+    const high_cancel = await this.scopeOrderStoreIds(
+      this.orderRepository
+        .createQueryBuilder('o')
+        .innerJoin('o.store', 's')
+        .select('s.id', 'store_id')
+        .where('s.organization_code = :orgCode', { orgCode })
+        .andWhere('o.created_at BETWEEN :start AND :end', { start, end }),
+      scopedStoreIds,
+    )
       .addSelect('s.name', 'store_name')
       .addSelect(`SUM(CASE WHEN o.status = 'cancelled' THEN 1 ELSE 0 END)`, 'cancelled')
       .addSelect('COUNT(o.id)', 'total')
@@ -1159,12 +1333,15 @@ export class DashboardService {
       .limit(5)
       .getRawMany();
 
-    const low_fulfill = await this.orderRepository
-      .createQueryBuilder('o')
-      .innerJoin('o.store', 's')
-      .select('s.id', 'store_id')
-      .where('s.organization_code = :orgCode', { orgCode })
-      .andWhere('o.created_at BETWEEN :start AND :end', { start, end })
+    const low_fulfill = await this.scopeOrderStoreIds(
+      this.orderRepository
+        .createQueryBuilder('o')
+        .innerJoin('o.store', 's')
+        .select('s.id', 'store_id')
+        .where('s.organization_code = :orgCode', { orgCode })
+        .andWhere('o.created_at BETWEEN :start AND :end', { start, end }),
+      scopedStoreIds,
+    )
       .addSelect('s.name', 'store_name')
       .addSelect(`SUM(CASE WHEN o.status = 'completed' THEN 1 ELSE 0 END)`, 'delivered')
       .addSelect('COUNT(o.id)', 'total')
@@ -1178,7 +1355,7 @@ export class DashboardService {
 
     // Compare selected period with previous equivalent period based on filter type
     // (today/this_week/this_month/selection). This keeps declining_trend aligned with OverallKPI filter.
-    const declining_trend = await this.orderRepository.query(`
+    const decliningTrendSql = `
   SELECT
     s.id as store_id,
     s.name as store_name,
@@ -1190,39 +1367,51 @@ export class DashboardService {
   WHERE s.organization_code = $1
     AND o.status = 'completed'
     AND o.created_at BETWEEN $4 AND $3
+    ${scopedStoreIds.length ? 'AND o."storeId" = ANY($6::int[])' : ''}
   GROUP BY s.id, s.name
   HAVING SUM(CASE WHEN o.created_at BETWEEN $2 AND $3 THEN (oi.total_price + oi.gst_price) * (oi.billed_quantity / NULLIF(oi.quantity, 0)) ELSE 0 END)
         < SUM(CASE WHEN o.created_at BETWEEN $4 AND $5 THEN (oi.total_price + oi.gst_price) * (oi.billed_quantity / NULLIF(oi.quantity, 0)) ELSE 0 END)
-  ORDER BY gmv_current_period ASC;
-`, [orgCode, start, end, prevStart, prevEnd]);
+  ORDER BY gmv_current_period ASC`;
+    const declining_trend = await this.orderRepository.query(
+      decliningTrendSql,
+      scopedStoreIds.length
+        ? [orgCode, start, end, prevStart, prevEnd, scopedStoreIds]
+        : [orgCode, start, end, prevStart, prevEnd],
+    );
 
-    const profitability = await this.orderRepository
-      .createQueryBuilder('o')
-      .innerJoin('o.order_items', 'oi')
-      .innerJoin('o.store', 's')
-      .innerJoin(Product, 'p', 'p.id = oi.product_id')
-      .select('p.id', 'product_id')
-      .addSelect('p.name', 'product_name')
-      // Weight by fulfilled quantity to exclude cancelled/returned items from product GMV
-      .addSelect('COALESCE(SUM((oi.total_price + oi.gst_price) * (oi.billed_quantity / NULLIF(oi.quantity, 0))), 0)', 'gmv')
-      .where("o.status = 'completed'")
-      .andWhere('s.organization_code = :orgCode', { orgCode })
-      .andWhere('o.created_at BETWEEN :start AND :end', { start, end })
+    const profitability = await this.scopeOrderStoreIds(
+      this.orderRepository
+        .createQueryBuilder('o')
+        .innerJoin('o.order_items', 'oi')
+        .innerJoin('o.store', 's')
+        .innerJoin(Product, 'p', 'p.id = oi.product_id')
+        .select('p.id', 'product_id')
+        .addSelect('p.name', 'product_name')
+        // Weight by fulfilled quantity to exclude cancelled/returned items from product GMV
+        .addSelect('COALESCE(SUM((oi.total_price + oi.gst_price) * (oi.billed_quantity / NULLIF(oi.quantity, 0))), 0)', 'gmv')
+        .where("o.status = 'completed'")
+        .andWhere('s.organization_code = :orgCode', { orgCode })
+        .andWhere('o.created_at BETWEEN :start AND :end', { start, end }),
+      scopedStoreIds,
+    )
       .groupBy('p.id')
       .addGroupBy('p.name')
       .orderBy('gmv', 'DESC')
       .limit(5)
       .getRawMany();
 
-    const top_categories = await this.orderRepository
-      .createQueryBuilder('o')
-      .leftJoin('o.store', 's')
-      .innerJoin('o.order_items', 'oi')
-      .innerJoin(Product, 'p', 'p.id = oi.product_id')
-      .innerJoin('p.category', 'c')
-      .where('s.organization_code = :orgCode', { orgCode })
-      .andWhere("o.status = 'completed'")
-      .andWhere('o.created_at BETWEEN :start AND :end', { start, end })
+    const top_categories = await this.scopeOrderStoreIds(
+      this.orderRepository
+        .createQueryBuilder('o')
+        .leftJoin('o.store', 's')
+        .innerJoin('o.order_items', 'oi')
+        .innerJoin(Product, 'p', 'p.id = oi.product_id')
+        .innerJoin('p.category', 'c')
+        .where('s.organization_code = :orgCode', { orgCode })
+        .andWhere("o.status = 'completed'")
+        .andWhere('o.created_at BETWEEN :start AND :end', { start, end }),
+      scopedStoreIds,
+    )
       .select('c.id', 'category_id')
       .addSelect('c.name', 'category_name')
       // Weight by fulfilled quantity to exclude cancelled/returned items from category GMV
@@ -1232,13 +1421,16 @@ export class DashboardService {
       .limit(5)
       .getRawMany();
 
-    const cancel_order_rate = await this.orderRepository
-      .createQueryBuilder('o')
-      .leftJoin('o.store', 's')
-      .innerJoin('o.order_items', 'oi')
-      .innerJoin(Product, 'p', 'p.id = oi.product_id')
-      .where('s.organization_code = :orgCode', { orgCode })
-      .andWhere('o.created_at BETWEEN :start AND :end', { start, end })
+    const cancel_order_rate = await this.scopeOrderStoreIds(
+      this.orderRepository
+        .createQueryBuilder('o')
+        .leftJoin('o.store', 's')
+        .innerJoin('o.order_items', 'oi')
+        .innerJoin(Product, 'p', 'p.id = oi.product_id')
+        .where('s.organization_code = :orgCode', { orgCode })
+        .andWhere('o.created_at BETWEEN :start AND :end', { start, end }),
+      scopedStoreIds,
+    )
       .select('p.id', 'product_id')
       .addSelect('p.name', 'product_name')
       .addSelect(`SUM(CASE WHEN o.status='cancelled' THEN 1 ELSE 0 END)`, 'cancelled')
@@ -1252,13 +1444,16 @@ export class DashboardService {
       .orderBy('cancel_rate', 'DESC')
       .getRawMany();
 
-    const item_return_rate = await this.orderRepository
-      .createQueryBuilder('o')
-      .leftJoin('o.store', 's')
-      .innerJoin('o.order_items', 'oi')
-      .innerJoin(Product, 'p', 'p.id = oi.product_id')
-      .where('s.organization_code = :orgCode', { orgCode })
-      .andWhere('o.created_at BETWEEN :start AND :end', { start, end })
+    const item_return_rate = await this.scopeOrderStoreIds(
+      this.orderRepository
+        .createQueryBuilder('o')
+        .leftJoin('o.store', 's')
+        .innerJoin('o.order_items', 'oi')
+        .innerJoin(Product, 'p', 'p.id = oi.product_id')
+        .where('s.organization_code = :orgCode', { orgCode })
+        .andWhere('o.created_at BETWEEN :start AND :end', { start, end }),
+      scopedStoreIds,
+    )
       .select('p.id', 'product_id')
       .addSelect('p.name', 'product_name')
       .addSelect('SUM(oi.returned_quantity)', 'returned')
@@ -1272,24 +1467,30 @@ export class DashboardService {
       .limit(5)
       .getRawMany();
 
-    const productOverviewRaw = await this.productRepository
-      .createQueryBuilder('p')
-      .leftJoin('p.store', 's')
-      .innerJoin('s.config', 'config')
-      .where('s.organization_code = :orgCode', { orgCode })
-      .andWhere('s.status = :storeStatus', { storeStatus: 'active' })
-      .andWhere('config.is_ondc_enabled = :isOndcEnabled', { isOndcEnabled: true })
+    const productOverviewRaw = await this.scopeStoreEntityIds(
+      this.productRepository
+        .createQueryBuilder('p')
+        .leftJoin('p.store', 's')
+        .innerJoin('s.config', 'config')
+        .where('s.organization_code = :orgCode', { orgCode })
+        .andWhere('s.status = :storeStatus', { storeStatus: 'active' })
+        .andWhere('config.is_ondc_enabled = :isOndcEnabled', { isOndcEnabled: true }),
+      scopedStoreIds,
+    )
       .select('COUNT(p.id)', 'total_products')
       .addSelect(`COUNT(CASE WHEN p.status = true THEN 1 END)`, 'active_products')
       .addSelect(`COUNT(CASE WHEN p.status = false THEN 1 END)`, 'inactive_products')
       .getRawOne();
 
-    const orderedProductsRaw = await this.orderRepository
-      .createQueryBuilder('o')
-      .leftJoin('o.order_items', 'oi')
-      .leftJoin('o.store', 's')
-      .where('s.organization_code = :orgCode', { orgCode })
-      .andWhere("o.status IN ('completed')")
+    const orderedProductsRaw = await this.scopeOrderStoreIds(
+      this.orderRepository
+        .createQueryBuilder('o')
+        .leftJoin('o.order_items', 'oi')
+        .leftJoin('o.store', 's')
+        .where('s.organization_code = :orgCode', { orgCode })
+        .andWhere("o.status IN ('completed')"),
+      scopedStoreIds,
+    )
       .select('COUNT(DISTINCT oi.product_id)', 'ordered_products')
       .getRawOne();
 
@@ -1312,7 +1513,14 @@ export class DashboardService {
       .where('al.type = :auditType', { auditType: 'order' })
       .andWhere('al.status = :auditStatus', { auditStatus: 'billed' })
       .andWhere('al.created_at BETWEEN :start AND :end', { start, end })
-      .andWhere('accepted_store.organization_code = :orgCode', { orgCode })
+      .andWhere('accepted_store.organization_code = :orgCode', { orgCode });
+    if (scopedStoreIds.length) {
+      orderAcceptanceBaseQb.andWhere(
+        'accepted_store.id IN (:...scopedStoreIds)',
+        { scopedStoreIds },
+      );
+    }
+    orderAcceptanceBaseQb
       .select('accepted_order.id', 'order_id')
       .addSelect(
         'MAX(CASE WHEN r.id IN (:...superAdminRoleIds) THEN 1 ELSE 0 END)',
@@ -1344,12 +1552,15 @@ export class DashboardService {
       .getRawOne();
 
     // Customer repeat rate metrics: NEW vs RETURNING customers in the selected period
-    const customerMetricsBaseQb = this.orderRepository
-      .createQueryBuilder('o')
-      .innerJoin('o.customer', 'c')
-      .innerJoin('o.store', 's')
-      .where('s.organization_code = :orgCode', { orgCode })
-      .andWhere('o.created_at BETWEEN :start AND :end', { start, end })
+    const customerMetricsBaseQb = this.scopeOrderStoreIds(
+      this.orderRepository
+        .createQueryBuilder('o')
+        .innerJoin('o.customer', 'c')
+        .innerJoin('o.store', 's')
+        .where('s.organization_code = :orgCode', { orgCode })
+        .andWhere('o.created_at BETWEEN :start AND :end', { start, end }),
+      scopedStoreIds,
+    )
       .select('c.id', 'customer_id')
       .addSelect(
         '(MIN(o.created_at) >= :start)::boolean',
@@ -1379,28 +1590,32 @@ export class DashboardService {
 
     // Order preparation SLA metrics: Time from order creation to invoice 'packed' status
     // Agreed SLA from invoice.preparation_time (ISO 8601 Duration), actual time from order creation to packed audit event
-    const prepTimeSlaBaseQb = this.orderRepository
-      .createQueryBuilder('order')
-      .innerJoin('order.store', 'store')
-      .leftJoin('order.invoices', 'invoice', 'invoice.type = :invoiceType', { invoiceType: 'bill' })
-      .leftJoin(
-        (subquery) => {
-          return subquery
-            .select('MIN(audit.created_at)', 'first_packed_at')
-            .addSelect('audit.invoice_id', 'invoice_id')
-            .from(AuditLog, 'audit')
-            .where('audit.type = :auditType', { auditType: 'invoice' })
-            .andWhere('audit.status = :packedStatus', { packedStatus: 'packed' })
-            .groupBy('audit.invoice_id');
-        },
-        'first_packed',
-        'first_packed.invoice_id = invoice.id'
-      )
-      .where('store.organization_code = :orgCode', { orgCode })
-      .andWhere('order.created_at BETWEEN :start AND :end', { start, end })
-      .andWhere('invoice.id IS NOT NULL')
-      .andWhere('invoice.preparation_time IS NOT NULL')
-      .andWhere('first_packed.first_packed_at IS NOT NULL')
+    const prepTimeSlaBaseQb = this.scopeOrderStoreIds(
+      this.orderRepository
+        .createQueryBuilder('order')
+        .innerJoin('order.store', 'store')
+        .leftJoin('order.invoices', 'invoice', 'invoice.type = :invoiceType', { invoiceType: 'bill' })
+        .leftJoin(
+          (subquery) => {
+            return subquery
+              .select('MIN(audit.created_at)', 'first_packed_at')
+              .addSelect('audit.invoice_id', 'invoice_id')
+              .from(AuditLog, 'audit')
+              .where('audit.type = :auditType', { auditType: 'invoice' })
+              .andWhere('audit.status = :packedStatus', { packedStatus: 'packed' })
+              .groupBy('audit.invoice_id');
+          },
+          'first_packed',
+          'first_packed.invoice_id = invoice.id'
+        )
+        .where('store.organization_code = :orgCode', { orgCode })
+        .andWhere('order.created_at BETWEEN :start AND :end', { start, end })
+        .andWhere('invoice.id IS NOT NULL')
+        .andWhere('invoice.preparation_time IS NOT NULL')
+        .andWhere('first_packed.first_packed_at IS NOT NULL'),
+      scopedStoreIds,
+      'order',
+    )
       .select('order.id', 'order_id')
       .addSelect('invoice.preparation_time', 'agreed_sla_duration')
       .addSelect(
@@ -1437,6 +1652,15 @@ export class DashboardService {
 
     return {
       filter: filterInfo,
+      meta: {
+        scoped_store_ids:
+          scopedStoreIds.length > 0 ? scopedStoreIds : null,
+        net_revenue_basis: viewerIsSuper ? 'platform' : 'store_settlement',
+        scope:
+          viewerIsSuper && scopedStoreIds.length === 0
+            ? 'organization'
+            : 'stores',
+      },
       store_cards: {
         total_stores: Number(storeCardRaw?.total_stores ?? 0),
         pending_stores: Number(storeCardRaw?.pending_stores ?? 0),
