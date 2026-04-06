@@ -286,6 +286,8 @@ export class DtoFactory {
   }
 
   static orderListDto(order: Order): OrderListResponseDto {
+    const billInvoice =
+      order.invoices?.find((inv) => inv.type === 'bill') ?? order.invoices?.[0];
     return {
       id: order.id,
       order_code: order.order_code,
@@ -343,6 +345,8 @@ export class DtoFactory {
             : null,
         }
         : undefined,
+      pickup_code: billInvoice?.pickup_code ?? null,
+      delivery_code: billInvoice?.delivery_code ?? null,
     };
   }
 
