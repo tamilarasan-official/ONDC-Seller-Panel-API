@@ -1440,7 +1440,7 @@ export class InvoicesService {
       throw new BadRequestException('Organization code is required');
     }
 
-    query.andWhere('store.organization_code = :organizationCode', {
+    query.andWhere('LOWER(store.organization_code) = LOWER(:organizationCode)', {
       organizationCode,
     });
 

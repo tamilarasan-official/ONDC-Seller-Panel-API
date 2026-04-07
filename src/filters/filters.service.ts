@@ -85,6 +85,8 @@ export class FiltersService {
           filter,
           filter.type,
           filter.store_id,
+          filter.group,
+          false,
           orgCode
         );
 
