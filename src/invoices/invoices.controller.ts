@@ -90,17 +90,49 @@ export class InvoicesController {
 
   @Get()
   findAll(
-    @Query('page') page: number,
-    @Query('limit') limit: number,
+    @Query('page') page: number | string,
+    @Query('limit') limit: number | string,
     @Query('type') type: string = 'bill',
-    @Query('store_id') store_id: number,
+    @Query('store_id') store_id: number | string,
     @Query('group') group: string,
-    @Query('isPacked') isPacked: boolean,
+    @Query('isPacked') isPacked: boolean | string,
     @Query() filters,
     @Req() req,
   ) {
-    const orgCode = req.headers['org-code'] || '';
-    return this.invoicesService.findAll(page, limit, filters, type, store_id, group, isPacked, orgCode);
+    const orgCodeHeader = req.headers['org-code'];
+    const orgCode = Array.isArray(orgCodeHeader)
+      ? orgCodeHeader[0]
+      : orgCodeHeader || '';
+    const parsedPage =
+      page === undefined || page === null || page === ''
+        ? undefined
+        : Number(page);
+    const parsedLimit =
+      limit === undefined || limit === null || limit === ''
+        ? undefined
+        : Number(limit);
+    const parsedStoreId =
+      store_id === undefined || store_id === null || store_id === ''
+        ? undefined
+        : Number(store_id);
+    const parsedIsPacked =
+      typeof isPacked === 'string'
+        ? isPacked.toLowerCase() === 'true'
+          ? true
+          : isPacked.toLowerCase() === 'false'
+            ? false
+            : undefined
+        : isPacked;
+    return this.invoicesService.findAll(
+      parsedPage,
+      parsedLimit,
+      filters,
+      type,
+      parsedStoreId,
+      group,
+      parsedIsPacked,
+      orgCode,
+    );
   }
 
   @Get(':id')
