@@ -288,6 +288,12 @@ export class AuthService {
             roles: user.roles,
             stores: user.stores,
           }),
+          refresh_token: generateRefreshToken({
+            id: user.id,
+            email: user.email,
+            roles: user.roles,
+            stores: user.stores,
+          }),
         });
       }
     } catch {

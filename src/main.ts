@@ -6,6 +6,11 @@ import { AppModule } from './app.module';
 import { ClassSerializerInterceptor, ValidationPipe, Logger } from '@nestjs/common';
 import helmet from 'helmet';
 import { JwtAuthGuard } from './auth/jwt-auth.guard';
+import {
+  describeAppRole,
+  isAppRoleWorkerOnly,
+  normalizeAppRole,
+} from './shared/utils/app-role.util';
 
 async function bootstrap() {
   const logger = new Logger('Bootstrap');
@@ -60,10 +65,26 @@ async function bootstrap() {
     credentials: true,
   });
 
+  const appRole = normalizeAppRole(process.env.APP_ROLE);
+  if (isAppRoleWorkerOnly(appRole)) {
+    await app.init();
+    logger.log(
+      `APP_ROLE=${appRole}: ${describeAppRole(appRole)}. HTTP not started.`,
+    );
+    logger.log(
+      'Outbound sync BullMQ consumer runs unless OUTBOUND_SYNC_ENABLED=false.',
+    );
+    logger.log(`Environment: ${process.env.NODE_ENV || 'development'}`);
+    return;
+  }
+
   const port = process.env.PORT ?? 3000;
   await app.listen(port);
-  
+
   logger.log(`Application is running on: http://localhost:${port}`);
+  logger.log(
+    `APP_ROLE=${appRole}: ${describeAppRole(appRole)}. Nest crons (settlements, store webhooks, state) are active.`,
+  );
   logger.log(`Environment: ${process.env.NODE_ENV || 'development'}`);
 }
 bootstrap();

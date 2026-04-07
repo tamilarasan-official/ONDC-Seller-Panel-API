@@ -1,6 +1,13 @@
 import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { ResponseDto } from 'src/shared/response.dto';
+import { OutboundSyncQueueService } from 'src/outbound-sync/outbound-sync.queue.service';
+import { NotificationDeliveryQueueService } from 'src/notification-delivery/notification-delivery.queue.service';
+import {
+  appRoleRunsOutboundConsumer,
+  describeAppRole,
+  normalizeAppRole,
+} from 'src/shared/utils/app-role.util';
 
 export interface PoolStats {
   total?: number;
@@ -13,9 +20,32 @@ export interface DbHealthResult {
   pool?: PoolStats | null;
 }
 
+export interface OutboundSyncHealthResult {
+  app_role: string;
+  /** Whether this role is expected to run the outbound BullMQ consumer. */
+  outbound_consumer_expected: boolean;
+  app_role_description: string;
+  snapshot: Awaited<
+    ReturnType<OutboundSyncQueueService['getOperationsSnapshot']>
+  >;
+}
+
+export interface NotificationDeliveryHealthResult {
+  app_role: string;
+  notification_consumer_expected: boolean;
+  app_role_description: string;
+  snapshot: Awaited<
+    ReturnType<NotificationDeliveryQueueService['getOutboxSnapshot']>
+  >;
+}
+
 @Injectable()
 export class HealthService {
-  constructor(private readonly dataSource: DataSource) {}
+  constructor(
+    private readonly dataSource: DataSource,
+    private readonly outboundSyncQueueService: OutboundSyncQueueService,
+    private readonly notificationDeliveryQueueService: NotificationDeliveryQueueService,
+  ) {}
 
   async checkDatabase(): Promise<DbHealthResult> {
     const start = process.hrtime.bigint();
@@ -68,6 +98,30 @@ export class HealthService {
       return value;
     }
     return undefined;
+  }
+
+  async checkOutboundSync(): Promise<OutboundSyncHealthResult> {
+    const snapshot =
+      await this.outboundSyncQueueService.getOperationsSnapshot();
+    const app_role = normalizeAppRole(process.env.APP_ROLE);
+    return {
+      app_role,
+      outbound_consumer_expected: appRoleRunsOutboundConsumer(app_role),
+      app_role_description: describeAppRole(app_role),
+      snapshot,
+    };
+  }
+
+  async checkNotificationDelivery(): Promise<NotificationDeliveryHealthResult> {
+    const snapshot =
+      await this.notificationDeliveryQueueService.getOutboxSnapshot();
+    const app_role = normalizeAppRole(process.env.APP_ROLE);
+    return {
+      app_role,
+      notification_consumer_expected: appRoleRunsOutboundConsumer(app_role),
+      app_role_description: describeAppRole(app_role),
+      snapshot,
+    };
   }
 }
 

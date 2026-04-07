@@ -19,6 +19,18 @@ import { CreateDashboardDto } from './dto/create-dashboard.dto';
 import { UserRole } from 'src/config/constants';
 import { StoreOverallKpiQueryDto } from './dto/store-overall-kpi-query.dto';
 
+function parseStoreIdsQuery(raw?: string): number[] {
+  if (!raw?.trim()) return [];
+  return [
+    ...new Set(
+      raw
+        .split(',')
+        .map((s) => Number(s.trim()))
+        .filter((n) => Number.isInteger(n) && n > 0),
+    ),
+  ];
+}
+
 @Controller('dashboard')
 export class DashboardController {
   constructor(private readonly dashboardService: DashboardService) { }
@@ -114,6 +126,7 @@ export class DashboardController {
       store_id,
       from_date,
       to_date,
+      store_ids: storeIdsQuery,
     } = query;
 
     let from: Date | undefined;
@@ -139,7 +152,7 @@ export class DashboardController {
       }
 
       if (from > to) {
-        return new BadRequestException('from_date cannot be later than to_date');
+        throw new BadRequestException('from_date cannot be later than to_date');
       }
     }
 
@@ -164,32 +177,45 @@ export class DashboardController {
 
     const isStoreAdmin =
       roles.some(r => r === UserRole.StoreAdmin);
+    const isStoreUser =
+      roles.some(r => r === UserRole.StoreUser);
 
-    if (isSuper) {
-      return this.dashboardService.getKpiSummary(user, searchFilter, orgCode);
+    const storeIdNum =
+      typeof store_id === 'number'
+        ? store_id
+        : store_id
+          ? Number(store_id)
+          : undefined;
+
+    const hasValidStoreId =
+      storeIdNum !== undefined &&
+      !Number.isNaN(storeIdNum) &&
+      storeIdNum > 0;
+
+    const superScopedIds = parseStoreIdsQuery(storeIdsQuery);
+
+    // Super roles: org-wide or optional store_ids; takes precedence if user also has store-staff roles
+    if (isSuper && !hasValidStoreId) {
+      return this.dashboardService.getOverallKpiSummary(
+        user,
+        searchFilter,
+        orgCode,
+        superScopedIds.length ? superScopedIds : undefined,
+      );
     }
 
-    if (isStoreAdmin) {
-      // Backward compatibility:
-      // - old apps (no version code) continue to receive legacy payload
-      // - new apps (version code present) receive v2 store KPI payload
-      const shouldUseV2 =
-        (typeof versionCode === 'number' &&
-          !Number.isNaN(versionCode) &&
-          Number(versionCode) >= 375) ||
-        deviceTypeHeader?.toLowerCase() === 'web';
-      if (!shouldUseV2) {
-        return this.dashboardService.getStoreAdminKpiSummary(user, searchFilter, orgCode);
-      }
+    if (isStoreAdmin || isStoreUser || (isSuper && hasValidStoreId)) {
+      if (!hasValidStoreId) {
+        const userStoreIds = Array.isArray(user?.stores)
+          ? user.stores.map((s: any) => (typeof s === 'number' ? s : s.id))
+          : [];
 
-      const storeIdNum =
-        typeof store_id === 'number'
-          ? store_id
-          : store_id
-            ? Number(store_id)
-            : undefined;
-      if (!storeIdNum || Number.isNaN(storeIdNum) || storeIdNum <= 0) {
-        return new BadRequestException('Valid store_id is required');
+        return this.dashboardService.getOverallKpiSummary(
+          user,
+          searchFilter,
+          orgCode,
+          userStoreIds,
+        );
       }
 
       return this.dashboardService.getStoreKpiSummary(
@@ -201,7 +227,7 @@ export class DashboardController {
     }
 
     throw new ForbiddenException(
-      'You are not authorized to access this resource'
+      'You are not authorized to access this resource',
     );
   }
 

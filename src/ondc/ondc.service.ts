@@ -31,7 +31,10 @@ import { Invoice } from 'src/invoices/entities/invoice.entity';
 import { AuditLog } from 'src/audit-logs/entities/audit-log.entity';
 import { DtoFactory } from 'src/shared/mappers/factory.util';
 import axios from 'axios';
+import { randomUUID } from 'crypto';
 import { ShiprocketService } from 'src/shiprocket/shiprocket.service';
+import { OutboundSyncQueueService } from 'src/outbound-sync/outbound-sync.queue.service';
+import { OUTBOUND_JOB_TYPE_BUYER_CATALOG_REFRESH } from 'src/outbound-sync/outbound-sync.types';
 import { ShiprocketServiceabilityQueryDto } from 'src/shiprocket/dto/serviceability-query.dto';
 @Injectable()
 export class OndcService {
@@ -58,6 +61,8 @@ export class OndcService {
     private cityModel: Model<City>,
 
     private readonly shiprocketService: ShiprocketService,
+
+    private readonly outboundSyncQueueService: OutboundSyncQueueService,
   ) { }
 
   async fetchStores(storeSearchDto: StoreSearchDto) {
@@ -591,16 +596,40 @@ export class OndcService {
       throw new BadRequestException('Store is not enabled for Tazty');
     }
 
-    const url = `${process.env.TAZTY_BUYER_API_BASE_URL}/ondc-search/catalog-refresh`;
-    console.log('url: ', url);
-    const response = await axios.post(url, {
-      storeId: storeId.toString()
-    }, {
-      headers: {
-        'Content-Type': 'application/json'
+    const buyerBase = (process.env.TAZTY_BUYER_API_BASE_URL || '').trim();
+    if (!buyerBase) {
+      throw new BadRequestException('TAZTY_BUYER_API_BASE_URL is not configured');
+    }
+
+    if (this.outboundSyncQueueService.isEnabled()) {
+      try {
+        const referenceId = `catalog-${storeId}-${randomUUID()}`;
+        await this.outboundSyncQueueService.enqueueOutboundJob({
+          type: OUTBOUND_JOB_TYPE_BUYER_CATALOG_REFRESH,
+          referenceId,
+          target: 'buyer',
+          path: '/ondc-search/catalog-refresh',
+          buyerSkipApiPrefix: true,
+          payload: { storeId: storeId.toString() },
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        });
+        return new ResponseDto(true, 'Catalog refresh queued for buyer', 202, {
+          queued: true,
+          reference_id: referenceId,
+        });
+      } catch (e) {
+        throw new BadRequestException(
+          `Failed to queue catalog refresh: ${(e as Error).message}`,
+        );
       }
-    });
-    console.log('response: ', response);
+    }
+
+    const url = `${buyerBase}/ondc-search/catalog-refresh`;
+    const response = await axios.post(
+      url,
+      { storeId: storeId.toString() },
+      { headers: { 'Content-Type': 'application/json' } },
+    );
 
     if (response.status !== 201 || response.data.success !== true) {
       throw new BadRequestException('Failed to push store to Tazty');

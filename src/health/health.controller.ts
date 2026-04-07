@@ -23,5 +23,29 @@ export class HealthController {
 
     return new ResponseDto(true, 'Database connection healthy', 200, result);
   }
+
+  /** BullMQ job counts + `outbound_sync_queue` aggregates (monitoring / runbook). */
+  @Get('outbound-sync')
+  async outboundSyncHealth() {
+    const result = await this.healthService.checkOutboundSync();
+    return new ResponseDto(
+      true,
+      'Outbound sync snapshot',
+      200,
+      result,
+    );
+  }
+
+  /** BullMQ `notification-delivery` + `notification_delivery_outbox` aggregates. */
+  @Get('notification-delivery')
+  async notificationDeliveryHealth() {
+    const result = await this.healthService.checkNotificationDelivery();
+    return new ResponseDto(
+      true,
+      'Notification delivery snapshot',
+      200,
+      result,
+    );
+  }
 }
 

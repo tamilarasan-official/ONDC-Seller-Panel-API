@@ -43,6 +43,9 @@ export class OrderListResponseDto {
     address: StoreAddressDto | null;
   };
   total_gross_amount: number;
+  /** From primary bill invoice when present (same source as pickup/delivery in invoice flows). */
+  pickup_code: string | null;
+  delivery_code: string | null;
 }
 
 export class ShippingAddressResponseDto {

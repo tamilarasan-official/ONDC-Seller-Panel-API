@@ -40,6 +40,9 @@ import { HealthModule } from './health/health.module';
 import { ExotelModule } from './exotel/exotel.module';
 import { ShiprocketModule } from './shiprocket/shiprocket.module';
 import { ReportModule } from './report/report.module';
+import { TaxReportsModule } from './tax-reports/tax-reports.module';
+import { OutboundSyncModule } from './outbound-sync/outbound-sync.module';
+import { NotificationDeliveryModule } from './notification-delivery/notification-delivery.module';
 
 @Module({
   imports: [
@@ -59,7 +62,7 @@ import { ReportModule } from './report/report.module';
       useFactory: (configService: ConfigService) => {
         // Register Handlebars helpers
         Handlebars.registerHelper('eq', (a: any, b: any) => a === b);
-        
+
         return {
           transport: {
             host: configService.get<string>('MAILER_HOST'),
@@ -108,7 +111,7 @@ import { ReportModule } from './report/report.module';
             configService.get<number>('DB_IDLE_TIMEOUT_MS') ?? 30000,
           connectionTimeoutMillis:
             configService.get<number>('DB_CONNECTION_TIMEOUT_MS') ?? 5000,
-            ssl: { rejectUnauthorized: false },
+          ssl: { rejectUnauthorized: false },
         },
       }),
     }),
@@ -138,12 +141,15 @@ import { ReportModule } from './report/report.module';
     OtpModule,
     NotificationsModule,
     ReviewsModule,
+    OutboundSyncModule.forRoot(),
+    NotificationDeliveryModule.forRoot(),
     HealthModule,
     ExotelModule,
     ShiprocketModule,
     ReportModule,
+    TaxReportsModule,
   ],
   controllers: [AppController],
   providers: [AppService],
 })
-export class AppModule {}
+export class AppModule { }

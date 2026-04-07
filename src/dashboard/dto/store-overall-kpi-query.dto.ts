@@ -30,5 +30,10 @@ export class StoreOverallKpiQueryDto {
     message: 'to_date must be in YYYY-MM-DD format',
   })
   to_date?: string; // YYYY-MM-DD (required when filter = selection)
+
+  /** Comma-separated store IDs for super users to scope overall KPIs (e.g. "1,2,3"). */
+  @IsOptional()
+  @IsString()
+  store_ids?: string;
 }
 

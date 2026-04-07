@@ -4,6 +4,7 @@ import {
   Logger,
   BadRequestException,
 } from '@nestjs/common';
+import { randomUUID } from 'crypto';
 import { InjectRepository, InjectDataSource } from '@nestjs/typeorm';
 import {
   DataSource,
@@ -33,6 +34,8 @@ import {
 import { ResponseDto } from 'src/shared/response.dto';
 import { addDays } from 'date-fns';
 import { formatInTimeZone } from 'date-fns-tz';
+import { OutboundSyncQueueService } from 'src/outbound-sync/outbound-sync.queue.service';
+import { OUTBOUND_JOB_TYPE_BUYER_STORE_WEBHOOK } from 'src/outbound-sync/outbound-sync.types';
 
 const IST_TIMEZONE = 'Asia/Kolkata';
 
@@ -60,6 +63,7 @@ export class StoreStateService {
     private readonly dataSource: DataSource, // API connection pool
     @InjectDataSource('worker')
     private readonly workerDataSource: DataSource, // Worker connection pool
+    private readonly outboundSyncQueueService: OutboundSyncQueueService,
   ) {}
 
   /**
@@ -667,12 +671,36 @@ export class StoreStateService {
     payload: Record<string, unknown>[],
     manager?: EntityManager,
   ): Promise<void> {
-    const buyerApiUrl = process.env.TAZTY_BUYER_API_BASE_URL ? process.env.TAZTY_BUYER_API_BASE_URL + '/api' : null;
-    if (!buyerApiUrl) {
+    const buyerBase = (process.env.TAZTY_BUYER_API_BASE_URL || '').trim();
+    if (!buyerBase) {
       this.logger.warn(
         `TAZTY_BUYER_API_BASE_URL not configured. Skipping buyer webhook for store ${storeId}`,
       );
       return;
+    }
+
+    const path = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
+
+    if (this.outboundSyncQueueService.isEnabled()) {
+      try {
+        const referenceId = randomUUID();
+        await this.outboundSyncQueueService.enqueueOutboundJob({
+          type: OUTBOUND_JOB_TYPE_BUYER_STORE_WEBHOOK,
+          referenceId,
+          target: 'buyer',
+          path,
+          payload,
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+        });
+        return;
+      } catch (e) {
+        this.logger.error(
+          `Outbound store webhook enqueue failed, falling back to store_webhook_outbox: ${(e as Error).message}`,
+        );
+      }
     }
 
     const repository = manager
