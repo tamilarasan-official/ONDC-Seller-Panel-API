@@ -1980,6 +1980,7 @@ export class ProductsService {
       // store
       const store = await queryRunner.manager.findOne(Store, {
         where: { id: store_id },
+        relations: ['category'],
       });
       if (!store) {
         throw new NotFoundException(
@@ -1997,9 +1998,17 @@ export class ProductsService {
         );
       }
 
+      if (this.isFandBStore(store)) {
+        this.assertFandBGstFive(restMenuDto.gst_percentage, 'GST Percentage');
+        variants?.forEach((v, idx) =>
+          this.assertFandBGstFive(v.gst_percentage, `Variant GST (row ${idx + 1})`),
+        );
+      }
+
       // menu static data
       const menuStaticData = {
         ...restMenuDto,
+        gst_percentage: this.isFandBStore(store) ? 5 : (restMenuDto.gst_percentage ?? 0),
         original_price: restMenuDto.price,
         discount_type: 'flat',
         discount_value: 0,
@@ -2076,7 +2085,9 @@ export class ProductsService {
             price: restVariant.price,
             image: menu.images?.[0]?.image || '',
             product: menu,
-            gst_percentage: restVariant.gst_percentage ?? 0,
+            gst_percentage: this.isFandBStore(store)
+              ? 5
+              : (restVariant.gst_percentage ?? 0),
           });
 
           variant = await queryRunner.manager.save(variant);
@@ -2597,6 +2608,18 @@ export class ProductsService {
         );
       }
 
+      const storeWithCategory = await queryRunner.manager.findOne(Store, {
+        where: { id: menu.store.id },
+        relations: ['category'],
+      });
+      const isFandBStore = this.isFandBStore(storeWithCategory);
+      if (isFandBStore) {
+        this.assertFandBGstFive(restMenuDto.gst_percentage, 'GST Percentage');
+        variants?.forEach((v, idx) =>
+          this.assertFandBGstFive(v.gst_percentage, `Variant GST (row ${idx + 1})`),
+        );
+      }
+
       if (sub_category_id) {
         const subCategory = await queryRunner.manager.findOne(ProductCategory, {
           where: { id: sub_category_id },
@@ -2610,6 +2633,9 @@ export class ProductsService {
       }
 
       Object.assign(menu, restMenuDto);
+      if (isFandBStore) {
+        menu.gst_percentage = 5;
+      }
 
       menu.original_price = restMenuDto?.price ?? menu.original_price;
 
@@ -2640,6 +2666,7 @@ export class ProductsService {
 
       await queryRunner.manager.update(Product, menu.id, {
         ...restMenuDto,
+        ...(isFandBStore ? { gst_percentage: 5 } : {}),
         original_price: restMenuDto?.price ?? menu.original_price,
         ...(sub_category_id && { category: { id: sub_category_id } }),
         ...(menu.additional_information && { additional_information: menu.additional_information })
@@ -2764,7 +2791,7 @@ export class ProductsService {
                 Object.assign(variant, restVariant);
                 variant.original_price = restVariant.price;
                 variant.price = restVariant.price;
-                variant.gst_percentage = restVariant.gst_percentage ?? 0;
+                variant.gst_percentage = isFandBStore ? 5 : (restVariant.gst_percentage ?? 0);
                 variant.discount_type = 'flat';
                 variant.discount_value = 0;
 
@@ -2838,7 +2865,7 @@ export class ProductsService {
                   discount_type: 'flat',
                   discount_value: 0,
                   price: restVariant.price,
-                  gst_percentage: restVariant.gst_percentage ?? 0,
+                  gst_percentage: isFandBStore ? 5 : (restVariant.gst_percentage ?? 0),
                 });
 
                 // Load product entity and assign it to variant before saving
@@ -3202,6 +3229,19 @@ export class ProductsService {
     return chunks;
   }
 
+  private isFandBStore(store?: Store | null): boolean {
+    return store?.category?.name === 'F&B';
+  }
+
+  private assertFandBGstFive(gst: unknown, fieldName: string): void {
+    if (gst === undefined || gst === null || gst === '') return;
+    if (Number(gst) !== 5) {
+      throw new BadRequestException(
+        new ResponseDto(false, `${fieldName} must be 5 for F&B stores`, 400),
+      );
+    }
+  }
+
   async fAndbBulkUpload(
     file: Express.Multer.File,
     storeId: number,
@@ -3383,7 +3423,12 @@ export class ProductsService {
     throw new BadRequestException('Invalid upload flow');
   }
 
-  private validateCatalogRow(row: any, rowIndex: number, categoryMap: Map<string, ProductCategory>) {
+  private validateCatalogRow(
+    row: any,
+    rowIndex: number,
+    categoryMap: Map<string, ProductCategory>,
+    isFandBStore: boolean,
+  ) {
     const errors: Record<string, string> = {};
 
     const requiredString = (field: string, name: string) => {
@@ -3415,6 +3460,10 @@ export class ProductsService {
 
     if (!categoryMap.has(catName)) {
       errors['category'] = `Product category '${catName}' not found in system`;
+    }
+
+    if (isFandBStore && Number(row['gst_percentage']) !== 5) {
+      errors['gst_percentage'] = 'GST Percentage must be 5 for F&B stores';
     }
 
     return {
@@ -3456,9 +3505,15 @@ export class ProductsService {
     store: Store
   ) {
     const errors: any[] = [];
+    const isFandBStore = this.isFandBStore(store);
 
     catalogData.forEach((row, index) => {
-      const val = this.validateCatalogRow(row, index, categoryMap);
+      const val = this.validateCatalogRow(
+        row,
+        index,
+        categoryMap,
+        isFandBStore,
+      );
       if (Object.keys(val.errors).length > 0) errors.push(val);
     });
 
@@ -3521,7 +3576,7 @@ export class ProductsService {
       if (!category) continue;
 
       const price = Number(row['mrp'] ?? 0) || 0;
-      const gst = Number(row['gst_percentage'] ?? 0) || 0;
+      const gst = isFandBStore ? 5 : (Number(row['gst_percentage'] ?? 0) || 0);
 
       const baseProduct: Partial<Product> = {
         store: { id: store.id } as Store,
