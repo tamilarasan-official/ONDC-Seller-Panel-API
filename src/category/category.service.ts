@@ -139,18 +139,12 @@ export class CategoryService {
   }
 
   async findOne(id: number, store_id: number) {
-    const category = await this.categoryRepository.findOne({
-      where: { id , productCategories: { status: true } },
-      relations: [
-        'productCategories',
-        'productCategories.parentCategory',
-        'productCategories.children',
-        'productCategories.attributes',
-        'productCategories.attributes.attribute',
-        'attributes',
-        'attributes.attribute',
-      ],
-    });
+    const category = await this.categoryRepository
+      .createQueryBuilder('category')
+      .leftJoinAndSelect('category.attributes', 'categoryAttributes')
+      .leftJoinAndSelect('categoryAttributes.attribute', 'categoryAttribute')
+      .where('category.id = :id', { id })
+      .getOne();
 
     if (!category) {
       throw new NotFoundException(
@@ -158,33 +152,57 @@ export class CategoryService {
       );
     }
 
-    const shouldInclude = (productCategory: ProductCategory): boolean => {
-      if (!productCategory?.status) {
-        return false;
+    const parsedStoreId =
+      store_id === undefined || store_id === null || Number.isNaN(Number(store_id))
+        ? undefined
+        : Number(store_id);
+
+    const productCategoryQuery = this.productCategoryRepository
+      .createQueryBuilder('productCategory')
+      .leftJoinAndSelect('productCategory.parentCategory', 'parentCategory')
+      .leftJoinAndSelect(
+        'productCategory.attributes',
+        'productCategoryAttributes',
+      )
+      .leftJoinAndSelect(
+        'productCategoryAttributes.attribute',
+        'productCategoryAttribute',
+      )
+      .leftJoin('productCategory.category', 'category')
+      .where('category.id = :categoryId', { categoryId: id })
+      .andWhere('productCategory.status = :status', { status: true });
+
+    if (parsedStoreId) {
+      productCategoryQuery.andWhere(
+        '(productCategory.storeId IS NULL OR productCategory.storeId = :storeId)',
+        { storeId: parsedStoreId },
+      );
+    } else {
+      productCategoryQuery.andWhere('productCategory.storeId IS NULL');
+    }
+
+    const filteredProductCategories = await productCategoryQuery
+      .orderBy('productCategory.sequence', 'ASC')
+      .addOrderBy('productCategory.id', 'ASC')
+      .getMany();
+
+    const categoriesById = new Map<number, ProductCategory>();
+    for (const pc of filteredProductCategories) {
+      pc.children = [];
+      categoriesById.set(pc.id, pc);
+    }
+
+    for (const pc of filteredProductCategories) {
+      const parentId = pc.parentCategory?.id;
+      if (parentId && categoriesById.has(parentId)) {
+        categoriesById.get(parentId)!.children.push(pc);
       }
+    }
 
-      if (!store_id) {
-        return !productCategory.storeId;
-      }
-
-      return !productCategory.storeId || productCategory.storeId === store_id;
-    };
-
-    category.productCategories = category.productCategories
-      .filter(shouldInclude)
-      .map((productCategory) => {
-        if (productCategory.children && productCategory.children.length > 0) {
-          productCategory.children = productCategory.children.filter(
-            shouldInclude,
-          );
-        }
-
-        return productCategory;
-      });
-
-    const categories = category.productCategories.filter(
-      (productCategory) => !productCategory.parentCategory,
-    );
+    const categories = filteredProductCategories.filter((pc) => {
+      const parentId = pc.parentCategory?.id;
+      return !parentId || !categoriesById.has(parentId);
+    });
 
     const { productCategories, ...formattedResponse } = {
       ...category,
