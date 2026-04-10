@@ -834,7 +834,7 @@ export class SettlementsService {
       .leftJoinAndSelect('store.config', 'config')
       .leftJoinAndSelect('ss.details', 'details')
       .leftJoinAndSelect('details.order', 'order')
-      .orderBy('ss.created_at', 'DESC');
+      .orderBy('COALESCE(ss.settled_at, ss.created_at)', 'DESC');
 
     if (storeId) {
       queryBuilder.andWhere('ss.storeId = :storeId', { storeId });
