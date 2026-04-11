@@ -21,6 +21,7 @@ import { ProductVariant } from 'src/products/entities/product-variants.entity';
 import { ProductAddon } from 'src/products/entities/product-addon.entity';
 import { MailService } from 'src/shared/mail.service';
 import { NotificationsModule } from 'src/notifications/notifications.module';
+import { OndcModule } from 'src/ondc/ondc.module';
 
 @Module({
   imports: [
@@ -42,6 +43,7 @@ import { NotificationsModule } from 'src/notifications/notifications.module';
     ]),
     forwardRef(() => InvoicesModule),
     forwardRef(() => NotificationsModule),
+    forwardRef(() => OndcModule),
   ],
   controllers: [OrdersController],
   providers: [OrdersService, StockService, MailService],
