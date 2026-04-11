@@ -707,7 +707,7 @@ export class OndcService {
       return null;
     }
 
-    const storeId = order.store_data?.id;
+    const storeId = order.store.id;
     if (storeId == null || !order.external_order_id) {
       this.logger.warn(
         `[GENERATE_INVOICE] ONDC status push skipped: missing store_data.id or external_order_id for order ${order.id}`,
