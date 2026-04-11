@@ -699,7 +699,7 @@ export class OndcService {
    */
   public async buildOndcOrderStatusPayload(ondcOrderId: string, isFromBuyer:boolean): Promise<Record<string, unknown> | null> {
     
-    const order = await this.orderRepository.findOne({ where: { external_order_id: ondcOrderId } });
+    const order = await this.orderRepository.findOne({ where: { external_order_id: ondcOrderId }, relations: ['store'] });
     if (!order) {
       this.logger.warn(
         `[GENERATE_INVOICE] ONDC status push skipped: order not found for ondc_order_id ${ondcOrderId}`,
