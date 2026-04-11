@@ -1,4 +1,5 @@
 import { ConfigService } from '@nestjs/config';
+import { EnvFileConfigShape, ENV_FILE_NAMESPACE } from 'src/config/env-file.config';
 import * as fs from 'fs';
 import * as path from 'path';
 import { v4 as uuidv4 } from 'uuid';
@@ -55,12 +56,14 @@ import {
   OUTBOUND_JOB_TYPE_DELIVERY_PARTNER_ORDER_STATUS,
   outboundDeliveryPartnerOrderStatusPath,
 } from 'src/outbound-sync/outbound-sync.types';
+import { OndcService } from 'src/ondc/ondc.service';
 
 const logger = new AppLoggerService();
 
 @Injectable()
 export class InvoicesService {
   private readonly logger = new Logger(InvoicesService.name);
+  private readonly env: string;
   constructor(
     @InjectRepository(Order)
     private readonly orderRepository: Repository<Order>,
@@ -107,7 +110,15 @@ export class InvoicesService {
 
     private readonly outboundSyncQueueService: OutboundSyncQueueService,
 
-  ) { }
+    @Inject(forwardRef(() => OndcService))
+    private readonly ondcService: OndcService,
+  ) {
+    const fromFile = this.configService.get<EnvFileConfigShape>(ENV_FILE_NAMESPACE);
+    this.env =
+      fromFile?.nodeEnv ??
+      this.configService.get<string>('NODE_ENV')?.toLowerCase() ??
+      'dev';
+  }
 
   async generate(generateInvoiceDto: GenerateInvoiceDto, user?: any) {
     this.logger.log("generateInvoiceDto", JSON.stringify(generateInvoiceDto));
@@ -1063,9 +1074,7 @@ export class InvoicesService {
     if (invoice.status === 'packed')
       throw new ResponseDto(false, 'Shipment created already', 412);
 
-    const env: any = this.configService.get<string>('NODE_ENV')?.toLowerCase();
-
-    if (!['prod'].includes(env)) {
+    if (!['prod'].includes(this.env)) {
       const dummyResponse = {
         isSelfWbn: true,
         remark: 'Successfully created shipment',
@@ -1091,7 +1100,7 @@ export class InvoicesService {
       const isValarOrg = (store.organization_code ?? '').toLowerCase() === 'valar';
 
       if (isValarOrg) {
-        if (isHyperlocal) {
+        if (this.env == 'prod' && isHyperlocal) {
           const response = await this.createShiprocketHyperlocalShipment(invoice);
           if ((response as any)?.status_code === 1) {
             invoice.status = 'packed';
@@ -1110,7 +1119,7 @@ export class InvoicesService {
               vendor: 'Shiprocket',
             }
           }
-        } else {
+        } else if(this.env == 'prod' && !isHyperlocal) {
           const response = await postToLogistics('goswift/shipments', payload);
           if ((response as any)?.status === true) {
             invoice.tracking_id = response.data.tracking_id;
@@ -1123,6 +1132,14 @@ export class InvoicesService {
               remark: 'Shipment creation failed',
               vendor: 'Goswift logistics',
             }
+          }
+        }else{
+          invoice.status = 'packed';
+          await this.invoiceRepository.save(invoice);
+          return {
+            status: true,
+            remark: 'Successfully created shipment',
+            vendor: 'Valar Delivery'
           }
         }
       }
@@ -1152,11 +1169,9 @@ export class InvoicesService {
       throw new NotFoundException(`No tracking ID for invoice ${invoiceId}`);
     }
 
-    const env: any = this.configService.get<string>('NODE_ENV')?.toLowerCase();
-
     let response: Buffer;
 
-    if (!['prod'].includes(env)) {
+    if (!['prod'].includes(this.env)) {
       const dummyPath = path.join(
         __dirname,
         '..',
@@ -1221,7 +1236,6 @@ export class InvoicesService {
       );
     }
 
-    const env: any = this.configService.get<string>('NODE_ENV')?.toLowerCase();
     const store = invoice.order?.store;
     const isValarOrg = (store?.organization_code ?? '').toLowerCase() === 'valar';
     const isHyperlocal =
@@ -1231,7 +1245,7 @@ export class InvoicesService {
 
     let cancelResponse: any;
 
-    if (!['prod'].includes(env)) {
+    if (!['prod'].includes(this.env)) {
       cancelResponse = {
         tracking_id: invoice.tracking_id,
         status: 'cancelled',
@@ -1345,7 +1359,7 @@ export class InvoicesService {
         (invoice.invoice_items ?? []).map(async (invItem) => {
           const oi: OrderItem = invItem.order_item as any;
           const sellingPrice = Number(oi?.price ?? 0);
-          subTotal += oi.total_price;
+          subTotal += Number(oi.total_price);
           const product = await this.productRepository.findOne({
             where: { id: oi.product_id },
           });
@@ -1385,10 +1399,13 @@ export class InvoicesService {
         length: 10,
         breadth: 15,
         height: 20,
-        weigth: orderWeightKg,
+        weight: orderWeightKg > 0 ? orderWeightKg : 1,
         shipping_method: 'HL',
       };
+      this.logger.log(`Shiprocket create shipment payload: ${JSON.stringify(createPayload)}`);
+
       const createRes = await this.shiprocketService.createOrder(createPayload);
+      this.logger.log(`Shiprocket create shipment response: ${JSON.stringify(createRes)}`);
       if (createRes.status_code === 1) {
         await this.shiprocketService.assignAwb({ shipment_id: String(createRes.shipment_id) });
       }
@@ -1925,7 +1942,7 @@ export class InvoicesService {
         'liquidated': [] // No reversal allowed
       };
 
-      // Check if the transition is allowed
+      // Check if the trans     ition is allowed
       const allowedNextStatuses = allowedTransitions[currentStatus] || [];
       if (!allowedNextStatuses.includes(newStatus)) {
         return new ResponseDto(
@@ -1984,7 +2001,8 @@ export class InvoicesService {
     }
 
     if (store?.organization_code.toLowerCase() === 'valar') {
-      if (newStatus === 'packed') {
+      
+      if (this.env == 'prod' && newStatus === 'packed') {
         const response = await this.createShiprocketHyperlocalShipment(invoice);
         logger.log(`Shiprocket shipment created successfully`, JSON.stringify(response));
         const statusCode = (response as any)?.status_code;
@@ -2036,6 +2054,22 @@ export class InvoicesService {
 
     if (orderDetail?.order_through === 'tazty') {
       await this.updateInvoiceStatusToTazty(orderDetail, updatedInvoice, newStatus);
+    }else{
+      const payload = await this.ondcService.buildOndcOrderStatusPayload(order.external_order_id,false);
+      if (payload) {
+        try {
+          this.logger.log(`[UPDATE_INVOICE_STATUS] ONDC status push payload: ${JSON.stringify(payload)}`);
+          const response = await this.ondcService.handleOrderStatusUpdate(payload);
+          if (!response.success) {
+            this.logger.error(`[UPDATE_INVOICE_STATUS] ONDC status push failed for order ${order.order_code}: ${response.message}`);
+          }
+          else{
+            this.logger.log(`[UPDATE_INVOICE_STATUS] ONDC status push successful for order ${order.order_code}: ${response.message}`);
+          }
+        } catch (error) {
+          this.logger.error(`[UPDATE_INVOICE_STATUS] ONDC status push failed for order ${order.order_code}: ${error?.message ?? error}`);
+        }
+      }
     }
     return new ResponseDto(true, 'Invoice Status updated successfully', 200, { updatedInvoice });
   }

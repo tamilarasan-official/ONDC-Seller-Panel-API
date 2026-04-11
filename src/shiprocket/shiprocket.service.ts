@@ -179,8 +179,10 @@ export class ShiprocketService {
       ...payload,
     };
     const createRes = await this.api.post<ShiprocketCreateOrderResponse>('orders/create/adhoc', body);
+    this.logger.log(`Shiprocket create shipment payload: ${JSON.stringify(createRes)}`);
     if (createRes.status_code === 1) {
-      const assignRes = await this.assignAwb({ shipment_id: String(createRes.shipment_id) });
+      const awbPayload = { shipment_id: String(createRes.shipment_id) };
+      const assignRes = await this.assignAwb(awbPayload);
       console.log("Assignment Response : ", assignRes);
     }
     return createRes;
@@ -202,7 +204,10 @@ export class ShiprocketService {
     if (params.vehicle_type != null) {
       body.vehicle_type = params.vehicle_type;
     }
-    return this.api.post<ShiprocketAssignAwbResponse>('courier/assign/awb', body);
+    this.logger.log(`Shiprocket assign AWB payload: ${JSON.stringify(body)}`);
+    const assignRes = await this.api.post<ShiprocketAssignAwbResponse>('courier/assign/awb', body);
+    this.logger.log(`Shiprocket assign AWB response: ${JSON.stringify(assignRes)}`);
+    return assignRes;
   }
 
   /**
@@ -217,7 +222,10 @@ export class ShiprocketService {
     if (params.ids?.length) body.ids = params.ids;
     if (params.awb_codes?.length) body.awb_codes = params.awb_codes;
     if (params.reason) body.reason = params.reason;
-    return this.api.post<ShiprocketCancelOrderResponse>('orders/cancel', body);
+    this.logger.log(`Shiprocket cancel order payload: ${JSON.stringify(body)}`);
+    const cancelRes = await this.api.post<ShiprocketCancelOrderResponse>('orders/cancel', body);
+    this.logger.log(`Shiprocket cancel order response: ${JSON.stringify(cancelRes)}`);
+    return cancelRes;
   }
 
   /**

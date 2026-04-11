@@ -16,6 +16,7 @@ import { NotificationsModule } from 'src/notifications/notifications.module';
 import { ShiprocketModule } from 'src/shiprocket/shiprocket.module';
 import { StoreShiprocketPickup } from 'src/stores/entities/store-shiprocket-pickup.entity';
 import { Store } from 'src/stores/entities/store.entity';
+import { OndcModule } from 'src/ondc/ondc.module';
 
 @Module({
   imports: [
@@ -36,6 +37,7 @@ import { Store } from 'src/stores/entities/store.entity';
     forwardRef(() => OrdersModule),
     forwardRef(() => NotificationsModule),
     forwardRef(() => ShiprocketModule),
+    forwardRef(() => OndcModule),
   ],
   controllers: [InvoicesController],
   providers: [InvoicesService],

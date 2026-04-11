@@ -2,9 +2,8 @@ import {
   Injectable,
   BadRequestException,
   NotFoundException,
-  Controller, Post, Body, HttpStatus, Get, Param, Query, Res
+  Logger,
 } from '@nestjs/common';
-import { Response } from 'express';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Store } from 'src/stores/entities/store.entity';
 import { Brackets, In, Repository } from 'typeorm';
@@ -28,6 +27,7 @@ import { City } from './schemas/city.schema';
 import { Parser as Json2csvParser } from 'json2csv';
 import { Order } from 'src/orders/entities/order.entity';
 import { Invoice } from 'src/invoices/entities/invoice.entity';
+import { InvoiceItem } from 'src/invoices/entities/invoice-item.entity';
 import { AuditLog } from 'src/audit-logs/entities/audit-log.entity';
 import { DtoFactory } from 'src/shared/mappers/factory.util';
 import axios from 'axios';
@@ -36,8 +36,12 @@ import { ShiprocketService } from 'src/shiprocket/shiprocket.service';
 import { OutboundSyncQueueService } from 'src/outbound-sync/outbound-sync.queue.service';
 import { OUTBOUND_JOB_TYPE_BUYER_CATALOG_REFRESH } from 'src/outbound-sync/outbound-sync.types';
 import { ShiprocketServiceabilityQueryDto } from 'src/shiprocket/dto/serviceability-query.dto';
+import { OndcOrderStatusUpdateMessage } from './dto/order-status-update.message.dto';
+
 @Injectable()
 export class OndcService {
+  private readonly logger = new Logger(OndcService.name);
+
   constructor(
     @InjectRepository(Store)
     private readonly storeRepository: Repository<Store>,
@@ -50,6 +54,9 @@ export class OndcService {
 
     @InjectRepository(Invoice)
     private readonly invoiceRepository: Repository<Invoice>,
+
+    @InjectRepository(InvoiceItem)
+    private readonly invoiceItemRepository: Repository<InvoiceItem>,
 
     @InjectRepository(AuditLog)
     private readonly auditLogRepository: Repository<AuditLog>,
@@ -360,15 +367,15 @@ export class OndcService {
       invoiceAmount: order_amount,
     };
 
-    const isHyperlocal = 
-        store.config?.delivery_type !== undefined &&
-        ShiprocketService.isHyperlocalDelivery(Number(store.config.delivery_type));
+    const isHyperlocal =
+      store.config?.delivery_type !== undefined &&
+      ShiprocketService.isHyperlocalDelivery(Number(store.config.delivery_type));
 
     try {
 
       let deliveryCharge = 0;
 
-      if(isHyperlocal){
+      if (isHyperlocal) {
 
         const serviceabilityQueryDto: ShiprocketServiceabilityQueryDto = {
           pickup_postcode: pickupPincode,
@@ -382,12 +389,12 @@ export class OndcService {
 
         const response = await this.shiprocketService.checkServiceability(serviceabilityQueryDto);
 
-        if(response.status === true){
+        if (response.status === true) {
           const data = response.data;
           const rates = data.map((item: any) => item.rates);
           deliveryCharge = rates.reduce((acc: number, curr: number) => acc + curr, 0);
         }
-        else{
+        else {
           return ResponseDto.successResponse(
             'Delivery charges fetched successfully',
             {
@@ -397,14 +404,14 @@ export class OndcService {
         }
 
       }
-      else{
+      else {
 
         const response = await postToLogistics(
           'goswift/shipments/calculate-rate',
           params,
           false,
         );
-  
+
         if (!response || response.success == false || !response.data) {
           // Return 30 as default if response is invalid
           return ResponseDto.successResponse(
@@ -414,7 +421,7 @@ export class OndcService {
             },
           );
         }
-  
+
         deliveryCharge = response?.data?.total || 30;
       }
 
@@ -510,7 +517,7 @@ export class OndcService {
       docs.unshift(headers);
       const json2csvParser = new Json2csvParser({ fields });
       const csv = json2csvParser.parse(docs);
-      return new ResponseDto(true, 'CSV generated successfully', 200, { 
+      return new ResponseDto(true, 'CSV generated successfully', 200, {
         csv,
         filename: 'transactions.csv',
         contentType: 'text/csv'
@@ -586,7 +593,7 @@ export class OndcService {
     if (!storeId) {
       throw new BadRequestException('Store ID is required');
     }
-    
+
     const store = await this.storeRepository.findOne({ where: { id: storeId, organization_code: 'tazty', status: 'active' }, relations: ['config'] });
     if (!store) {
       throw new NotFoundException('Store not found');
@@ -639,5 +646,206 @@ export class OndcService {
       data: response.data,
     });
   }
-  
+
+  /**
+   * Normalizes the payload and POSTs to the ONDC seller adapter (`ONDC_BPP_URI` /events/order-status).
+   * Invoked from invoice flows via direct service call.
+   */
+  async handleOrderStatusUpdate(payload: OndcOrderStatusUpdateMessage) {
+    const envelope = this.normalizeOrderStatusPayload(payload);
+    this.logger.log(
+      `[ONDC] Direct order status push → seller adapter (${process.env.ONDC_BPP_URI ?? 'ONDC_BPP_URI unset'})`,
+    );
+
+    const response = await axios.post(`${process.env.ONDC_BPP_URI}/events/order-status`, envelope);
+    if (response.status !== 200) {
+      throw new BadRequestException('Failed to push order status to ONDC seller adapter');
+    }
+
+    return new ResponseDto(true, 'Order status pushed to ONDC seller adapter successfully', 200, {
+      data: response.data,
+    });
+
+  }
+
+  private normalizeOrderStatusPayload(
+    payload: OndcOrderStatusUpdateMessage,
+  ): Record<string, unknown> {
+    if (payload == null || typeof payload !== 'object') {
+      throw new BadRequestException('Invalid ONDC order status message body');
+    }
+    const p = payload as Record<string, unknown>;
+    if (
+      p.event === 'order.status_updated' &&
+      p.data != null &&
+      typeof p.data === 'object'
+    ) {
+      return p;
+    }
+    if (p.data != null && typeof p.data === 'object') {
+      return {
+        event: 'order.status_updated',
+        data: p.data as Record<string, unknown>,
+      };
+    }
+    return {
+      event: 'order.status_updated',
+      data: p,
+    };
+  }
+
+  /**
+   * Builds ONDC adapter payload in the current seller-adapter contract.
+   */
+  public async buildOndcOrderStatusPayload(ondcOrderId: string, isFromBuyer:boolean): Promise<Record<string, unknown> | null> {
+    
+    const order = await this.orderRepository.findOne({ where: { external_order_id: ondcOrderId } });
+    if (!order) {
+      this.logger.warn(
+        `[GENERATE_INVOICE] ONDC status push skipped: order not found for ondc_order_id ${ondcOrderId}`,
+      );
+      return null;
+    }
+
+    const storeId = order.store_data?.id;
+    if (storeId == null || !order.external_order_id) {
+      this.logger.warn(
+        `[GENERATE_INVOICE] ONDC status push skipped: missing store_data.id or external_order_id for order ${order.id}`,
+      );
+      return null;
+    }
+
+    const ondcOrderStatusValues = new Set([
+      'created',
+      'part-billed',
+      'billed',
+      'part-shipped',
+      'shipped',
+      'part-completed',
+      'completed',
+      'cancelled',
+    ]);
+    const orderStatusRaw = (order.status || '').toLowerCase();
+    const order_status = ondcOrderStatusValues.has(orderStatusRaw)
+      ? orderStatusRaw
+      : 'created';
+
+    const invoiceStatusMap: Record<string, string> = {
+      pending: 'pending',
+      billed: 'billed',
+      packed: 'packed',
+      'agent-assigned': 'agent assigned',
+      'out-for-delivery': 'out for delivery',
+      'pickup-failed': 'pickup failed',
+      picked: 'picked',
+      'in-transit': 'in transit',
+      'at-destination-hub': 'at destination hub',
+      'delivery-failed': 'delivery failed',
+      delivered: 'delivered',
+    };
+    const mapInvoiceItems = (invoiceItems: InvoiceItem[]) =>
+      invoiceItems
+        .map((ii) => {
+          const lineId = ii.order_item?.fid ?? String(ii.order_item?.id ?? '');
+          if (!lineId) {
+            return null;
+          }
+          const orderItem = ii.order_item;
+          const quantity = Number(ii.quantity) || 0;
+          const price = Number(orderItem?.price ?? 0);
+          const gstPrice = Number(orderItem?.gst_price ?? 0);
+          return {
+            id: String(lineId),
+            productId: String(orderItem?.product_id ?? ''),
+            quantity,
+            price,
+            gst_price: gstPrice,
+            total_tax: Number((gstPrice * quantity).toFixed(2)),
+            total_price: Number((price * quantity).toFixed(2)),
+          };
+        })
+        .filter(
+          (
+            x,
+          ): x is {
+            id: string;
+            productId: string;
+            quantity: number;
+            price: number;
+            gst_price: number;
+            total_tax: number;
+            total_price: number;
+          } => x != null,
+        );
+
+    const allOrderInvoices = await this.invoiceRepository.find({
+      where: { order: { id: order.id } },
+      relations: ['invoice_items', 'invoice_items.order_item'],
+      order: { id: 'ASC' },
+    });
+
+    const invoices = allOrderInvoices
+      .map((inv) => {
+        const invoiceStatusRaw = (inv.status || '').toLowerCase();
+        const status = invoiceStatusMap[invoiceStatusRaw] ?? 'pending';
+        const items = mapInvoiceItems(inv.invoice_items ?? []);
+        if (items.length < 1) {
+          return null;
+        }
+        return {
+          id: String(inv.id),
+          type: inv.type,
+          status,
+          items,
+        };
+      })
+      .filter(
+        (
+          inv,
+        ): inv is {
+          id: string;
+          type: 'bill' | 'cancel' | 'return';
+          status: string;
+          items: {
+            id: string;
+            productId: string;
+            quantity: number;
+            price: number;
+            gst_price: number;
+            total_tax: number;
+            total_price: number;
+          }[];
+        } => inv != null,
+      );
+
+    if (invoices.length < 1) {
+      this.logger.warn(
+        `[GENERATE_INVOICE] ONDC status push skipped: no billable line ids for order ${order.order_code}`,
+      );
+      return null;
+    }
+
+    const auditsRaw = await this.auditLogRepository.find({
+      where: { order: { id: order.id } },
+      relations: ['invoice'],
+      order: { created_at: 'ASC' },
+    });
+    const audits = auditsRaw.map((audit) => ({
+      orderId: String(order.id),
+      invoiceId: audit.invoice?.id != null ? String(audit.invoice.id) : null,
+      status: audit.status,
+      updatedAt: new Date(audit.updated_at).toISOString(),
+    }));
+
+    return {
+      is_from_buyer: isFromBuyer,
+      store_id: String(storeId),
+      store_name: String(order.store_data?.name ?? ''),
+      ondc_order_id: order.external_order_id,
+      seller_order_id: String(order.id),
+      order_status,
+      invoices,
+      audits,
+    };
+  }
 }

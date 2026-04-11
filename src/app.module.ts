@@ -43,12 +43,14 @@ import { ReportModule } from './report/report.module';
 import { TaxReportsModule } from './tax-reports/tax-reports.module';
 import { OutboundSyncModule } from './outbound-sync/outbound-sync.module';
 import { NotificationDeliveryModule } from './notification-delivery/notification-delivery.module';
+import envFileConfig from './config/env-file.config';
 
 @Module({
   imports: [
     ConfigModule.forRoot({
       envFilePath: `.env`,
       isGlobal: true,
+      load: [envFileConfig],
     }),
     ScheduleModule.forRoot(),
 

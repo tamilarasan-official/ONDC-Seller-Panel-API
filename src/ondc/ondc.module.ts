@@ -8,6 +8,7 @@ import { Store } from 'src/stores/entities/store.entity';
 import { Product } from 'src/products/entities/product.entity';
 import { Order } from 'src/orders/entities/order.entity';
 import { Invoice } from 'src/invoices/entities/invoice.entity';
+import { InvoiceItem } from 'src/invoices/entities/invoice-item.entity';
 import { AuditLog } from 'src/audit-logs/entities/audit-log.entity';
 import { OndcTransactionLog, OndcTransactionLogSchema } from './schemas/ondc-transaction-log.schema';
 import { City, CitySchema } from './schemas/city.schema';
@@ -15,7 +16,14 @@ import { ShiprocketModule } from 'src/shiprocket/shiprocket.module';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Store, Product, Order, Invoice, AuditLog]),
+    TypeOrmModule.forFeature([
+      Store,
+      Product,
+      Order,
+      Invoice,
+      InvoiceItem,
+      AuditLog,
+    ]),
     MongooseModule.forRootAsync({
       imports: [ConfigModule],
       useFactory: async (configService: ConfigService) => {
@@ -37,7 +45,7 @@ import { ShiprocketModule } from 'src/shiprocket/shiprocket.module';
       { name: OndcTransactionLog.name, schema: OndcTransactionLogSchema },
       { name: City.name, schema: CitySchema }
     ]),
-    ShiprocketModule,
+    forwardRef(() => ShiprocketModule),
   ],
   controllers: [OndcController],
   providers: [OndcService],
