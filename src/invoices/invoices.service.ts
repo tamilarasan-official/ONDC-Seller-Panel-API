@@ -2055,7 +2055,8 @@ export class InvoicesService {
     if (orderDetail?.order_through === 'tazty') {
       await this.updateInvoiceStatusToTazty(orderDetail, updatedInvoice, newStatus);
     }else{
-      const payload = await this.ondcService.buildOndcOrderStatusPayload(order.external_order_id,false);
+      const externalOrderId = orderDetail?.external_order_id||'';
+      const payload = await this.ondcService.buildOndcOrderStatusPayload(externalOrderId,false);
       if (payload) {
         try {
           this.logger.log(`[UPDATE_INVOICE_STATUS] ONDC status push payload: ${JSON.stringify(payload)}`);

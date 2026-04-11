@@ -827,7 +827,6 @@ export class OndcService {
 
     const auditsRaw = await this.auditLogRepository.find({
       where: { order: { id: order.id } },
-      relations: ['invoice'],
       order: { created_at: 'ASC' },
     });
     const audits = auditsRaw.map((audit) => ({
@@ -835,7 +834,7 @@ export class OndcService {
       invoiceId: audit.invoice?.id != null ? String(audit.invoice.id) : null,
       status: audit.status,
       updatedAt: new Date(audit.updated_at).toISOString(),
-    }));
+    }));  
 
     return {
       is_from_buyer: isFromBuyer,
