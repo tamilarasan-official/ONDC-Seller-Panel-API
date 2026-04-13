@@ -194,6 +194,7 @@ export const NOTIFICATION_ORDER_ELIGIBLE_ROLE_NAMES: string[] = [
   'Support Admin',
   'Fleet Admin',
   'Store Admin',
+  'Store User',
 ];
 
 /** Role names that receive order notifications for all orgs (no UserStore filter). Others are limited to orgs they have store access to. */
