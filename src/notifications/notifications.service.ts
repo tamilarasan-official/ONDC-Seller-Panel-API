@@ -266,14 +266,31 @@ export class NotificationsService {
         storeNotifications,
       );
 
-      // Get all active FCM tokens for these stores
-      const activeFcmTokens = await this.storeFcmTokenRepository.find({
-        where: {
-          store: { id: In(storeIds) },
-          is_active: true,
-        },
-        relations: ['user', 'store'],
-      });
+      // Get all active FCM tokens for these stores.
+      // For order notifications: opt-out semantics — users are notified by default.
+      // Only excluded when receive_order_notifications is explicitly set to false.
+      // Users with no preference row are included (treated as opted-in).
+      // This does NOT affect sound logic — sound is determined in FirebaseService by payload.data.status.
+      let activeFcmTokens: StoreFcmToken[];
+      if (sendStoreNotificationDto.type === 'order') {
+        activeFcmTokens = await this.storeFcmTokenRepository
+          .createQueryBuilder('token')
+          .innerJoinAndSelect('token.user', 'user')
+          .innerJoinAndSelect('token.store', 'store')
+          .leftJoin(UserNotificationPreference, 'pref', 'pref."userId" = user.id')
+          .where('store.id IN (:...storeIds)', { storeIds })
+          .andWhere('token.is_active = :active', { active: true })
+          .andWhere('(pref.id IS NULL OR pref.receive_order_notifications = true)')
+          .getMany();
+      } else {
+        activeFcmTokens = await this.storeFcmTokenRepository.find({
+          where: {
+            store: { id: In(storeIds) },
+            is_active: true,
+          },
+          relations: ['user', 'store'],
+        });
+      }
 
       if (activeFcmTokens.length === 0) {
         return new ResponseDto(
