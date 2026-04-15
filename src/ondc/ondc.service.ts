@@ -742,6 +742,7 @@ export class OndcService {
       'at-destination-hub': 'at destination hub',
       'delivery-failed': 'delivery failed',
       delivered: 'delivered',
+      cancelled: 'cancelled',
     };
     const mapInvoiceItems = (invoiceItems: InvoiceItem[]) =>
       invoiceItems
