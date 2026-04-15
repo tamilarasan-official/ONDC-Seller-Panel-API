@@ -37,6 +37,9 @@ import { OutboundSyncQueueService } from 'src/outbound-sync/outbound-sync.queue.
 import { OUTBOUND_JOB_TYPE_BUYER_CATALOG_REFRESH } from 'src/outbound-sync/outbound-sync.types';
 import { ShiprocketServiceabilityQueryDto } from 'src/shiprocket/dto/serviceability-query.dto';
 import { OndcOrderStatusUpdateMessage } from './dto/order-status-update.message.dto';
+import { UpdateOrderCancelDto } from 'src/orders/dto/update-order.dto';
+import { OrderCancelReason } from 'src/order-cancel-reasons/entities/order-cancel-reason.entity';
+import { InvoicesService } from 'src/invoices/invoices.service';
 
 @Injectable()
 export class OndcService {
@@ -67,9 +70,14 @@ export class OndcService {
     @InjectModel(City.name)
     private cityModel: Model<City>,
 
+    @InjectRepository(OrderCancelReason)
+    private readonly orderCancelReasonRepository: Repository<OrderCancelReason>,
+
     private readonly shiprocketService: ShiprocketService,
 
     private readonly outboundSyncQueueService: OutboundSyncQueueService,
+
+    private readonly invoiceService: InvoicesService,
   ) { }
 
   async fetchStores(storeSearchDto: StoreSearchDto) {
@@ -836,12 +844,28 @@ export class OndcService {
 
     const auditsRaw = await this.auditLogRepository.find({
       where: { order: { id: order.id } },
+      relations: ['order', 'invoice'],
       order: { created_at: 'ASC' },
+      select: {
+        id: true,
+        type: true,
+        status: true,
+        order:{
+          id: true,
+        },
+        invoice: {
+          id: true,
+        },
+        created_at: true,
+        updated_at: true,
+      },
     });
-    const audits = auditsRaw.map((audit) => ({
-      orderId: String(order.id),
+    const audits = auditsRaw.map((audit) => ({  
+      type: audit.type,
+      orderId: String(audit.order?.id ?? ''),
       invoiceId: audit.invoice?.id != null ? String(audit.invoice.id) : null,
       status: audit.status,
+      createdAt: new Date(audit.created_at).toISOString(),
       updatedAt: new Date(audit.updated_at).toISOString(),
     }));  
 
@@ -856,4 +880,81 @@ export class OndcService {
       audits,
     };
   }
+
+  async cancelOrder(dto: UpdateOrderCancelDto) {
+    const { external_order_id, cancel_code, cancel_reason, cancelled_by } = dto;
+    console.log('cancelByOrder DTO:', dto);
+    const order = await this.orderRepository.findOne({
+      where: { external_order_id },
+      relations: ['order_items', 'store', 'store.config'],
+    });
+    console.log('cancelByOrder DTO:', external_order_id);
+    if (!order) {
+      return new ResponseDto(false, 'Order not found', 404);
+    }
+
+    if (
+      // ['cancelled', 'completed'].includes(order.status) ||
+      // (order.payment_method !== 'cod' && order.status !== 'billed')
+      order.status != 'pending'
+    ) {
+      return new ResponseDto(
+        false,
+        `Order cannot be cancelled in ${order.status} state.`,
+        400,
+      );
+    }
+
+    let cancelReasonId: number | undefined;
+
+    if (cancel_code) {
+      const cancelReason = await this.orderCancelReasonRepository.findOne({
+        where: { code: cancel_code },
+      });
+      if (!cancelReason) {
+        return new ResponseDto(false, 'Invalid cancel reason', 400);
+      }
+      cancelReasonId = cancelReason.id;
+    }
+
+    const response = await this.invoiceService.generate({
+      order_id: order.id,
+      type: 'cancel',
+      cancel_reason_id: cancelReasonId,
+      cancel_entire_order: true,
+      items: [],
+      preparation_time: order.preparation_time,
+      is_from_buyer: cancelled_by === 'buyer',
+    });
+
+    if(response.statusCode===201 || response.statusCode===200){
+      order.status = 'cancelled';
+
+      for (const item of order.order_items) {
+        item.cancelled_quantity = item.quantity;
+      }
+  
+      await this.orderRepository.save(order);
+  
+      // const billInvoice = await this.invoiceRepository.findOne({
+      //   where: { order: { id: order.id }, type: 'bill' },
+      // });
+  
+      // if (billInvoice?.id) {
+      //   try {
+      //     await this.invoiceService.createCancelShipment(billInvoice.id);
+      //   } catch (err: any) {
+      //     this.logger.warn(
+      //       `Shiprocket/partner cancel failed for order ${order.id}: ${err?.message}`,
+      //     );
+      //   }
+      // }
+  
+      return new ResponseDto(true, 'Order cancelled successfully', 200);
+    }else{
+      this.logger.error(`Order Cancellation failed for order ${order.id}: ${response.message}`);
+      return new ResponseDto(false, "Order Cancellation failed", response.statusCode);
+    }
+  }
+
 }

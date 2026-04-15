@@ -4,6 +4,7 @@ import { OndcService } from './ondc.service';
 import { StoreSearchDto, ProductSearchDto } from './dto/search.dto';
 import { DeliveryChargesDto } from './dto/delivery.charges.dto';
 import { TransactionSearchDto } from './dto/transaction.search.dto';
+import { UpdateOrderCancelDto } from 'src/orders/dto/update-order.dto';
 
 @Controller('ondc')
 export class OndcController {
@@ -54,5 +55,12 @@ export class OndcController {
   @Post('sync-store-to-buyer')
   async syncStoreToBuyer(@Body() syncStoreToBuyerDto: any) {
     return this.ondcService.syncStoreToTazty(syncStoreToBuyerDto.store_id);
+  }
+
+  @Post('order/cancel')
+  async cancelInvoiceByOrder(
+    @Body() dto: UpdateOrderCancelDto,
+  ) {
+    return this.ondcService.cancelOrder(dto);
   }
 }
