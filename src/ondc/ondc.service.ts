@@ -843,7 +843,6 @@ export class OndcService {
       this.logger.warn(
         `[GENERATE_INVOICE] ONDC status push skipped: no billable line ids for order ${order.order_code}`,
       );
-      return null;
     }
 
     const auditsRaw = await this.auditLogRepository.find({
