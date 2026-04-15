@@ -30,5 +30,9 @@ export class UpdateOrderCancelDto {
 
   @IsString()
   @IsOptional()
+  cancel_reason?: string;
+
+  @IsString()
+  @IsOptional()
   cancelled_by?: string;
 }
