@@ -780,7 +780,7 @@ export class OndcService {
 
     const allOrderInvoices = await this.invoiceRepository.find({
       where: { order: { id: order.id } },
-      relations: ['invoice_items', 'invoice_items.order_item'],
+      relations: ['invoice_items', 'invoice_items.order_item', 'cancel_reason'],
       order: { id: 'ASC' },
     });
 
@@ -797,6 +797,12 @@ export class OndcService {
           type: inv.type,
           status,
           items,
+          ...(inv.type === 'cancel'
+            ? {
+                cancel_code: inv.cancel_reason?.code,
+                cancel_reason: inv.cancel_reason?.reason,
+              }
+            : {}),
         };
       })
       .filter(
@@ -806,6 +812,8 @@ export class OndcService {
           id: string;
           type: 'bill' | 'cancel' | 'return';
           status: string;
+          cancel_code?: string;
+          cancel_reason?: string;
           items: {
             id: string;
             productId: string;
