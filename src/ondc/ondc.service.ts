@@ -545,54 +545,58 @@ export class OndcService {
       throw new BadRequestException('Order ID is required');
     }
 
-    const normalizedOrderId = orderId.toString();
+    // const normalizedOrderId = orderId.toString();
 
-    const order = await this.orderRepository.findOne({
-      where: { external_order_id: normalizedOrderId },
-      relations: [
-        'customer',
-        'order_items',
-        'order_items.product',
-        'order_items.product_variant',
-        'order_items.product_addon',
-      ],
-    });
+    // const order = await this.orderRepository.findOne({
+    //   where: { external_order_id: normalizedOrderId },
+    //   relations: [
+    //     'customer',
+    //     'order_items',
+    //     'order_items.product_variant',
+    //     'order_items.product_addon',
+    //   ],
+    // });
 
-    if (!order) {
-      throw new NotFoundException('Order not found');
+    // if (!order) {
+    //   throw new NotFoundException('Order not found');
+    // }
+
+    // const invoices = await this.invoiceRepository.find({
+    //   where: { order: { id: order.id } },
+    //   relations: [
+    //     'order',
+    //     'order.invoices',
+    //     'order.customer',
+    //     'order.timeline',
+    //     'invoice_items',
+    //     'invoice_items.order_item',
+    //     'invoice_items.order_item.product_variant',
+    //     'invoice_items.order_item.product_addon',
+    //   ],
+    //   order: { created_at: 'DESC' },
+    // });
+
+    // const auditTrail = await this.auditLogRepository.find({
+    //   where: { order: { id: order.id } },
+    //   relations: ['invoice'],
+    //   order: { created_at: 'ASC' },
+    // });
+
+    // const orderPayload = DtoFactory.orderDto(order);
+    // const invoicesPayload = await DtoFactory.invoiceDtoArray(invoices, false);
+    // const auditTrailPayload = DtoFactory.auditLogDtoArray(auditTrail);
+
+    // return new ResponseDto(true, 'Order details fetched successfully', 200, {
+    //   order: orderPayload,
+    //   invoices: invoicesPayload,
+    //   audit_trail: auditTrailPayload,
+    // });
+    const responsePayload = await this.buildOndcOrderStatusPayload(orderId, false);
+    if (!responsePayload) {
+      throw new BadRequestException('Failed to build order status payload');
     }
-
-    const invoices = await this.invoiceRepository.find({
-      where: { order: { id: order.id } },
-      relations: [
-        'order',
-        'order.invoices',
-        'order.customer',
-        'order.timeline',
-        'invoice_items',
-        'invoice_items.order_item',
-        'invoice_items.order_item.product',
-        'invoice_items.order_item.product_variant',
-        'invoice_items.order_item.product_addon',
-      ],
-      order: { created_at: 'DESC' },
-    });
-
-    const auditTrail = await this.auditLogRepository.find({
-      where: { order: { id: order.id } },
-      relations: ['invoice'],
-      order: { created_at: 'ASC' },
-    });
-
-    const orderPayload = DtoFactory.orderDto(order);
-    const invoicesPayload = await DtoFactory.invoiceDtoArray(invoices, false);
-    const auditTrailPayload = DtoFactory.auditLogDtoArray(auditTrail);
-
-    return new ResponseDto(true, 'Order details fetched successfully', 200, {
-      order: orderPayload,
-      invoices: invoicesPayload,
-      audit_trail: auditTrailPayload,
-    });
+    delete responsePayload.is_from_buyer;
+    return new ResponseDto(true, 'Order details fetched successfully', 200, responsePayload);
   }
 
   async syncStoreToTazty(storeId: number) {
@@ -705,9 +709,9 @@ export class OndcService {
   /**
    * Builds ONDC adapter payload in the current seller-adapter contract.
    */
-  public async buildOndcOrderStatusPayload(ondcOrderId: string, isFromBuyer:boolean): Promise<Record<string, unknown> | null> {
-    
-    const order = await this.orderRepository.findOne({ where: { external_order_id: ondcOrderId }, relations: ['store'] });
+  public async buildOndcOrderStatusPayload(ondcOrderId: string, isFromBuyer: boolean): Promise<Record<string, unknown> | null> {
+
+    const order = await this.orderRepository.findOne({ where: { external_order_id: ondcOrderId }, relations: ['order_items'] });
     if (!order) {
       this.logger.warn(
         `[GENERATE_INVOICE] ONDC status push skipped: order not found for ondc_order_id ${ondcOrderId}`,
@@ -715,7 +719,7 @@ export class OndcService {
       return null;
     }
 
-    const storeId = order.store.id;
+    const storeId = order.store_data?.id;
     if (storeId == null || !order.external_order_id) {
       this.logger.warn(
         `[GENERATE_INVOICE] ONDC status push skipped: missing store_data.id or external_order_id for order ${order.id}`,
@@ -808,9 +812,9 @@ export class OndcService {
           items,
           ...(inv.type === 'cancel'
             ? {
-                cancel_code: inv.cancel_reason?.code,
-                cancel_reason: inv.cancel_reason?.reason,
-              }
+              cancel_code: inv.cancel_reason?.code,
+              cancel_reason: inv.cancel_reason?.reason,
+            }
             : {}),
         };
       })
@@ -850,7 +854,7 @@ export class OndcService {
         id: true,
         type: true,
         status: true,
-        order:{
+        order: {
           id: true,
         },
         invoice: {
@@ -860,14 +864,14 @@ export class OndcService {
         updated_at: true,
       },
     });
-    const audits = auditsRaw.map((audit) => ({  
+    const audits = auditsRaw.map((audit) => ({
       type: audit.type,
       orderId: String(audit.order?.id ?? ''),
       invoiceId: audit.invoice?.id != null ? String(audit.invoice.id) : null,
       status: audit.status,
       createdAt: new Date(audit.created_at).toISOString(),
       updatedAt: new Date(audit.updated_at).toISOString(),
-    }));  
+    }));
 
     return {
       is_from_buyer: isFromBuyer,
@@ -875,7 +879,7 @@ export class OndcService {
       store_name: String(order.store_data?.name ?? ''),
       ondc_order_id: order.external_order_id,
       seller_order_id: String(order.id),
-      order_status,
+      order,
       invoices,
       audits,
     };
@@ -927,19 +931,19 @@ export class OndcService {
       is_from_buyer: cancelled_by === 'buyer',
     });
 
-    if(response.statusCode===201 || response.statusCode===200){
+    if (response.statusCode === 201 || response.statusCode === 200) {
       order.status = 'cancelled';
 
       for (const item of order.order_items) {
         item.cancelled_quantity = item.quantity;
       }
-  
+
       await this.orderRepository.save(order);
-  
+
       // const billInvoice = await this.invoiceRepository.findOne({
       //   where: { order: { id: order.id }, type: 'bill' },
       // });
-  
+
       // if (billInvoice?.id) {
       //   try {
       //     await this.invoiceService.createCancelShipment(billInvoice.id);
@@ -949,9 +953,9 @@ export class OndcService {
       //     );
       //   }
       // }
-  
+
       return new ResponseDto(true, 'Order cancelled successfully', 200);
-    }else{
+    } else {
       this.logger.error(`Order Cancellation failed for order ${order.id}: ${response.message}`);
       return new ResponseDto(false, "Order Cancellation failed", response.statusCode);
     }
