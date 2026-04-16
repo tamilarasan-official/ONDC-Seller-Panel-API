@@ -694,7 +694,7 @@ export class NotificationsService {
         }
         prefs = this.userNotificationPreferenceRepository.create({
           user,
-          receive_order_notifications: true,
+          receive_order_notifications: false,
         });
         await this.userNotificationPreferenceRepository.save(prefs);
       }
@@ -736,7 +736,7 @@ export class NotificationsService {
         }
         prefs = this.userNotificationPreferenceRepository.create({
           user,
-          receive_order_notifications: dto.receive_order_notifications ?? true,
+          receive_order_notifications: dto.receive_order_notifications ?? false,
         });
       } else if (dto.receive_order_notifications !== undefined) {
         prefs.receive_order_notifications = dto.receive_order_notifications;
