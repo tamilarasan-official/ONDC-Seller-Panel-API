@@ -20,7 +20,7 @@ export class UserNotificationPreference {
   @JoinColumn()
   user: User;
 
-  @Column({ type: 'boolean', default: true })
+  @Column({ type: 'boolean', default: false })
   receive_order_notifications: boolean;
 
   @CreateDateColumn()
