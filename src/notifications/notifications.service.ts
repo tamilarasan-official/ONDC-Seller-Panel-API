@@ -267,16 +267,26 @@ export class NotificationsService {
         storeNotifications,
       );
 
-      // Get all active FCM tokens for these stores
-      const activeFcmTokens = await this.storeFcmTokenRepository.find({
-        where: {
-          store: { id: In(storeIds) },
-          is_active: true,
-        },
-        relations: ['user', 'store'],
-      });
+      // Optimized: fetch active store tokens and apply preference rule in SQL.
+      // Rule: explicit false => blocked; true or missing row => allowed.
+      const deliverableFcmTokens = await this.storeFcmTokenRepository
+        .createQueryBuilder('token')
+        .innerJoinAndSelect('token.store', 'store')
+        .innerJoinAndSelect('token.user', 'user')
+        .leftJoin(
+          UserNotificationPreference,
+          'pref',
+          'pref.userId = user.id',
+        )
+        .where('token.is_active = :isActive', { isActive: true })
+        .andWhere('store.id IN (:...storeIds)', { storeIds })
+        .andWhere(
+          '(pref.receive_order_notifications IS NULL OR pref.receive_order_notifications = :allow)',
+          { allow: true },
+        )
+        .getMany();
 
-      if (activeFcmTokens.length === 0) {
+      if (deliverableFcmTokens.length === 0) {
         return new ResponseDto(
           false,
           'No active FCM tokens found for specified stores',
@@ -285,7 +295,7 @@ export class NotificationsService {
       }
 
       // Group tokens by store for tracking
-      const tokensByStore = activeFcmTokens.reduce((acc, token) => {
+      const tokensByStore = deliverableFcmTokens.reduce((acc, token) => {
         const storeId = token.store.id;
         if (!acc[storeId]) acc[storeId] = [];
         acc[storeId].push(token);
@@ -374,7 +384,7 @@ export class NotificationsService {
           stores_notified: storeIds.length,
           users_sent: totalSent,
           users_failed: totalFailed,
-          total_tokens: activeFcmTokens.length,
+          total_tokens: deliverableFcmTokens.length,
           invalid_tokens_cleaned: allInvalidTokens.length,
         },
       );
