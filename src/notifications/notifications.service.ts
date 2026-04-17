@@ -74,6 +74,7 @@ export class NotificationsService {
     return user;
   }
 
+
   async registerStoreToken(
     userId: number,
     registerStoreTokenDto: RegisterStoreTokenDto,
@@ -744,8 +745,106 @@ export class NotificationsService {
     }
   }
 
+  /** Admin: get another user's notification preferences. Admin must be Super Admin or Super User. */
+  async getAdminNotificationPreferences(
+    adminId: number,
+    targetUserId: number,
+  ): Promise<ResponseDto<any>> {
+    try {
+      const admin = await this.ensureEligibleRole(adminId);
+
+      const targetUser = await this.userRepository.findOne({
+        where: { id: targetUserId },
+      });
+      if (!targetUser) {
+        throw new NotFoundException('Target user not found');
+      }
+
+      let prefs = await this.userNotificationPreferenceRepository.findOne({
+        where: { user: { id: targetUserId } },
+      });
+
+      if (!prefs) {
+        prefs = this.userNotificationPreferenceRepository.create({
+          user: targetUser,
+          receive_order_notifications: true,
+          changed_by: admin,
+        });
+        await this.userNotificationPreferenceRepository.save(prefs);
+      }
+
+      return new ResponseDto(
+        true,
+        'Preferences retrieved successfully',
+        200,
+        {
+          receive_order_notifications: prefs.receive_order_notifications,
+        },
+      );
+    } catch (error) {
+      if (error instanceof ForbiddenException || error instanceof NotFoundException) {
+        throw error;
+      }
+      this.logger.error('Failed to get admin notification preferences:', error);
+      return new ResponseDto(false, 'Failed to get notification preferences', 500);
+    }
+  }
+
+  /** Admin: update another user's notification preferences. Admin must be Super Admin or Super User. */
+  async updateAdminNotificationPreferences(
+    adminId: number,
+    targetUserId: number,
+    dto: UpdateNotificationPreferencesDto,
+  ): Promise<ResponseDto<any>> {
+    try {
+      const admin = await this.ensureEligibleRole(adminId);
+
+      const targetUser = await this.userRepository.findOne({
+        where: { id: targetUserId },
+      });
+      if (!targetUser) {
+        throw new NotFoundException('Target user not found');
+      }
+
+      let prefs = await this.userNotificationPreferenceRepository.findOne({
+        where: { user: { id: targetUserId } },
+      });
+
+      if (!prefs) {
+        prefs = this.userNotificationPreferenceRepository.create({
+          user: targetUser,
+          receive_order_notifications: true,
+          changed_by: admin,
+        });
+      } else {
+        // New API behaviour: do not auto-toggle when value is omitted.
+        if (dto.receive_order_notifications !== undefined) {
+          prefs.receive_order_notifications = dto.receive_order_notifications;
+        }
+        prefs.changed_by = admin;
+      }
+
+      await this.userNotificationPreferenceRepository.save(prefs);
+
+      return new ResponseDto(
+        true,
+        'Preferences updated successfully',
+        200,
+        {
+          receive_order_notifications: prefs.receive_order_notifications,
+        },
+      );
+    } catch (error) {
+      if (error instanceof ForbiddenException || error instanceof NotFoundException) {
+        throw error;
+      }
+      this.logger.error('Failed to update admin notification preferences:', error);
+      return new ResponseDto(false, 'Failed to update notification preferences', 500);
+    }
+  }
+
   /**
-   * Send order notification to eligible users (by role + opt-in + org access).
+   * Send order notification to eligible users (by role + preference + org access).
    * Super Admin/Super User get all orgs; others only orgs they have store access to.
    * Throws on FCM / DB errors so BullMQ workers can retry; callers that need sync-only
    * behaviour should wrap in try/catch (e.g. OrdersService fallback).
@@ -764,18 +863,44 @@ export class NotificationsService {
 
     const orgCode = store.organization_code;
 
+    const eligibleUsers = await this.userRepository
+      .createQueryBuilder('user')
+      .leftJoinAndSelect('user.roles', 'role')
+      .leftJoinAndSelect('user.stores', 'userStore')
+      .leftJoinAndSelect('userStore.store', 'store')
+      .where('role.name IN (:...roleNames)', {
+        roleNames: NOTIFICATION_ORDER_ELIGIBLE_ROLE_NAMES,
+      })
+      .distinct(true)
+      .getMany();
+
+    if (eligibleUsers.length === 0) {
+      return;
+    }
+
+    const userIds = eligibleUsers.map((u) => u.id);
     const prefs = await this.userNotificationPreferenceRepository.find({
-      where: { receive_order_notifications: true },
-      relations: ['user', 'user.roles', 'user.stores', 'user.stores.store'],
+      where: { user: { id: In(userIds) } },
+      relations: ['user'],
     });
+    const prefByUserId = new Map(
+      prefs.map((p) => [p.user.id, p.receive_order_notifications]),
+    );
 
     const eligibleUserIds: number[] = [];
 
-    for (const pref of prefs) {
-      const user = pref.user as User & {
-        roles?: { name: string }[];
-        stores?: { store?: { organization_code: string } }[];
-      };
+    for (const user of eligibleUsers as (User & {
+      roles?: { name: string }[];
+      stores?: { store?: { organization_code: string } }[];
+    })[]) {
+      // Keep previous flow for legacy users:
+      // - missing preference row => allowed
+      // - explicit false => blocked
+      // - true => allowed
+      const prefValue = prefByUserId.get(user.id);
+      if (prefValue === false) {
+        continue;
+      }
       const roleNames = (user.roles || []).map((r) => r.name);
       const hasEligibleRole = NOTIFICATION_ORDER_ELIGIBLE_ROLE_NAMES.some(
         (name) => roleNames.includes(name),

@@ -24,7 +24,7 @@ export class NotificationsController {
   constructor(
     private readonly notificationsService: NotificationsService,
     private readonly firebaseConfigService: FirebaseConfigService,
-  ) {}
+  ) { }
 
   @Get('config')
   getFirebaseConfig() {
@@ -212,6 +212,28 @@ export class NotificationsController {
       body.title,
       body.message,
       body.systemData,
+    );
+  }
+  @Get('preferences/:userId')
+  getAdminNotificationPreferences(
+    @Req() req,
+    @Param('userId') targetUserId: string,
+  ) {
+    return this.notificationsService.getAdminNotificationPreferences(
+      req.user.id,
+      +targetUserId,
+    );
+  }
+  @Patch('preferences/:userId')
+  updateAdminNotificationPreferences(
+    @Req() req,
+    @Param('userId') targetUserId: string,
+    @Body() body: UpdateNotificationPreferencesDto,
+  ) {
+    return this.notificationsService.updateAdminNotificationPreferences(
+      req.user.id,
+      +targetUserId,
+      body,
     );
   }
 }
