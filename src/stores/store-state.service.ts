@@ -712,20 +712,11 @@ export class StoreStateService {
     const safePage = Math.max(1, Number(page) || 1);
     const safeLimit = Math.max(1, Math.min(100, Number(limit) || 20));
 
-    const overrideQuery = this.overrideRepository
-      .createQueryBuilder('override')
-      .leftJoinAndSelect('override.store', 'store')
-      .leftJoinAndSelect('override.actorUser', 'actorUser');
-
-    if (storeId && !Number.isNaN(storeId)) {
-      overrideQuery.andWhere('override.storeId = :storeId', { storeId });
-    }
-
-    if (orgCode) {
-      overrideQuery.andWhere('store.organization_code = :orgCode', { orgCode });
-    }
-
-    const overrides = await overrideQuery.getMany();
+    // Logs are sourced only from store_outbox_events (append-only audit).
+    // store_status_override is a single upserted row per store and was
+    // previously merged here, which duplicated the same close/open in the UI
+    // as a second line with a different timestamp semantics (created_at vs
+    // occurred_at). Operators expect one row per actual state change.
 
     const outboxQuery = this.outboxRepository
       .createQueryBuilder('event')
@@ -748,10 +739,7 @@ export class StoreStateService {
     const outboxActorUserIds = outboxRows
       .map((row) => Number((row.payload as Record<string, any>)?.actor_user_id))
       .filter((id) => Number.isInteger(id) && id > 0);
-    const overrideActorUserIds = overrides
-      .map((row) => Number(row.actorUserId))
-      .filter((id) => Number.isInteger(id) && id > 0);
-    const actorUserIds = Array.from(new Set([...outboxActorUserIds, ...overrideActorUserIds]));
+    const actorUserIds = Array.from(new Set(outboxActorUserIds));
 
     const actorUsers =
       actorUserIds.length > 0
@@ -794,25 +782,7 @@ export class StoreStateService {
       };
     });
 
-    const overrideLogs = overrides.map((row) => ({
-      source: 'STORE_STATUS_OVERRIDE' as const,
-      store_id: row.storeId,
-      store_name: row.store?.name || 'NA',
-      store_status: row.store?.status || 'NA',
-      override_state: row.state,
-      reason_code: row.reason_code ?? null,
-      note: row.note ?? null,
-      ttl_seconds: row.ttl_seconds ?? 0,
-      expires_at: row.expires_at?.toISOString() ?? '',
-      created_at: row.createdAt?.toISOString() ?? '',
-      updated_at: row.updatedAt?.toISOString() ?? '',
-      actor_user_id: row.actorUserId ?? null,
-      actor_user_name:
-        row.actorUser?.name?.trim() ||
-        (row.actorUserId ? actorNameById.get(row.actorUserId) || 'NA' : 'NA'),
-    }));
-
-    const combinedLogs = [...overrideLogs, ...outboxLogs].sort(
+    const combinedLogs = [...outboxLogs].sort(
       (a, b) =>
         new Date(b.created_at || b.updated_at || 0).getTime() -
         new Date(a.created_at || a.updated_at || 0).getTime(),
