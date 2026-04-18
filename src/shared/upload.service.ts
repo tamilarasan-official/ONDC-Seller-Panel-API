@@ -14,6 +14,13 @@ export class UploadService {
   private readonly envName = process.env.AWS_ENV_NAME;
 
   constructor() {
+    // Cap S3/HTTP timings so a stalled upload (slow network / unreachable
+    // endpoint) cannot hang the request forever. Defaults to ~8s read, ~3s
+    // connect, 2 retries — overridable via env vars.
+    const connectTimeout = Number(process.env.S3_CONNECT_TIMEOUT_MS) || 3000;
+    const httpTimeout = Number(process.env.S3_HTTP_TIMEOUT_MS) || 8000;
+    const maxRetries = Number(process.env.S3_MAX_RETRIES);
+
     this.s3 = new AWS.S3({
       endpoint: new AWS.Endpoint(this.bucketUrl || ''),
       accessKeyId: process.env.AWS_ACCESS_KEY_ID,
@@ -21,6 +28,11 @@ export class UploadService {
       region: process.env.AWS_REGION,
       s3ForcePathStyle: true,
       signatureVersion: 'v4',
+      maxRetries: Number.isFinite(maxRetries) ? maxRetries : 2,
+      httpOptions: {
+        connectTimeout,
+        timeout: httpTimeout,
+      },
     });
   }
 
