@@ -491,6 +491,15 @@ export class CreateStoreDto {
   @IsString()
   gst_no?: string;
 
+  // Optional top-level FSSAI. Historically the UI collected this per-address
+  // only (StoreAddressDto.fssai_no), but some flows (authenticated edit,
+  // StoreAdditionalFieldsSection) also send it at the top level. Declaring
+  // it here prevents ValidationPipe({ whitelist: true }) from silently
+  // dropping the field and keeps parity with UpdateStoreDto.
+  @IsOptional()
+  @IsString()
+  fssai_no?: string;
+
   @Transform(({ value }) => value === 'true' || value === true)
   @IsBoolean()
   @IsOptional()
@@ -602,6 +611,15 @@ export class RegisterStoreDto {
   @IsOptional()
   @IsString()
   aadhar_no?: string;
+
+  // Optional top-level FSSAI. The self-signup UI collects fssai_no per
+  // address (Single/MultiLocationForm), but declaring it here lets a client
+  // also send it at the top level without ValidationPipe({ whitelist: true })
+  // stripping it. The service still primarily reads the per-address value
+  // (see registration() → storeAddress.fssai_no).
+  @IsOptional()
+  @IsString()
+  fssai_no?: string;
 
   @Transform(({ value }) => value === 'true' || value === true)
   @IsBoolean()

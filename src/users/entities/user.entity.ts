@@ -3,6 +3,7 @@ import {
   Column,
   CreateDateColumn,
   Entity,
+  Index,
   JoinTable,
   ManyToMany,
   OneToMany,
@@ -19,6 +20,7 @@ export class User {
   @Column({ type: 'varchar', length: 255, nullable: false })
   name: string;
 
+  @Index('IDX_user_email')
   @Column({ type: 'varchar', length: 255, nullable: false })
   email: string;
 
