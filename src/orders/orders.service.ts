@@ -917,6 +917,33 @@ export class OrdersService {
       });
     }
 
+    // New-tab pending list: restrict to today when search=pending and store_id is set,
+    // unless caller already scoped dates via date_range or from_date+to_date.
+    const storeIdProvided =
+      storeId !== undefined &&
+      storeId !== null &&
+      String(storeId).trim() !== '';
+    const isPendingSearch =
+      filters?.search &&
+      (Array.isArray(filters.search) ? filters.search : [filters.search]).some(
+        (t) => String(t).trim().toLowerCase() === 'pending',
+      );
+    if (
+      storeIdProvided &&
+      isPendingSearch &&
+      !filters?.date_range &&
+      !(filters?.from_date && filters?.to_date)
+    ) {
+      const { start, end } = this.getDateRange('today');
+      query.andWhere(
+        'order.created_at BETWEEN :pendingTodayStart AND :pendingTodayEnd',
+        {
+          pendingTodayStart: start,
+          pendingTodayEnd: end,
+        },
+      );
+    }
+
     if (filters?.search && filters.search.length) {
       const terms = Array.isArray(filters.search)
         ? filters.search
