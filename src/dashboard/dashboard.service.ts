@@ -846,6 +846,13 @@ export class DashboardService {
     };
   }
 
+  /**
+   * Resolves [start, end] for dashboard filters. Uses server-local calendar boundaries
+   * except `selection`, which uses IST-aligned dates from the controller.
+   *
+   * `last_7_days` / `last_30_days`: inclusive calendar days ending today (local):
+   * 7 = today minus 6 through today; 30 = today minus 29 through today.
+   */
   async getDateRange(filter: { type: string, from: Date, to: Date }) {
     const now = new Date();
     let start: Date;
@@ -871,6 +878,52 @@ export class DashboardService {
         start = new Date(now.getFullYear(), now.getMonth(), 1);
         end = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
         break;
+
+      case 'last_7_days': {
+        const anchor = new Date();
+        end = new Date(
+          anchor.getFullYear(),
+          anchor.getMonth(),
+          anchor.getDate(),
+          23,
+          59,
+          59,
+          999,
+        );
+        start = new Date(
+          anchor.getFullYear(),
+          anchor.getMonth(),
+          anchor.getDate() - 6,
+          0,
+          0,
+          0,
+          0,
+        );
+        break;
+      }
+
+      case 'last_30_days': {
+        const anchor = new Date();
+        end = new Date(
+          anchor.getFullYear(),
+          anchor.getMonth(),
+          anchor.getDate(),
+          23,
+          59,
+          59,
+          999,
+        );
+        start = new Date(
+          anchor.getFullYear(),
+          anchor.getMonth(),
+          anchor.getDate() - 29,
+          0,
+          0,
+          0,
+          0,
+        );
+        break;
+      }
 
       case 'selection':
         start = filter.from;
@@ -1458,8 +1511,8 @@ export class DashboardService {
       .limit(5)
       .getRawMany();
 
-    // Compare selected period with previous equivalent period based on filter type
-    // (today/this_week/this_month/selection). This keeps declining_trend aligned with OverallKPI filter.
+    // Compare selected period with previous equivalent period (same duration as [start,end]).
+    // Aligned with Overall KPI filter presets including last_7_days / last_30_days.
     const decliningTrendSql = `
   SELECT
     s.id as store_id,
@@ -2067,7 +2120,13 @@ export class DashboardService {
     const net_revenue_change_pct = this.calculateChange(netRevenue, prevNetRevenue);
 
     const groupBy: 'day' | 'week' | 'month' | 'time' =
-      filter.type === 'today' ? 'time' : filter.type === 'this_week' ? 'day' : 'week';
+      filter.type === 'today'
+        ? 'time'
+        : filter.type === 'this_week' ||
+            filter.type === 'last_7_days' ||
+            filter.type === 'last_30_days'
+          ? 'day'
+          : 'week';
 
     const stats = await this.getOrderDashboardStats(
       storeId,
