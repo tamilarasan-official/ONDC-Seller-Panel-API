@@ -9,6 +9,7 @@ import { Product } from 'src/products/entities/product.entity';
 import { OrderItem } from 'src/orders/entities/order-item.entity';
 import { Invoice } from 'src/invoices/entities/invoice.entity';
 import { AuditLog } from 'src/audit-logs/entities/audit-log.entity';
+import { Review } from 'src/reviews/entities/review.entity';
 
 @Module({
   imports: [
@@ -20,6 +21,7 @@ import { AuditLog } from 'src/audit-logs/entities/audit-log.entity';
       OrderItem,
       Invoice,
       AuditLog,
+      Review,
     ]),
   ],
   controllers: [DashboardController],
