@@ -10,6 +10,7 @@ import { OrderItem } from 'src/orders/entities/order-item.entity';
 import { Invoice } from 'src/invoices/entities/invoice.entity';
 import { UserRole } from 'src/config/constants';
 import { AuditLog } from 'src/audit-logs/entities/audit-log.entity';
+import { Review } from 'src/reviews/entities/review.entity';
 
 @Injectable()
 export class DashboardService {
@@ -28,6 +29,8 @@ export class DashboardService {
     private invoiceRepository: Repository<Invoice>,
     @InjectRepository(AuditLog)
     private auditLogRepository: Repository<AuditLog>,
+    @InjectRepository(Review)
+    private reviewRepository: Repository<Review>,
   ) { }
 
   /**
@@ -1093,6 +1096,165 @@ export class DashboardService {
     };
   }
 
+  /**
+   * Store-level review stars in [start, end]: count, mean rating, and 1–5 histogram.
+   * Only `status = 'visible'` rows. Joins `store` for `organization_code` and optional store id list.
+   * Empty `storeScopeIds` = all stores in the org (same idea as super-scoped customer repeat metrics).
+   */
+  private async computeReviewRatingSummary(
+    orgCode: string,
+    start: Date,
+    end: Date,
+    storeScopeIds: number[],
+  ): Promise<{
+    review_count: number;
+    avg_rating: number | null;
+    rating_histogram: Record<'1' | '2' | '3' | '4' | '5', number>;
+  }> {
+    const qb = this.reviewRepository
+      .createQueryBuilder('r')
+      .innerJoin(Store, 'store', 'store.id = r.store_id')
+      .where('store.organization_code = :orgCode', { orgCode })
+      .andWhere('r.created_at BETWEEN :start AND :end', { start, end })
+      .andWhere('r.status = :reviewStatus', { reviewStatus: 'visible' });
+
+    if (storeScopeIds.length) {
+      qb.andWhere('r.store_id IN (:...reviewStoreScopeIds)', {
+        reviewStoreScopeIds: storeScopeIds,
+      });
+    }
+
+    const raw = await qb
+      .select('COUNT(r.id)', 'review_count')
+      .addSelect('ROUND(AVG(r.rating)::numeric, 2)', 'avg_rating')
+      .addSelect(
+        'COALESCE(SUM(CASE WHEN r.rating = 1 THEN 1 ELSE 0 END), 0)',
+        'stars_1',
+      )
+      .addSelect(
+        'COALESCE(SUM(CASE WHEN r.rating = 2 THEN 1 ELSE 0 END), 0)',
+        'stars_2',
+      )
+      .addSelect(
+        'COALESCE(SUM(CASE WHEN r.rating = 3 THEN 1 ELSE 0 END), 0)',
+        'stars_3',
+      )
+      .addSelect(
+        'COALESCE(SUM(CASE WHEN r.rating = 4 THEN 1 ELSE 0 END), 0)',
+        'stars_4',
+      )
+      .addSelect(
+        'COALESCE(SUM(CASE WHEN r.rating = 5 THEN 1 ELSE 0 END), 0)',
+        'stars_5',
+      )
+      .getRawOne();
+
+    const reviewCount = Number(raw?.review_count ?? 0);
+    const avgRaw = raw?.avg_rating;
+    const avgRating =
+      reviewCount > 0 && avgRaw !== null && avgRaw !== undefined
+        ? Number(avgRaw)
+        : null;
+
+    return {
+      review_count: reviewCount,
+      avg_rating: avgRating,
+      rating_histogram: {
+        '1': Number(raw?.stars_1 ?? 0),
+        '2': Number(raw?.stars_2 ?? 0),
+        '3': Number(raw?.stars_3 ?? 0),
+        '4': Number(raw?.stars_4 ?? 0),
+        '5': Number(raw?.stars_5 ?? 0),
+      },
+    };
+  }
+
+  /** Minimum visible reviews per store to appear in top/bottom leaderboard (reduces single-review noise). */
+  private static readonly STORE_REVIEW_LEADERBOARD_MIN_REVIEWS = 5;
+  private static readonly STORE_REVIEW_LEADERBOARD_LIMIT = 5;
+
+  /**
+   * Top / bottom stores by average `reviews.rating` in [start, end], same scope as `computeReviewRatingSummary`.
+   * Only `status = 'visible'`. Stores below `STORE_REVIEW_LEADERBOARD_MIN_REVIEWS` review count are omitted.
+   */
+  private async computeStoreReviewLeaderboard(
+    orgCode: string,
+    start: Date,
+    end: Date,
+    storeScopeIds: number[],
+  ): Promise<{
+    min_reviews_for_ranking: number;
+    top_rated_stores: Array<{
+      store_id: number;
+      store_name: string;
+      avg_rating: number;
+      review_count: number;
+    }>;
+    bottom_rated_stores: Array<{
+      store_id: number;
+      store_name: string;
+      avg_rating: number;
+      review_count: number;
+    }>;
+  }> {
+    const minReviews = DashboardService.STORE_REVIEW_LEADERBOARD_MIN_REVIEWS;
+    const limit = DashboardService.STORE_REVIEW_LEADERBOARD_LIMIT;
+
+    const buildBase = () => {
+      const qb = this.reviewRepository
+        .createQueryBuilder('r')
+        .innerJoin(Store, 'store', 'store.id = r.store_id')
+        .where('store.organization_code = :orgCode', { orgCode })
+        .andWhere('r.created_at BETWEEN :start AND :end', { start, end })
+        .andWhere('r.status = :reviewStatus', { reviewStatus: 'visible' });
+      if (storeScopeIds.length) {
+        qb.andWhere('r.store_id IN (:...reviewStoreScopeIds)', {
+          reviewStoreScopeIds: storeScopeIds,
+        });
+      }
+      return qb;
+    };
+
+    const mapRow = (row: Record<string, unknown>) => ({
+      store_id: Number(row.store_id),
+      store_name: String(row.store_name ?? ''),
+      avg_rating: Number(row.avg_rating),
+      review_count: Number(row.review_count),
+    });
+
+    const topRaw = await buildBase()
+      .select('store.id', 'store_id')
+      .addSelect('store.name', 'store_name')
+      .addSelect('COUNT(r.id)', 'review_count')
+      .addSelect('ROUND(AVG(r.rating)::numeric, 2)', 'avg_rating')
+      .groupBy('store.id')
+      .addGroupBy('store.name')
+      .having('COUNT(r.id) >= :minReviews', { minReviews })
+      .orderBy('AVG(r.rating)', 'DESC')
+      .addOrderBy('COUNT(r.id)', 'DESC')
+      .limit(limit)
+      .getRawMany();
+
+    const bottomRaw = await buildBase()
+      .select('store.id', 'store_id')
+      .addSelect('store.name', 'store_name')
+      .addSelect('COUNT(r.id)', 'review_count')
+      .addSelect('ROUND(AVG(r.rating)::numeric, 2)', 'avg_rating')
+      .groupBy('store.id')
+      .addGroupBy('store.name')
+      .having('COUNT(r.id) >= :minReviews', { minReviews })
+      .orderBy('AVG(r.rating)', 'ASC')
+      .addOrderBy('COUNT(r.id)', 'DESC')
+      .limit(limit)
+      .getRawMany();
+
+    return {
+      min_reviews_for_ranking: minReviews,
+      top_rated_stores: topRaw.map(mapRow),
+      bottom_rated_stores: bottomRaw.map(mapRow),
+    };
+  }
+
   private scopeStoreEntityIds(
     qb: SelectQueryBuilder<any>,
     scopedStoreIds: number[],
@@ -1719,6 +1881,21 @@ export class DashboardService {
       customerRepeatStoreScope,
     );
 
+    const reviewRatingStoreScope = viewerIsSuper ? [] : scopedStoreIds;
+    const reviewRatingSummary = await this.computeReviewRatingSummary(
+      orgCode || '',
+      start,
+      end,
+      reviewRatingStoreScope,
+    );
+
+    const storeReviewLeaderboard = await this.computeStoreReviewLeaderboard(
+      orgCode || '',
+      start,
+      end,
+      reviewRatingStoreScope,
+    );
+
     // Order preparation SLA metrics: Time from order creation to invoice 'packed' status
     // Agreed SLA from invoice.preparation_time (ISO 8601 Duration), actual time from order creation to packed audit event
     const prepTimeSlaBaseQb = this.scopeOrderStoreIds(
@@ -1795,6 +1972,8 @@ export class DashboardService {
         customer_repeat_metrics_scope: viewerIsSuper
           ? 'organization'
           : 'stores',
+        /** Where review stars aggregate: same scope rules as `customer_repeat_metrics_scope`. */
+        review_rating_summary_scope: viewerIsSuper ? 'organization' : 'stores',
       },
       store_cards: {
         total_stores: Number(storeCardRaw?.total_stores ?? 0),
@@ -1864,6 +2043,8 @@ export class DashboardService {
         accepted_by_store_admin_user: Number(orderAcceptanceSummaryRaw?.accepted_by_store_admin_user ?? 0),
       },
       customer_repeat_metrics: customerRepeatMetrics,
+      review_rating_summary: reviewRatingSummary,
+      store_review_leaderboard: storeReviewLeaderboard,
       prep_time_sla_metrics: {
         total_orders_with_sla: Number(prepTimeSlaMetricsRaw?.total_orders_with_sla ?? 0),
         sla_met: Number(prepTimeSlaMetricsRaw?.sla_met_count ?? 0),
@@ -2158,6 +2339,13 @@ export class DashboardService {
       [storeId],
     );
 
+    const reviewRatingSummary = await this.computeReviewRatingSummary(
+      orgCode || '',
+      start,
+      end,
+      [storeId],
+    );
+
     return {
       filter: filterInfo,
       store_id: store.id,
@@ -2193,6 +2381,7 @@ export class DashboardService {
         cancelled: cancelledCount,
       },
       customer_repeat_metrics: customerRepeatMetrics,
+      review_rating_summary: reviewRatingSummary,
       orders_trend: stats?.order_trend ?? [],
       revenue_trend: stats?.revenue_trend ?? [],
       menu_overview: {
