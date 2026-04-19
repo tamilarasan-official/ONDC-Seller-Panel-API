@@ -5,12 +5,14 @@ export enum StoreOverallKpiFilter {
   Today = 'today',
   ThisWeek = 'this_week',
   ThisMonth = 'this_month',
+  Last7Days = 'last_7_days',
+  Last30Days = 'last_30_days',
   Selection = 'selection',
 }
 
 export class StoreOverallKpiQueryDto {
   @IsString()
-  filter: string; // today | this_week | this_month | selection
+  filter: string; // today | this_week | this_month | last_7_days | last_30_days | selection
 
   @IsOptional()
   @Type(() => Number)
