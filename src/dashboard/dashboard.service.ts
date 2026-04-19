@@ -935,6 +935,111 @@ export class DashboardService {
     return qb;
   }
 
+  /**
+   * Customer order metrics (`customer_repeat_metrics`) for orders with `created_at` in [start, end].
+   * Uses only this window plus lifetime first-order-in-scope for the "new" label — not MoM / previous-range KPIs.
+   *
+   * **Scope (cohort)** — all joins filter `store.organization_code = orgCode`, and optionally
+   * `order.storeId IN storeScopeIds`. Empty `storeScopeIds` = every store in the org (used for super overall KPI).
+   * Store roles pass their assigned store id list so metrics are over that store group only.
+   *
+   * **Who is in the set**
+   * - Only customers with at least one in-window order appear. No orders in [start, end] → not counted anywhere.
+   *
+   * **Classification (per customer: new, returning, or neither — mutually exclusive)**
+   *
+   * | Condition in [start, end] | First-ever order in scope (`MIN(created_at)` over all in-scope history) | Bucket |
+   * |---------------------------|---------------------------------------------------------------------------|--------|
+   * | 0 orders | — | (excluded from `total_customers_in_period`) |
+   * | ≥ 2 orders | any | **returning_customers** — repeat purchases inside the window (same or different day/store within scope). |
+   * | exactly 1 order | `>= :start` (no prior in-scope order before the window start) | **new_customers** — first-time buyer for this org/store cohort, with that first order landing in the window. |
+   * | exactly 1 order | `< :start` (had orders before the window) | **neither** — one visit this period only; not "new", not "returning" under the rules below. |
+   *
+   * **repeat_rate_percentage** = `returning_customers / NULLIF(total_customers_in_period, 0) * 100`
+   * (share of in-window active customers who placed 2+ orders in the window).
+   *
+   * **Out of scope by design:** prior-period volume, loyalty outside the window, or single-order-in-window
+   * with pre-window history (the neither case) are not folded into new/returning.
+   */
+  private async computeCustomerRepeatMetrics(
+    orgCode: string,
+    start: Date,
+    end: Date,
+    storeScopeIds: number[],
+  ): Promise<{
+    total_customers_in_period: number;
+    new_customers: number;
+    returning_customers: number;
+    repeat_rate_percentage: number;
+  }> {
+    const customerFirstOrderInScopeSubQb = this.scopeOrderStoreIds(
+      this.orderRepository
+        .createQueryBuilder('o_hist')
+        .innerJoin('o_hist.store', 's_hist')
+        .where('s_hist.organization_code = :orgCode', { orgCode })
+        .andWhere('o_hist.customerId = c.id'),
+      storeScopeIds,
+      'o_hist',
+    ).select('MIN(o_hist.created_at)', 'first_order_at_in_scope');
+
+    const customerMetricsBaseQb = this.scopeOrderStoreIds(
+      this.orderRepository
+        .createQueryBuilder('o')
+        .innerJoin('o.customer', 'c')
+        .innerJoin('o.store', 's')
+        .where('s.organization_code = :orgCode', { orgCode })
+        .andWhere('o.created_at BETWEEN :start AND :end', { start, end }),
+      storeScopeIds,
+    )
+      .select('c.id', 'customer_id')
+      .addSelect('COUNT(o.id)', 'orders_in_period')
+      .addSelect(
+        `(${customerFirstOrderInScopeSubQb.getQuery()})`,
+        'first_order_at_in_scope',
+      )
+      .groupBy('c.id');
+
+    customerMetricsBaseQb.setParameters({
+      ...customerFirstOrderInScopeSubQb.getParameters(),
+      ...customerMetricsBaseQb.getParameters(),
+    });
+
+    const customerMetricsRaw = await this.orderRepository.manager
+      .createQueryBuilder()
+      .select(
+        'COUNT(CASE WHEN metrics.orders_in_period::int >= 2 THEN 1 END)',
+        'returning_customers',
+      )
+      .addSelect(
+        'COUNT(CASE WHEN metrics.orders_in_period::int = 1 AND metrics.first_order_at_in_scope >= :start THEN 1 END)',
+        'new_customers',
+      )
+      .addSelect('COUNT(metrics.customer_id)', 'total_customers_in_period')
+      .addSelect(
+        'COALESCE(ROUND(100.0 * COUNT(CASE WHEN metrics.orders_in_period::int >= 2 THEN 1 END) / NULLIF(COUNT(metrics.customer_id), 0), 2), 0)',
+        'repeat_rate_percentage',
+      )
+      .from(`(${customerMetricsBaseQb.getQuery()})`, 'metrics')
+      .setParameters({
+        ...customerMetricsBaseQb.getParameters(),
+        start,
+      })
+      .getRawOne();
+
+    return {
+      total_customers_in_period: Number(
+        customerMetricsRaw?.total_customers_in_period ?? 0,
+      ),
+      new_customers: Number(customerMetricsRaw?.new_customers ?? 0),
+      returning_customers: Number(
+        customerMetricsRaw?.returning_customers ?? 0,
+      ),
+      repeat_rate_percentage: Number(
+        customerMetricsRaw?.repeat_rate_percentage ?? 0,
+      ),
+    };
+  }
+
   private scopeStoreEntityIds(
     qb: SelectQueryBuilder<any>,
     scopedStoreIds: number[],
@@ -1551,42 +1656,15 @@ export class DashboardService {
       .setParameters(orderAcceptanceBaseQb.getParameters())
       .getRawOne();
 
-    // Customer repeat rate metrics: NEW vs RETURNING customers in the selected period
-    const customerMetricsBaseQb = this.scopeOrderStoreIds(
-      this.orderRepository
-        .createQueryBuilder('o')
-        .innerJoin('o.customer', 'c')
-        .innerJoin('o.store', 's')
-        .where('s.organization_code = :orgCode', { orgCode })
-        .andWhere('o.created_at BETWEEN :start AND :end', { start, end }),
-      scopedStoreIds,
-    )
-      .select('c.id', 'customer_id')
-      .addSelect(
-        '(MIN(o.created_at) >= :start)::boolean',
-        'is_new_customer_in_period',
-      )
-      .groupBy('c.id')
-      .setParameters({ orgCode, start, end });
-
-    const customerMetricsRaw = await this.orderRepository.manager
-      .createQueryBuilder()
-      .select(
-        'COUNT(CASE WHEN metrics.is_new_customer_in_period = true THEN 1 END)',
-        'new_customers',
-      )
-      .addSelect(
-        'COUNT(CASE WHEN metrics.is_new_customer_in_period = false THEN 1 END)',
-        'returning_customers',
-      )
-      .addSelect('COUNT(metrics.customer_id)', 'total_customers_in_period')
-      .addSelect(
-        'COALESCE(ROUND(100.0 * COUNT(CASE WHEN metrics.is_new_customer_in_period = false THEN 1 END) / NULLIF(COUNT(metrics.customer_id), 0), 2), 0)',
-        'repeat_rate_percentage',
-      )
-      .from(`(${customerMetricsBaseQb.getQuery()})`, 'metrics')
-      .setParameters(customerMetricsBaseQb.getParameters())
-      .getRawOne();
+    // Customer repeat / new metrics: see `computeCustomerRepeatMetrics` JSDoc for classification rules.
+    // Super: org-wide store scope ([]). Store staff: same `scoped_store_ids` as the rest of this overall KPI.
+    const customerRepeatStoreScope = viewerIsSuper ? [] : scopedStoreIds;
+    const customerRepeatMetrics = await this.computeCustomerRepeatMetrics(
+      orgCode || '',
+      start,
+      end,
+      customerRepeatStoreScope,
+    );
 
     // Order preparation SLA metrics: Time from order creation to invoice 'packed' status
     // Agreed SLA from invoice.preparation_time (ISO 8601 Duration), actual time from order creation to packed audit event
@@ -1660,6 +1738,10 @@ export class DashboardService {
           viewerIsSuper && scopedStoreIds.length === 0
             ? 'organization'
             : 'stores',
+        /** Where repeat/new counts run: org all stores vs `scoped_store_ids` (see `computeCustomerRepeatMetrics`). */
+        customer_repeat_metrics_scope: viewerIsSuper
+          ? 'organization'
+          : 'stores',
       },
       store_cards: {
         total_stores: Number(storeCardRaw?.total_stores ?? 0),
@@ -1728,12 +1810,7 @@ export class DashboardService {
         accepted_by_super_admin: Number(orderAcceptanceSummaryRaw?.accepted_by_super_admin ?? 0),
         accepted_by_store_admin_user: Number(orderAcceptanceSummaryRaw?.accepted_by_store_admin_user ?? 0),
       },
-      customer_repeat_metrics: {
-        total_customers_in_period: Number(customerMetricsRaw?.total_customers_in_period ?? 0),
-        new_customers: Number(customerMetricsRaw?.new_customers ?? 0),
-        returning_customers: Number(customerMetricsRaw?.returning_customers ?? 0),
-        repeat_rate_percentage: Number(customerMetricsRaw?.repeat_rate_percentage ?? 0),
-      },
+      customer_repeat_metrics: customerRepeatMetrics,
       prep_time_sla_metrics: {
         total_orders_with_sla: Number(prepTimeSlaMetricsRaw?.total_orders_with_sla ?? 0),
         sla_met: Number(prepTimeSlaMetricsRaw?.sla_met_count ?? 0),
@@ -2014,6 +2091,14 @@ export class DashboardService {
       to: this.toIstDateString(end),
     };
 
+    // Same new/returning rules as overall KPI (`computeCustomerRepeatMetrics`), scoped to this store only.
+    const customerRepeatMetrics = await this.computeCustomerRepeatMetrics(
+      orgCode || '',
+      start,
+      end,
+      [storeId],
+    );
+
     return {
       filter: filterInfo,
       store_id: store.id,
@@ -2048,6 +2133,7 @@ export class DashboardService {
         completed: completedCount,
         cancelled: cancelledCount,
       },
+      customer_repeat_metrics: customerRepeatMetrics,
       orders_trend: stats?.order_trend ?? [],
       revenue_trend: stats?.revenue_trend ?? [],
       menu_overview: {
