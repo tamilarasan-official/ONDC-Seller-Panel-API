@@ -1170,12 +1170,16 @@ export class DashboardService {
   }
 
   /** Minimum visible reviews per store to appear in top/bottom leaderboard (reduces single-review noise). */
-  private static readonly STORE_REVIEW_LEADERBOARD_MIN_REVIEWS = 5;
+  private static readonly STORE_REVIEW_LEADERBOARD_MIN_REVIEWS = 3;
   private static readonly STORE_REVIEW_LEADERBOARD_LIMIT = 5;
 
   /**
    * Top / bottom stores by average `reviews.rating` in [start, end], same scope as `computeReviewRatingSummary`.
    * Only `status = 'visible'`. Stores below `STORE_REVIEW_LEADERBOARD_MIN_REVIEWS` review count are omitted.
+   *
+   * **Bottom list is disjoint from top:** stores in `top_rated_stores` are excluded from `bottom_rated_stores`
+   * so the two arrays are not the same cohort in reverse order when few stores qualify (e.g. only two stores
+   * with ≥ min reviews → bottom can be empty).
    */
   private async computeStoreReviewLeaderboard(
     orgCode: string,
@@ -1235,7 +1239,18 @@ export class DashboardService {
       .limit(limit)
       .getRawMany();
 
-    const bottomRaw = await buildBase()
+    const excludeTopIds = topRaw
+      .map((row) => Number((row as Record<string, unknown>).store_id))
+      .filter((id) => Number.isInteger(id) && id > 0);
+
+    const bottomQb = buildBase();
+    if (excludeTopIds.length > 0) {
+      bottomQb.andWhere('store.id NOT IN (:...excludeTopIds)', {
+        excludeTopIds,
+      });
+    }
+
+    const bottomRaw = await bottomQb
       .select('store.id', 'store_id')
       .addSelect('store.name', 'store_name')
       .addSelect('COUNT(r.id)', 'review_count')
