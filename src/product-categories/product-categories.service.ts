@@ -185,7 +185,7 @@ export class ProductCategoriesService {
       .leftJoinAndSelect('child_products.variants', 'child_product_variants')
       .leftJoinAndSelect('child_products.images', 'child_product_images')
       .leftJoinAndSelect('child_products.productConfigTimings', 'child_product_timings')
-      .leftJoin('productCategory.store', 'store')
+      .leftJoinAndSelect('productCategory.store', 'store')
       .where('productCategory.parentCategoryId IS NULL');
 
     if (storeId) {
@@ -199,6 +199,10 @@ export class ProductCategoriesService {
 
     // Sort children by sequence for each product category
     productCategories.forEach((category) => {
+      if (storeId && category.store?.name) {
+        (category as any).storeName = category.store.name;
+      }
+      delete (category as any).store;
       if (category.children && category.children.length > 0) {
         category.children.sort((a, b) => {
           if (a.sequence !== b.sequence) {
