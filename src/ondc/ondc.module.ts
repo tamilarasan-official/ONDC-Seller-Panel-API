@@ -8,16 +8,28 @@ import { Store } from 'src/stores/entities/store.entity';
 import { Product } from 'src/products/entities/product.entity';
 import { Order } from 'src/orders/entities/order.entity';
 import { Invoice } from 'src/invoices/entities/invoice.entity';
+import { InvoiceItem } from 'src/invoices/entities/invoice-item.entity';
 import { AuditLog } from 'src/audit-logs/entities/audit-log.entity';
+import { OrderCancelReason } from 'src/order-cancel-reasons/entities/order-cancel-reason.entity';
 import { OndcTransactionLog, OndcTransactionLogSchema } from './schemas/ondc-transaction-log.schema';
 import { City, CitySchema } from './schemas/city.schema';
 import { ShiprocketModule } from 'src/shiprocket/shiprocket.module';
+import { InvoicesModule } from 'src/invoices/invoices.module';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Store, Product, Order, Invoice, AuditLog]),
+    TypeOrmModule.forFeature([
+      Store,
+      Product,
+      Order,
+      Invoice,
+      InvoiceItem,
+      AuditLog,
+      OrderCancelReason,
+      
+    ]),
     MongooseModule.forRootAsync({
-      imports: [ConfigModule],
+      imports: [ConfigModule,],
       useFactory: async (configService: ConfigService) => {
         const uri = configService.get<string>('MONGODB_URL');
         const dbName = configService.get<string>('MONGODB_DB_NAME');
@@ -37,7 +49,8 @@ import { ShiprocketModule } from 'src/shiprocket/shiprocket.module';
       { name: OndcTransactionLog.name, schema: OndcTransactionLogSchema },
       { name: City.name, schema: CitySchema }
     ]),
-    ShiprocketModule,
+    forwardRef(() => ShiprocketModule),
+    forwardRef(() => InvoicesModule),
   ],
   controllers: [OndcController],
   providers: [OndcService],

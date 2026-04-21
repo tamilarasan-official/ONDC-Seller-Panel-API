@@ -12,6 +12,7 @@ import {
   Query,
   UseGuards,
   Req,
+  BadRequestException,
 } from '@nestjs/common';
 import { StoresService } from './stores.service';
 import { BulkDeleteStoreImagesDto, CreateStoreDto, RegisterStoreDto } from './dto/create-store.dto';
@@ -21,12 +22,16 @@ import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 import { SettlementsService } from 'src/settlements/settlements.service';
 import { CreateStoreSettlementDto } from 'src/settlements/dto/create-settlement.dto';
 import { GetZoneBasedStoresDto } from './dto/public-store-list.dto';
+import { StoreStateService } from './store-state.service';
+import { Request } from 'express';
+import { ResponseDto } from 'src/shared/response.dto';
 
 @Controller('stores')
 export class StoresController {
   constructor(
     private readonly storesService: StoresService,
     private readonly settlementsService: SettlementsService,
+    private readonly storeStateService: StoreStateService,
   ) { }
 
   @UseGuards(JwtAuthGuard)
@@ -68,6 +73,35 @@ export class StoresController {
   ) {
     const orgCode = req.headers['org-code'] || '';
     return this.storesService.findAll(page, limit, filters, group, req.user, orgCode);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('status-override-logs')
+  async getOverrideLogs(
+    @Query('page') page: string = '1',
+    @Query('limit') limit: string = '20',
+    @Query('store_id') storeId?: string,
+    @Req() req?: Request,
+  ) {
+    const pageNum = Number(page) || 1;
+    const limitNum = Number(limit) || 20;
+    const storeIdNum = storeId ? Number(storeId) : undefined;
+    if (storeId && Number.isNaN(storeIdNum)) {
+      throw new BadRequestException('Invalid store_id');
+    }
+    const orgCode = (req as any)?.headers?.['org-code'] || undefined;
+    const result = await this.storeStateService.getOverrideLogs(
+      pageNum,
+      limitNum,
+      storeIdNum,
+      orgCode,
+    );
+    return new ResponseDto(
+      true,
+      'Store override logs retrieved successfully',
+      200,
+      result,
+    );
   }
 
   @UseGuards(JwtAuthGuard)

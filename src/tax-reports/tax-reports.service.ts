@@ -94,6 +94,18 @@ export class TaxReportsService {
       .filter((n) => !Number.isNaN(n));
   }
 
+  /** Excel: write real numbers so cells are not forced to text (avoids leading ' and bad display). */
+  private parseDecimalForXlsx(v: string | number | null | undefined): number {
+    if (v === null || v === undefined || v === '') {
+      return 0;
+    }
+    if (typeof v === 'number') {
+      return Number.isFinite(v) ? v : 0;
+    }
+    const n = Number.parseFloat(String(v).replace(/,/g, '').trim());
+    return Number.isFinite(n) ? n : 0;
+  }
+
   private assertOrg(orgCode: string) {
     if (!orgCode?.trim()) {
       throw new BadRequestException(
@@ -117,9 +129,10 @@ export class TaxReportsService {
       ? `AND NULLIF(TRIM(s.gst_no), '') IS NOT NULL`
       : `AND NULLIF(TRIM(s.gst_no), '') IS NULL`;
     return `
-      ss.created_at >= $1 AND ss.created_at < $2
+      COALESCE(ss.settled_at, ss.created_at) >= $1 AND COALESCE(ss.settled_at, ss.created_at) < $2
       AND LOWER(TRIM(s.organization_code)) = LOWER(TRIM($3))
       AND (cardinality($4::int[]) = 0 OR NOT (s.id = ANY($4::int[])))
+      AND LOWER(TRIM(ss.settlement_status)) = 'settled'
       AND os.settled_by_type::text = 'store'
       AND LOWER(TRIM(o.status)) <> 'cancelled'
       ${gstClause}
@@ -191,7 +204,7 @@ export class TaxReportsService {
 
     const countRows = await this.dataSource.query(
       `
-      SELECT COUNT(*)::int AS cnt
+      SELECT COUNT(DISTINCT ss.id)::int AS cnt
       FROM store_settlement ss
       INNER JOIN store s ON s.id = ss."storeId"
       INNER JOIN store_settlement_detail ssd ON ssd."settlementId" = ss.id
@@ -207,42 +220,33 @@ export class TaxReportsService {
       `
       SELECT
         COALESCE(NULLIF(TRIM(ss.settlement_id), ''), 'S-' || ss.id::text) AS settlement_id,
-        inv.id AS invoice_id,
-        COALESCE(
-          to_char(inv.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD'),
-          to_char(o.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD')
-        ) AS invoice_date,
-        o.id AS order_id,
+        NULL::bigint AS invoice_id,
+        to_char(ss.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS invoice_date,
+        MIN(o.id)::int AS order_id,
         s.name AS vendor_name,
         NULLIF(TRIM(s.gst_no), '') AS vendor_gst_no,
-        ROUND(o.sub_total::numeric, 2)::text AS taxable_amount,
-        ROUND(os.commission_amount::numeric, 2)::text AS commission_amount,
-        ROUND(os.tax_amount::numeric, 2)::text AS commission_tax,
-        ROUND(os.tcs_amount::numeric, 2)::text AS tcs_amount,
-        ROUND(os.net_payout::numeric, 2)::text AS net_payout,
+        ROUND(SUM(COALESCE(o.sub_total, 0))::numeric, 2)::text AS taxable_amount,
+        ROUND(SUM(COALESCE(os.commission_amount, 0))::numeric, 2)::text AS commission_amount,
+        ROUND(SUM(COALESCE(os.tax_amount, 0))::numeric, 2)::text AS commission_tax,
+        ROUND(SUM(COALESCE(os.tcs_amount, 0))::numeric, 2)::text AS tcs_amount,
+        ROUND(SUM(COALESCE(os.net_payout, 0))::numeric, 2)::text AS net_payout,
         CASE
-          WHEN o.sub_total::numeric > 0
-            THEN ROUND((os.commission_amount::numeric / o.sub_total::numeric) * 100, 2)::text
+          WHEN SUM(COALESCE(o.sub_total, 0))::numeric > 0
+            THEN ROUND(
+              (SUM(COALESCE(os.commission_amount, 0))::numeric / SUM(COALESCE(o.sub_total, 0))::numeric) * 100,
+              2
+            )::text
           ELSE '0'
         END AS commission_percentage,
-        to_char(ss.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS settlement_date
+        to_char(COALESCE(ss.settled_at, ss.created_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS settlement_date
       FROM store_settlement ss
       INNER JOIN store s ON s.id = ss."storeId"
       INNER JOIN store_settlement_detail ssd ON ssd."settlementId" = ss.id
       INNER JOIN "order" o ON o.id = ssd."orderId"
       INNER JOIN order_settlement os ON os."orderId" = o.id
-      LEFT JOIN LATERAL (
-        SELECT i.id, i.created_at
-        FROM invoice i
-        WHERE i.order_id = o.id
-        ORDER BY
-          CASE WHEN i.type::text = 'bill' THEN 0 ELSE 1 END,
-          i.created_at DESC NULLS LAST,
-          i.id DESC
-        LIMIT 1
-      ) inv ON true
       WHERE ${this.b2bBaseWhere(gstOnly)}
-      ORDER BY ss.created_at ASC, ss.id ASC, o.id ASC
+      GROUP BY ss.id, ss.settlement_id, s.name, s.gst_no, ss.created_at, ss.settled_at
+      ORDER BY COALESCE(ss.settled_at, ss.created_at) ASC, ss.id ASC
       LIMIT $5 OFFSET $6
       `,
       [...params, limit, offset],
@@ -257,11 +261,11 @@ export class TaxReportsService {
       r.invoice_date,
       r.vendor_name,
       r.customer_name,
-      r.taxable_amount,
-      r.igst_5pct,
-      r.delivery_fee,
-      r.delivery_gst,
-      r.net_payable,
+      this.parseDecimalForXlsx(r.taxable_amount),
+      this.parseDecimalForXlsx(r.igst_5pct),
+      this.parseDecimalForXlsx(r.delivery_fee),
+      this.parseDecimalForXlsx(r.delivery_gst),
+      this.parseDecimalForXlsx(r.net_payable),
     ]);
   }
 
@@ -271,12 +275,12 @@ export class TaxReportsService {
       r.invoice_date ?? '',
       r.vendor_name,
       r.vendor_gst_no ?? '',
-      r.taxable_amount,
-      r.commission_amount,
-      r.commission_tax,
-      r.tcs_amount,
-      r.net_payout,
-      r.commission_percentage,
+      this.parseDecimalForXlsx(r.taxable_amount),
+      this.parseDecimalForXlsx(r.commission_amount),
+      this.parseDecimalForXlsx(r.commission_tax),
+      this.parseDecimalForXlsx(r.tcs_amount),
+      this.parseDecimalForXlsx(r.net_payout),
+      this.parseDecimalForXlsx(r.commission_percentage),
       r.settlement_date,
     ]);
   }
@@ -286,12 +290,12 @@ export class TaxReportsService {
       r.settlement_id,
       r.invoice_date ?? '',
       r.vendor_name,
-      r.taxable_amount,
-      r.commission_amount,
-      r.commission_tax,
-      r.tcs_amount,
-      r.net_payout,
-      r.commission_percentage,
+      this.parseDecimalForXlsx(r.taxable_amount),
+      this.parseDecimalForXlsx(r.commission_amount),
+      this.parseDecimalForXlsx(r.commission_tax),
+      this.parseDecimalForXlsx(r.tcs_amount),
+      this.parseDecimalForXlsx(r.net_payout),
+      this.parseDecimalForXlsx(r.commission_percentage),
       r.settlement_date,
     ]);
   }
@@ -378,42 +382,33 @@ export class TaxReportsService {
       `
       SELECT
         COALESCE(NULLIF(TRIM(ss.settlement_id), ''), 'S-' || ss.id::text) AS settlement_id,
-        inv.id AS invoice_id,
-        COALESCE(
-          to_char(inv.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD'),
-          to_char(o.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD')
-        ) AS invoice_date,
-        o.id AS order_id,
+        NULL::bigint AS invoice_id,
+        to_char(ss.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS invoice_date,
+        MIN(o.id)::int AS order_id,
         s.name AS vendor_name,
         NULLIF(TRIM(s.gst_no), '') AS vendor_gst_no,
-        ROUND(o.sub_total::numeric, 2)::text AS taxable_amount,
-        ROUND(os.commission_amount::numeric, 2)::text AS commission_amount,
-        ROUND(os.tax_amount::numeric, 2)::text AS commission_tax,
-        ROUND(os.tcs_amount::numeric, 2)::text AS tcs_amount,
-        ROUND(os.net_payout::numeric, 2)::text AS net_payout,
+        ROUND(SUM(COALESCE(o.sub_total, 0))::numeric, 2)::text AS taxable_amount,
+        ROUND(SUM(COALESCE(os.commission_amount, 0))::numeric, 2)::text AS commission_amount,
+        ROUND(SUM(COALESCE(os.tax_amount, 0))::numeric, 2)::text AS commission_tax,
+        ROUND(SUM(COALESCE(os.tcs_amount, 0))::numeric, 2)::text AS tcs_amount,
+        ROUND(SUM(COALESCE(os.net_payout, 0))::numeric, 2)::text AS net_payout,
         CASE
-          WHEN o.sub_total::numeric > 0
-            THEN ROUND((os.commission_amount::numeric / o.sub_total::numeric) * 100, 2)::text
+          WHEN SUM(COALESCE(o.sub_total, 0))::numeric > 0
+            THEN ROUND(
+              (SUM(COALESCE(os.commission_amount, 0))::numeric / SUM(COALESCE(o.sub_total, 0))::numeric) * 100,
+              2
+            )::text
           ELSE '0'
         END AS commission_percentage,
-        to_char(ss.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS settlement_date
+        to_char(COALESCE(ss.settled_at, ss.created_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS settlement_date
       FROM store_settlement ss
       INNER JOIN store s ON s.id = ss."storeId"
       INNER JOIN store_settlement_detail ssd ON ssd."settlementId" = ss.id
       INNER JOIN "order" o ON o.id = ssd."orderId"
       INNER JOIN order_settlement os ON os."orderId" = o.id
-      LEFT JOIN LATERAL (
-        SELECT i.id, i.created_at
-        FROM invoice i
-        WHERE i.order_id = o.id
-        ORDER BY
-          CASE WHEN i.type::text = 'bill' THEN 0 ELSE 1 END,
-          i.created_at DESC NULLS LAST,
-          i.id DESC
-        LIMIT 1
-      ) inv ON true
       WHERE ${this.b2bBaseWhere(gstOnly)}
-      ORDER BY ss.created_at ASC, ss.id ASC, o.id ASC
+      GROUP BY ss.id, ss.settlement_id, s.name, s.gst_no, ss.created_at, ss.settled_at
+      ORDER BY COALESCE(ss.settled_at, ss.created_at) ASC, ss.id ASC
       `,
       params,
     );

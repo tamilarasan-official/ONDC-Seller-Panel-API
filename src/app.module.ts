@@ -43,12 +43,14 @@ import { ReportModule } from './report/report.module';
 import { TaxReportsModule } from './tax-reports/tax-reports.module';
 import { OutboundSyncModule } from './outbound-sync/outbound-sync.module';
 import { NotificationDeliveryModule } from './notification-delivery/notification-delivery.module';
+import envFileConfig from './config/env-file.config';
 
 @Module({
   imports: [
     ConfigModule.forRoot({
       envFilePath: `.env`,
       isGlobal: true,
+      load: [envFileConfig],
     }),
     ScheduleModule.forRoot(),
 
@@ -89,31 +91,40 @@ import { NotificationDeliveryModule } from './notification-delivery/notification
     TypeOrmModule.forRootAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
-      useFactory: (configService: ConfigService) => ({
-        type: 'postgres',
-        host: configService.get<string>('POSTGRES_HOST'),
-        port: configService.get<number>('POSTGRES_PORT'),
-        username: configService.get<string>('POSTGRES_USER'),
-        password: configService.get<string>('POSTGRES_PASSWORD'),
-        database: configService.get<string>('POSTGRES_DB'),
-        entities: [join(__dirname, '**/*.entity{.ts,.js}')],
-        synchronize: false,
-        logging: ['error', 'warn'], // 'query'
-        maxQueryExecutionTime: configService.get<number>('DB_SLOW_QUERY_MS', 5000),
-        ssl: { rejectUnauthorized: false },
-        keepConnectionAlive: true,
-        extra: {
-          // API connection pool - separate from worker pool
-          // Increased default since workers now use separate pool
-          max: configService.get<number>('DB_POOL_MAX') ?? 30,
-          min: configService.get<number>('DB_POOL_MIN') ?? 5,
-          idleTimeoutMillis:
-            configService.get<number>('DB_IDLE_TIMEOUT_MS') ?? 30000,
-          connectionTimeoutMillis:
-            configService.get<number>('DB_CONNECTION_TIMEOUT_MS') ?? 5000,
-          ssl: { rejectUnauthorized: false },
-        },
-      }),
+      useFactory: (configService: ConfigService) => {
+        // SSL is enabled by default (production behavior unchanged).
+        // To disable for local Postgres, set POSTGRES_SSL=false in .env.
+        const sslDisabled =
+          (configService.get<string>('POSTGRES_SSL') || '').toLowerCase() ===
+          'false';
+        const sslOption = sslDisabled ? false : { rejectUnauthorized: false };
+
+        return {
+          type: 'postgres',
+          host: configService.get<string>('POSTGRES_HOST'),
+          port: configService.get<number>('POSTGRES_PORT'),
+          username: configService.get<string>('POSTGRES_USER'),
+          password: configService.get<string>('POSTGRES_PASSWORD'),
+          database: configService.get<string>('POSTGRES_DB'),
+          entities: [join(__dirname, '**/*.entity{.ts,.js}')],
+          synchronize: false,
+          logging: ['error', 'warn'], // 'query'
+          maxQueryExecutionTime: configService.get<number>('DB_SLOW_QUERY_MS', 5000),
+          ssl: sslOption,
+          keepConnectionAlive: true,
+          extra: {
+            // API connection pool - separate from worker pool
+            // Increased default since workers now use separate pool
+            max: configService.get<number>('DB_POOL_MAX') ?? 30,
+            min: configService.get<number>('DB_POOL_MIN') ?? 5,
+            idleTimeoutMillis:
+              configService.get<number>('DB_IDLE_TIMEOUT_MS') ?? 30000,
+            connectionTimeoutMillis:
+              configService.get<number>('DB_CONNECTION_TIMEOUT_MS') ?? 5000,
+            ssl: sslOption,
+          },
+        };
+      },
     }),
     CategoryModule,
     ProductCategoriesModule,

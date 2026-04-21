@@ -594,7 +594,7 @@ export class DtoFactory {
       instructions: invoice?.order?.instructions || '',
       store: invoice.order.store_data,
       payment_method: invoice.order.payment_method,
-      payment_status: invoice.order.payment_status,
+      payment_status: String(invoice.payment_status),
       invoice_date: invoice.created_at,
       type: invoice.type,
       status: invoice.status,

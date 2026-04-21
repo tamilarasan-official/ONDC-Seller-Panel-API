@@ -10,6 +10,7 @@ import { OrderItem } from 'src/orders/entities/order-item.entity';
 import { Invoice } from 'src/invoices/entities/invoice.entity';
 import { UserRole } from 'src/config/constants';
 import { AuditLog } from 'src/audit-logs/entities/audit-log.entity';
+import { Review } from 'src/reviews/entities/review.entity';
 
 @Injectable()
 export class DashboardService {
@@ -28,6 +29,8 @@ export class DashboardService {
     private invoiceRepository: Repository<Invoice>,
     @InjectRepository(AuditLog)
     private auditLogRepository: Repository<AuditLog>,
+    @InjectRepository(Review)
+    private reviewRepository: Repository<Review>,
   ) { }
 
   /**
@@ -846,6 +849,13 @@ export class DashboardService {
     };
   }
 
+  /**
+   * Resolves [start, end] for dashboard filters. Uses server-local calendar boundaries
+   * except `selection`, which uses IST-aligned dates from the controller.
+   *
+   * `last_7_days` / `last_30_days`: inclusive calendar days ending today (local):
+   * 7 = today minus 6 through today; 30 = today minus 29 through today.
+   */
   async getDateRange(filter: { type: string, from: Date, to: Date }) {
     const now = new Date();
     let start: Date;
@@ -871,6 +881,52 @@ export class DashboardService {
         start = new Date(now.getFullYear(), now.getMonth(), 1);
         end = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
         break;
+
+      case 'last_7_days': {
+        const anchor = new Date();
+        end = new Date(
+          anchor.getFullYear(),
+          anchor.getMonth(),
+          anchor.getDate(),
+          23,
+          59,
+          59,
+          999,
+        );
+        start = new Date(
+          anchor.getFullYear(),
+          anchor.getMonth(),
+          anchor.getDate() - 6,
+          0,
+          0,
+          0,
+          0,
+        );
+        break;
+      }
+
+      case 'last_30_days': {
+        const anchor = new Date();
+        end = new Date(
+          anchor.getFullYear(),
+          anchor.getMonth(),
+          anchor.getDate(),
+          23,
+          59,
+          59,
+          999,
+        );
+        start = new Date(
+          anchor.getFullYear(),
+          anchor.getMonth(),
+          anchor.getDate() - 29,
+          0,
+          0,
+          0,
+          0,
+        );
+        break;
+      }
 
       case 'selection':
         start = filter.from;
@@ -933,6 +989,285 @@ export class DashboardService {
       });
     }
     return qb;
+  }
+
+  /**
+   * Customer order metrics (`customer_repeat_metrics`) for orders with `created_at` in [start, end].
+   * Uses only this window plus lifetime first-order-in-scope for the "new" label — not MoM / previous-range KPIs.
+   *
+   * **Scope (cohort)** — all joins filter `store.organization_code = orgCode`, and optionally
+   * `order.storeId IN storeScopeIds`. Empty `storeScopeIds` = every store in the org (used for super overall KPI).
+   * Store roles pass their assigned store id list so metrics are over that store group only.
+   *
+   * **Who is in the set**
+   * - Only customers with at least one in-window order appear. No orders in [start, end] → not counted anywhere.
+   *
+   * **Classification (per customer: new, returning, or neither — mutually exclusive)**
+   *
+   * | Condition in [start, end] | First-ever order in scope (`MIN(created_at)` over all in-scope history) | Bucket |
+   * |---------------------------|---------------------------------------------------------------------------|--------|
+   * | 0 orders | — | (excluded from `total_customers_in_period`) |
+   * | ≥ 2 orders | any | **returning_customers** — repeat purchases inside the window (same or different day/store within scope). |
+   * | exactly 1 order | `>= :start` (no prior in-scope order before the window start) | **new_customers** — first-time buyer for this org/store cohort, with that first order landing in the window. |
+   * | exactly 1 order | `< :start` (had orders before the window) | **neither** — one visit this period only; not "new", not "returning" under the rules below. |
+   *
+   * **repeat_rate_percentage** = `returning_customers / NULLIF(total_customers_in_period, 0) * 100`
+   * (share of in-window active customers who placed 2+ orders in the window).
+   *
+   * **Out of scope by design:** prior-period volume, loyalty outside the window, or single-order-in-window
+   * with pre-window history (the neither case) are not folded into new/returning.
+   */
+  private async computeCustomerRepeatMetrics(
+    orgCode: string,
+    start: Date,
+    end: Date,
+    storeScopeIds: number[],
+  ): Promise<{
+    total_customers_in_period: number;
+    new_customers: number;
+    returning_customers: number;
+    repeat_rate_percentage: number;
+  }> {
+    const customerFirstOrderInScopeSubQb = this.scopeOrderStoreIds(
+      this.orderRepository
+        .createQueryBuilder('o_hist')
+        .innerJoin('o_hist.store', 's_hist')
+        .where('s_hist.organization_code = :orgCode', { orgCode })
+        .andWhere('o_hist.customerId = c.id'),
+      storeScopeIds,
+      'o_hist',
+    ).select('MIN(o_hist.created_at)', 'first_order_at_in_scope');
+
+    const customerMetricsBaseQb = this.scopeOrderStoreIds(
+      this.orderRepository
+        .createQueryBuilder('o')
+        .innerJoin('o.customer', 'c')
+        .innerJoin('o.store', 's')
+        .where('s.organization_code = :orgCode', { orgCode })
+        .andWhere('o.created_at BETWEEN :start AND :end', { start, end }),
+      storeScopeIds,
+    )
+      .select('c.id', 'customer_id')
+      .addSelect('COUNT(o.id)', 'orders_in_period')
+      .addSelect(
+        `(${customerFirstOrderInScopeSubQb.getQuery()})`,
+        'first_order_at_in_scope',
+      )
+      .groupBy('c.id');
+
+    customerMetricsBaseQb.setParameters({
+      ...customerFirstOrderInScopeSubQb.getParameters(),
+      ...customerMetricsBaseQb.getParameters(),
+    });
+
+    const customerMetricsRaw = await this.orderRepository.manager
+      .createQueryBuilder()
+      .select(
+        'COUNT(CASE WHEN metrics.orders_in_period::int >= 2 THEN 1 END)',
+        'returning_customers',
+      )
+      .addSelect(
+        'COUNT(CASE WHEN metrics.orders_in_period::int = 1 AND metrics.first_order_at_in_scope >= :start THEN 1 END)',
+        'new_customers',
+      )
+      .addSelect('COUNT(metrics.customer_id)', 'total_customers_in_period')
+      .addSelect(
+        'COALESCE(ROUND(100.0 * COUNT(CASE WHEN metrics.orders_in_period::int >= 2 THEN 1 END) / NULLIF(COUNT(metrics.customer_id), 0), 2), 0)',
+        'repeat_rate_percentage',
+      )
+      .from(`(${customerMetricsBaseQb.getQuery()})`, 'metrics')
+      .setParameters({
+        ...customerMetricsBaseQb.getParameters(),
+        start,
+      })
+      .getRawOne();
+
+    return {
+      total_customers_in_period: Number(
+        customerMetricsRaw?.total_customers_in_period ?? 0,
+      ),
+      new_customers: Number(customerMetricsRaw?.new_customers ?? 0),
+      returning_customers: Number(
+        customerMetricsRaw?.returning_customers ?? 0,
+      ),
+      repeat_rate_percentage: Number(
+        customerMetricsRaw?.repeat_rate_percentage ?? 0,
+      ),
+    };
+  }
+
+  /**
+   * Store-level review stars in [start, end]: count, mean rating, and 1–5 histogram.
+   * Only `status = 'visible'` rows. Joins `store` for `organization_code` and optional store id list.
+   * Empty `storeScopeIds` = all stores in the org (same idea as super-scoped customer repeat metrics).
+   */
+  private async computeReviewRatingSummary(
+    orgCode: string,
+    start: Date,
+    end: Date,
+    storeScopeIds: number[],
+  ): Promise<{
+    review_count: number;
+    avg_rating: number | null;
+    rating_histogram: Record<'1' | '2' | '3' | '4' | '5', number>;
+  }> {
+    const qb = this.reviewRepository
+      .createQueryBuilder('r')
+      .innerJoin(Store, 'store', 'store.id = r.store_id')
+      .where('store.organization_code = :orgCode', { orgCode })
+      .andWhere('r.created_at BETWEEN :start AND :end', { start, end })
+      .andWhere('r.status = :reviewStatus', { reviewStatus: 'visible' });
+
+    if (storeScopeIds.length) {
+      qb.andWhere('r.store_id IN (:...reviewStoreScopeIds)', {
+        reviewStoreScopeIds: storeScopeIds,
+      });
+    }
+
+    const raw = await qb
+      .select('COUNT(r.id)', 'review_count')
+      .addSelect('ROUND(AVG(r.rating)::numeric, 2)', 'avg_rating')
+      .addSelect(
+        'COALESCE(SUM(CASE WHEN r.rating = 1 THEN 1 ELSE 0 END), 0)',
+        'stars_1',
+      )
+      .addSelect(
+        'COALESCE(SUM(CASE WHEN r.rating = 2 THEN 1 ELSE 0 END), 0)',
+        'stars_2',
+      )
+      .addSelect(
+        'COALESCE(SUM(CASE WHEN r.rating = 3 THEN 1 ELSE 0 END), 0)',
+        'stars_3',
+      )
+      .addSelect(
+        'COALESCE(SUM(CASE WHEN r.rating = 4 THEN 1 ELSE 0 END), 0)',
+        'stars_4',
+      )
+      .addSelect(
+        'COALESCE(SUM(CASE WHEN r.rating = 5 THEN 1 ELSE 0 END), 0)',
+        'stars_5',
+      )
+      .getRawOne();
+
+    const reviewCount = Number(raw?.review_count ?? 0);
+    const avgRaw = raw?.avg_rating;
+    const avgRating =
+      reviewCount > 0 && avgRaw !== null && avgRaw !== undefined
+        ? Number(avgRaw)
+        : null;
+
+    return {
+      review_count: reviewCount,
+      avg_rating: avgRating,
+      rating_histogram: {
+        '1': Number(raw?.stars_1 ?? 0),
+        '2': Number(raw?.stars_2 ?? 0),
+        '3': Number(raw?.stars_3 ?? 0),
+        '4': Number(raw?.stars_4 ?? 0),
+        '5': Number(raw?.stars_5 ?? 0),
+      },
+    };
+  }
+
+  /** Minimum visible reviews per store to appear in top/bottom leaderboard (reduces single-review noise). */
+  private static readonly STORE_REVIEW_LEADERBOARD_MIN_REVIEWS = 3;
+  private static readonly STORE_REVIEW_LEADERBOARD_LIMIT = 5;
+
+  /**
+   * Top / bottom stores by average `reviews.rating` in [start, end], same scope as `computeReviewRatingSummary`.
+   * Only `status = 'visible'`. Stores below `STORE_REVIEW_LEADERBOARD_MIN_REVIEWS` review count are omitted.
+   *
+   * **Bottom list is disjoint from top:** stores in `top_rated_stores` are excluded from `bottom_rated_stores`
+   * so the two arrays are not the same cohort in reverse order when few stores qualify (e.g. only two stores
+   * with ≥ min reviews → bottom can be empty).
+   */
+  private async computeStoreReviewLeaderboard(
+    orgCode: string,
+    start: Date,
+    end: Date,
+    storeScopeIds: number[],
+  ): Promise<{
+    min_reviews_for_ranking: number;
+    top_rated_stores: Array<{
+      store_id: number;
+      store_name: string;
+      avg_rating: number;
+      review_count: number;
+    }>;
+    bottom_rated_stores: Array<{
+      store_id: number;
+      store_name: string;
+      avg_rating: number;
+      review_count: number;
+    }>;
+  }> {
+    const minReviews = DashboardService.STORE_REVIEW_LEADERBOARD_MIN_REVIEWS;
+    const limit = DashboardService.STORE_REVIEW_LEADERBOARD_LIMIT;
+
+    const buildBase = () => {
+      const qb = this.reviewRepository
+        .createQueryBuilder('r')
+        .innerJoin(Store, 'store', 'store.id = r.store_id')
+        .where('store.organization_code = :orgCode', { orgCode })
+        .andWhere('r.created_at BETWEEN :start AND :end', { start, end })
+        .andWhere('r.status = :reviewStatus', { reviewStatus: 'visible' });
+      if (storeScopeIds.length) {
+        qb.andWhere('r.store_id IN (:...reviewStoreScopeIds)', {
+          reviewStoreScopeIds: storeScopeIds,
+        });
+      }
+      return qb;
+    };
+
+    const mapRow = (row: Record<string, unknown>) => ({
+      store_id: Number(row.store_id),
+      store_name: String(row.store_name ?? ''),
+      avg_rating: Number(row.avg_rating),
+      review_count: Number(row.review_count),
+    });
+
+    const topRaw = await buildBase()
+      .select('store.id', 'store_id')
+      .addSelect('store.name', 'store_name')
+      .addSelect('COUNT(r.id)', 'review_count')
+      .addSelect('ROUND(AVG(r.rating)::numeric, 2)', 'avg_rating')
+      .groupBy('store.id')
+      .addGroupBy('store.name')
+      .having('COUNT(r.id) >= :minReviews', { minReviews })
+      .orderBy('AVG(r.rating)', 'DESC')
+      .addOrderBy('COUNT(r.id)', 'DESC')
+      .limit(limit)
+      .getRawMany();
+
+    const excludeTopIds = topRaw
+      .map((row) => Number((row as Record<string, unknown>).store_id))
+      .filter((id) => Number.isInteger(id) && id > 0);
+
+    const bottomQb = buildBase();
+    if (excludeTopIds.length > 0) {
+      bottomQb.andWhere('store.id NOT IN (:...excludeTopIds)', {
+        excludeTopIds,
+      });
+    }
+
+    const bottomRaw = await bottomQb
+      .select('store.id', 'store_id')
+      .addSelect('store.name', 'store_name')
+      .addSelect('COUNT(r.id)', 'review_count')
+      .addSelect('ROUND(AVG(r.rating)::numeric, 2)', 'avg_rating')
+      .groupBy('store.id')
+      .addGroupBy('store.name')
+      .having('COUNT(r.id) >= :minReviews', { minReviews })
+      .orderBy('AVG(r.rating)', 'ASC')
+      .addOrderBy('COUNT(r.id)', 'DESC')
+      .limit(limit)
+      .getRawMany();
+
+    return {
+      min_reviews_for_ranking: minReviews,
+      top_rated_stores: topRaw.map(mapRow),
+      bottom_rated_stores: bottomRaw.map(mapRow),
+    };
   }
 
   private scopeStoreEntityIds(
@@ -1353,8 +1688,8 @@ export class DashboardService {
       .limit(5)
       .getRawMany();
 
-    // Compare selected period with previous equivalent period based on filter type
-    // (today/this_week/this_month/selection). This keeps declining_trend aligned with OverallKPI filter.
+    // Compare selected period with previous equivalent period (same duration as [start,end]).
+    // Aligned with Overall KPI filter presets including last_7_days / last_30_days.
     const decliningTrendSql = `
   SELECT
     s.id as store_id,
@@ -1551,42 +1886,30 @@ export class DashboardService {
       .setParameters(orderAcceptanceBaseQb.getParameters())
       .getRawOne();
 
-    // Customer repeat rate metrics: NEW vs RETURNING customers in the selected period
-    const customerMetricsBaseQb = this.scopeOrderStoreIds(
-      this.orderRepository
-        .createQueryBuilder('o')
-        .innerJoin('o.customer', 'c')
-        .innerJoin('o.store', 's')
-        .where('s.organization_code = :orgCode', { orgCode })
-        .andWhere('o.created_at BETWEEN :start AND :end', { start, end }),
-      scopedStoreIds,
-    )
-      .select('c.id', 'customer_id')
-      .addSelect(
-        '(MIN(o.created_at) >= :start)::boolean',
-        'is_new_customer_in_period',
-      )
-      .groupBy('c.id')
-      .setParameters({ orgCode, start, end });
+    // Customer repeat / new metrics: see `computeCustomerRepeatMetrics` JSDoc for classification rules.
+    // Super: org-wide store scope ([]). Store staff: same `scoped_store_ids` as the rest of this overall KPI.
+    const customerRepeatStoreScope = viewerIsSuper ? [] : scopedStoreIds;
+    const customerRepeatMetrics = await this.computeCustomerRepeatMetrics(
+      orgCode || '',
+      start,
+      end,
+      customerRepeatStoreScope,
+    );
 
-    const customerMetricsRaw = await this.orderRepository.manager
-      .createQueryBuilder()
-      .select(
-        'COUNT(CASE WHEN metrics.is_new_customer_in_period = true THEN 1 END)',
-        'new_customers',
-      )
-      .addSelect(
-        'COUNT(CASE WHEN metrics.is_new_customer_in_period = false THEN 1 END)',
-        'returning_customers',
-      )
-      .addSelect('COUNT(metrics.customer_id)', 'total_customers_in_period')
-      .addSelect(
-        'COALESCE(ROUND(100.0 * COUNT(CASE WHEN metrics.is_new_customer_in_period = false THEN 1 END) / NULLIF(COUNT(metrics.customer_id), 0), 2), 0)',
-        'repeat_rate_percentage',
-      )
-      .from(`(${customerMetricsBaseQb.getQuery()})`, 'metrics')
-      .setParameters(customerMetricsBaseQb.getParameters())
-      .getRawOne();
+    const reviewRatingStoreScope = viewerIsSuper ? [] : scopedStoreIds;
+    const reviewRatingSummary = await this.computeReviewRatingSummary(
+      orgCode || '',
+      start,
+      end,
+      reviewRatingStoreScope,
+    );
+
+    const storeReviewLeaderboard = await this.computeStoreReviewLeaderboard(
+      orgCode || '',
+      start,
+      end,
+      reviewRatingStoreScope,
+    );
 
     // Order preparation SLA metrics: Time from order creation to invoice 'packed' status
     // Agreed SLA from invoice.preparation_time (ISO 8601 Duration), actual time from order creation to packed audit event
@@ -1660,6 +1983,12 @@ export class DashboardService {
           viewerIsSuper && scopedStoreIds.length === 0
             ? 'organization'
             : 'stores',
+        /** Where repeat/new counts run: org all stores vs `scoped_store_ids` (see `computeCustomerRepeatMetrics`). */
+        customer_repeat_metrics_scope: viewerIsSuper
+          ? 'organization'
+          : 'stores',
+        /** Where review stars aggregate: same scope rules as `customer_repeat_metrics_scope`. */
+        review_rating_summary_scope: viewerIsSuper ? 'organization' : 'stores',
       },
       store_cards: {
         total_stores: Number(storeCardRaw?.total_stores ?? 0),
@@ -1728,12 +2057,9 @@ export class DashboardService {
         accepted_by_super_admin: Number(orderAcceptanceSummaryRaw?.accepted_by_super_admin ?? 0),
         accepted_by_store_admin_user: Number(orderAcceptanceSummaryRaw?.accepted_by_store_admin_user ?? 0),
       },
-      customer_repeat_metrics: {
-        total_customers_in_period: Number(customerMetricsRaw?.total_customers_in_period ?? 0),
-        new_customers: Number(customerMetricsRaw?.new_customers ?? 0),
-        returning_customers: Number(customerMetricsRaw?.returning_customers ?? 0),
-        repeat_rate_percentage: Number(customerMetricsRaw?.repeat_rate_percentage ?? 0),
-      },
+      customer_repeat_metrics: customerRepeatMetrics,
+      review_rating_summary: reviewRatingSummary,
+      store_review_leaderboard: storeReviewLeaderboard,
       prep_time_sla_metrics: {
         total_orders_with_sla: Number(prepTimeSlaMetricsRaw?.total_orders_with_sla ?? 0),
         sla_met: Number(prepTimeSlaMetricsRaw?.sla_met_count ?? 0),
@@ -1990,7 +2316,13 @@ export class DashboardService {
     const net_revenue_change_pct = this.calculateChange(netRevenue, prevNetRevenue);
 
     const groupBy: 'day' | 'week' | 'month' | 'time' =
-      filter.type === 'today' ? 'time' : filter.type === 'this_week' ? 'day' : 'week';
+      filter.type === 'today'
+        ? 'time'
+        : filter.type === 'this_week' ||
+            filter.type === 'last_7_days' ||
+            filter.type === 'last_30_days'
+          ? 'day'
+          : 'week';
 
     const stats = await this.getOrderDashboardStats(
       storeId,
@@ -2013,6 +2345,21 @@ export class DashboardService {
       from: this.toIstDateString(start),
       to: this.toIstDateString(end),
     };
+
+    // Same new/returning rules as overall KPI (`computeCustomerRepeatMetrics`), scoped to this store only.
+    const customerRepeatMetrics = await this.computeCustomerRepeatMetrics(
+      orgCode || '',
+      start,
+      end,
+      [storeId],
+    );
+
+    const reviewRatingSummary = await this.computeReviewRatingSummary(
+      orgCode || '',
+      start,
+      end,
+      [storeId],
+    );
 
     return {
       filter: filterInfo,
@@ -2048,6 +2395,8 @@ export class DashboardService {
         completed: completedCount,
         cancelled: cancelledCount,
       },
+      customer_repeat_metrics: customerRepeatMetrics,
+      review_rating_summary: reviewRatingSummary,
       orders_trend: stats?.order_trend ?? [],
       revenue_trend: stats?.revenue_trend ?? [],
       menu_overview: {

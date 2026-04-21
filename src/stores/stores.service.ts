@@ -140,15 +140,23 @@ export class StoresService {
     try {
       let existingUser: User | null = null;
       if (createStoreDto.owner_phone_number && createStoreDto.owner_email) {
-        // Removed pessimistic lock - unique constraints handle duplicate prevention
+        // OPTIMIZED: The previous query used `phone_number = :p OR email = :e`
+        // which can't use the phone_number unique index when an OR with a
+        // (currently un-indexed) email column is involved -> sequential scan
+        // on a large user table. Splitting into two equality lookups lets
+        // Postgres hit the phone_number unique index immediately, and the
+        // email lookup will use the email index added in a follow-up
+        // migration. Both run in parallel.
         const userCheckStart = Date.now();
-        existingUser = await queryRunner.manager
-          .createQueryBuilder(User, 'user')
-          .where('user.phone_number = :phone_number OR user.email = :email', {
-            phone_number: createStoreDto.owner_phone_number,
-            email: createStoreDto.owner_email,
-          })
-          .getOne();
+        const [byPhone, byEmail] = await Promise.all([
+          queryRunner.manager.findOne(User, {
+            where: { phone_number: createStoreDto.owner_phone_number },
+          }),
+          queryRunner.manager.findOne(User, {
+            where: { email: createStoreDto.owner_email },
+          }),
+        ]);
+        existingUser = byPhone ?? byEmail ?? null;
         this.logger.log(`[PERF] User check completed in ${Date.now() - userCheckStart}ms`);
       } else {
         throw new BadRequestException(
@@ -909,31 +917,29 @@ export class StoresService {
         }
       }
 
-      // OPTIMIZED: Selective reload - only fetch essential relations
-      // Removed: deliveryType (not used in response), limited to core relations only
-      // This reduces query complexity and join operations
+      // OPTIMIZED: Single batched reload instead of N parallel queries on the
+      // same connection pool. Behaviour-equivalent: same relations, same shape.
       const reloadStart = Date.now();
       this.logger.log(`[PERF] Starting store reload/validation for ${createdStores.length} store(s)`);
 
-      // Use optimized query builder with minimal joins
-      const validStores = await Promise.all(
-        createdStores.map(async (store, idx) => {
-          const singleReloadStart = Date.now();
-          // OPTIMIZED: Removed deliveryType join (not needed for response) to reduce query complexity
-          // This eliminates 1 unnecessary join operation per reload
-          const reloadedStore = await this.storeRepository
+      const reloadedStores = createdStores.length
+        ? await this.storeRepository
             .createQueryBuilder('store')
             .leftJoinAndSelect('store.category', 'category')
             .leftJoinAndSelect('store.address', 'address')
             .leftJoinAndSelect('store.bankDetail', 'bankDetail')
             .leftJoinAndSelect('store.timing', 'timing')
             .leftJoinAndSelect('store.config', 'config')
-            .where('store.id = :id', { id: store.id })
-            .getOne();
+            .where('store.id IN (:...ids)', {
+              ids: createdStores.map((s) => s.id),
+            })
+            .getMany()
+        : [];
 
-          this.logger.log(`[PERF] Store ${idx + 1} reload completed in ${Date.now() - singleReloadStart}ms`);
-          return reloadedStore;
-        })
+      // Preserve original ordering (by createdStores)
+      const reloadedById = new Map(reloadedStores.map((s) => [s.id, s]));
+      const validStores: (Store | null)[] = createdStores.map(
+        (s) => reloadedById.get(s.id) ?? null,
       );
 
       this.logger.log(`[PERF] All stores reloaded in ${Date.now() - reloadStart}ms`);
@@ -941,29 +947,12 @@ export class StoresService {
       // Filter out any null stores (shouldn't happen, but safety check)
       const filteredStores = validStores.filter((store): store is Store => store !== null);
 
-      // File uploads moved outside transaction to avoid blocking
-      // Upload files asynchronously after transaction commit
-      // Files are typically for the main store (first store)
-      if (files?.length && filteredStores.length > 0) {
-        const fileFields = ['logo'];
-        setImmediate(async () => {
-          try {
-            // Upload files for the first store (main store) only
-            // If you need files for multiple stores, handle separately
-            const mainStore = filteredStores[0];
-            for (const file of files) {
-              if (fileFields.includes(file.fieldname)) {
-                const filePath = await this.saveFile(file, mainStore.id, 'logo');
-                // Update store with file path in a separate operation
-                await this.storeRepository.update(mainStore.id, { logo: filePath });
-              }
-            }
-          } catch (error) {
-            console.error('Error uploading files after store creation:', error);
-            // Log error but don't fail the request - stores are already created
-          }
-        });
-      }
+      // NOTE: Logo upload is already performed in-band above (see the
+      // `if (files && files.length > 0) { ... }` block right after the
+      // transaction commit). The duplicated setImmediate upload that used to
+      // live here was uploading the same logo to S3 a second time and
+      // overwriting the first DB entry, doubling S3 traffic with no benefit.
+      // It has been removed intentionally.
 
       const storeLocations = addresses?.map(s =>
         [s.address3, s.city, s.state].filter(Boolean).join(', ')
@@ -1061,23 +1050,29 @@ export class StoresService {
 
   async createStoreUser(store: Store, manager: EntityManager) {
     const plainPassword = this.userService.generateSecurePassword(6);
-    const hashedPassword = await bcrypt.hash(plainPassword, 10);
 
+    // Run bcrypt (CPU bound) and role lookup (DB bound) concurrently —
+    // bcrypt(10) takes ~60-100ms; doing it in parallel with the role read
+    // shaves that off the transaction's wall time.
+    const [hashedPassword, role] = await Promise.all([
+      bcrypt.hash(plainPassword, 10),
+      manager.findOne(Role, { where: { id: 3 } }),
+    ]);
+
+    if (!role) {
+      throw new ResponseDto(false, 'Role not found', 404);
+    }
+
+    // Set the role on the entity BEFORE the initial save so we don't need a
+    // second `manager.save(createUser)` round-trip just to attach the role.
     const createUser = manager.create(User, {
       name: store.owner_name,
       email: store.owner_email,
       phone_number: store.owner_phone_number,
       password: hashedPassword,
       status: 'active',
+      roles: [role],
     });
-    await manager.save(createUser);
-
-    const role = await manager.findOne(Role, { where: { id: 3 } });
-    if (!role) {
-      throw new ResponseDto(false, 'Role not found', 404);
-    }
-
-    createUser.roles = [role];
     await manager.save(createUser);
 
     return {
@@ -1827,10 +1822,25 @@ export class StoresService {
         );
         this.logger.log(`[PERF] Store ${index + 1}: Entity created in ${Date.now() - createEntityStart}ms`);
 
+        // Propagate FSSAI from the per-location input onto the Store row.
+        // The self-signup frontend collects fssai_no per address (Single/Multi
+        // LocationForm), not at the top level of the registration payload —
+        // and the StoreAddress table has no fssai_no column, so without this
+        // copy the merchant's input would be silently dropped. The
+        // authenticated POST /stores flow does the same thing (see create()).
+        if (storeAddress.fssai_no) {
+          store.fssai_no = storeAddress.fssai_no;
+        }
+
         // Set parent_store_id for branch stores and track main store ID
         const address_type = storeAddress.address_type || (index === 0 ? 'main' : 'branch');
         if (address_type === 'main' && index === 0) {
           mainStoreId = store.id;
+          // fssai_no set above needs to be persisted; main store has no
+          // parent_store_id write below to flush it, so save explicitly.
+          if (storeAddress.fssai_no) {
+            await queryRunner.manager.save(store);
+          }
         } else if (address_type === 'branch' && index > 0 && mainStoreId) {
           store.parent_store_id = mainStoreId;
           await queryRunner.manager.save(store);

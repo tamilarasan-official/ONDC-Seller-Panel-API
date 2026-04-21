@@ -80,18 +80,23 @@ export interface ShiprocketCreateOrderPayload {
   length:number;
   breadth:number;
   height:number;
-  weigth:number;
+  weight:number;
   shipping_method:string;
 }
 
 export interface ShiprocketCreateOrderResponse {
   order_id: number; // Shiprocket order ID
+  channel_order_id: string;
   shipment_id: number;
   status: string;
   status_code: number;
+  onboarding_completed_now?:number;
+  awb_code?:string;
+  courier_company_id?:string;
+  courier_name?:string;
+  new_channel?:boolean;
+  packaging_box_error?:string;
   on_delivery_attempt?: number;
-  awb_code?: string;
-  courier_company_id?: number;
   [key: string]: unknown;
 }
 

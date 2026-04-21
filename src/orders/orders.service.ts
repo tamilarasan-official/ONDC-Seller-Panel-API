@@ -40,6 +40,7 @@ import { NotificationDeliveryQueueService } from 'src/notification-delivery/noti
 import { StoreConfig } from 'src/stores/entities/store-config.entity';
 import { OrderSettlement, SettledByType } from 'src/settlements/entities/order-settlement.entity';
 import { AuditLogContext } from 'src/audit-logs/audit-log-context.util';
+import { OndcService } from 'src/ondc/ondc.service';
 
 @Injectable()
 export class OrdersService {
@@ -134,6 +135,9 @@ export class OrdersService {
     private readonly notificationDeliveryQueueService: NotificationDeliveryQueueService,
 
     private readonly dataSource: DataSource,
+
+    @Inject(forwardRef(() => OndcService))
+    private readonly ondcService: OndcService,
   ) { }
 
   async create(createOrderDto: CreateOrderDto) {
@@ -1329,7 +1333,7 @@ export class OrdersService {
   }
 
   /**
-   * Store + eligible-staff FCM for a new order. Uses BullMQ when enabled, else sync.
+   * Store + eligible-staff FCM for a new order.
    */
   private async sendNewOrderPushNotifications(
     storeId: number,
@@ -1501,10 +1505,31 @@ export class OrdersService {
         const cancelReason = invoice.cancel_reason;
         await this.invoiceService.pushOrderStatusToBuyer(order.external_order_id, { status: 'cancelled', cancel_reason: cancelReason });
       }
+    } else if (
+      order.order_through === 'ondc') {
+      const payload = await this.ondcService.buildOndcOrderStatusPayload(order.external_order_id,false);
+      if (payload) {
+        try {
+          this.logger.log(`[GENERATE_INVOICE] ONDC status push payload: ${JSON.stringify(payload)}`);
+          const response = await this.ondcService.handleOrderStatusUpdate(payload);
+          if (!response.success) {
+            this.logger.error(
+              `[GENERATE_INVOICE] ONDC status push failed for order ${order.order_code}: ${response.message}`,
+            );
+          } else {
+            this.logger.log(
+              `[GENERATE_INVOICE] ONDC status push successful for order ${order.order_code}: ${response.message}`,
+            );
+          }
+        } catch (error) {
+          this.logger.error(
+            `[GENERATE_INVOICE] ONDC status push failed for order ${order.order_code}: ${error?.message ?? error}`,
+          );
+        }
+      }
     }
 
     return new ResponseDto(true, 'Invoice Created Successfully', 200, { invoice: savedInvoice, invoice_items: savedInvoiceItems });
-
   }
 
   async updateOrderStatus(order_id: number, user?: any) {

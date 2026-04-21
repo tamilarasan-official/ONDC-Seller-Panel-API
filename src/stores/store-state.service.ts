@@ -12,6 +12,7 @@ import {
   Repository,
   LessThanOrEqual,
   EntityManager,
+  In,
 } from 'typeorm';
 import { Store } from './entities/store.entity';
 import { StoreStatusOverride } from './entities/store-status-override.entity';
@@ -36,6 +37,7 @@ import { addDays } from 'date-fns';
 import { formatInTimeZone } from 'date-fns-tz';
 import { OutboundSyncQueueService } from 'src/outbound-sync/outbound-sync.queue.service';
 import { OUTBOUND_JOB_TYPE_BUYER_STORE_WEBHOOK } from 'src/outbound-sync/outbound-sync.types';
+import { User } from 'src/users/entities/user.entity';
 
 const IST_TIMEZONE = 'Asia/Kolkata';
 
@@ -60,6 +62,8 @@ export class StoreStateService {
     private readonly holidayRepository: Repository<StoreHoliday>,
     @InjectRepository(StoreWebhookOutbox)
     private readonly webhookOutboxRepository: Repository<StoreWebhookOutbox>,
+    @InjectRepository(User)
+    private readonly userRepository: Repository<User>,
     private readonly dataSource: DataSource, // API connection pool
     @InjectDataSource('worker')
     private readonly workerDataSource: DataSource, // Worker connection pool
@@ -366,6 +370,10 @@ export class StoreStateService {
         );
       }
 
+      const actorUser = await queryRunner.manager.findOne(User, {
+        where: { id: actorUserId },
+      });
+
       const now = new Date();
 
       if (dto.state === 'ONLINE') {
@@ -450,8 +458,11 @@ export class StoreStateService {
             from: previousState?.effective_status || null,
             to: effective,
             reason_code: dto.reason_code || null,
+            note: dto.note || null,
             expires_at: override.state === 'OFFLINE' ? expiresAt.toISOString() : null,
             occurred_at: now.toISOString(),
+            actor_user_id: actorUserId,
+            actor_user_name: actorUser?.name?.trim() || 'NA',
           },
           processedAt: null,
         });
@@ -539,6 +550,10 @@ export class StoreStateService {
         );
       }
 
+      const actorUser = await queryRunner.manager.findOne(User, {
+        where: { id: actorUserId },
+      });
+
       const previousState = await queryRunner.manager.findOne(StoreOperationalState, {
         where: { storeId },
       });
@@ -567,8 +582,11 @@ export class StoreStateService {
             from: previousState?.effective_status || null,
             to: effective,
             reason_code: null,
+            note: null,
             expires_at: null,
             occurred_at: now.toISOString(),
+            actor_user_id: actorUserId,
+            actor_user_name: actorUser?.name?.trim() || 'NA',
           },
           processedAt: null,
         });
@@ -662,6 +680,122 @@ export class StoreStateService {
       effective_status: state.effective_status,
       next_change_at: nextChangeAtIST,
       next_change_at_utc: nextChangeAtUTC,
+    };
+  }
+
+  async getOverrideLogs(
+    page: number = 1,
+    limit: number = 20,
+    storeId?: number,
+    orgCode?: string,
+  ): Promise<{
+    logs: Array<{
+      source: 'STORE_STATUS_OVERRIDE' | 'STORE_OUTBOX_EVENT';
+      store_id: number;
+      store_name: string;
+      store_status: string;
+      override_state: 'ONLINE' | 'OFFLINE';
+      reason_code: string | null;
+      note: string | null;
+      ttl_seconds: number;
+      expires_at: string;
+      created_at: string;
+      updated_at: string;
+      actor_user_id: number | null;
+      actor_user_name: string;
+    }>;
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+  }> {
+    const safePage = Math.max(1, Number(page) || 1);
+    const safeLimit = Math.max(1, Math.min(100, Number(limit) || 20));
+
+    // Logs are sourced only from store_outbox_events (append-only audit).
+    // store_status_override is a single upserted row per store and was
+    // previously merged here, which duplicated the same close/open in the UI
+    // as a second line with a different timestamp semantics (created_at vs
+    // occurred_at). Operators expect one row per actual state change.
+
+    const outboxQuery = this.outboxRepository
+      .createQueryBuilder('event')
+      .leftJoinAndSelect('event.store', 'store')
+      .where('event.type = :eventType', {
+        eventType: EVENT_TYPE_STORE_STATE_CHANGED,
+      })
+      .orderBy('event.createdAt', 'DESC');
+
+    if (storeId && !Number.isNaN(storeId)) {
+      outboxQuery.andWhere('event.storeId = :storeId', { storeId });
+    }
+
+    if (orgCode) {
+      outboxQuery.andWhere('store.organization_code = :orgCode', { orgCode });
+    }
+
+    const outboxRows = await outboxQuery.getMany();
+
+    const outboxActorUserIds = outboxRows
+      .map((row) => Number((row.payload as Record<string, any>)?.actor_user_id))
+      .filter((id) => Number.isInteger(id) && id > 0);
+    const actorUserIds = Array.from(new Set(outboxActorUserIds));
+
+    const actorUsers =
+      actorUserIds.length > 0
+        ? await this.userRepository.find({
+            where: { id: In(actorUserIds) },
+          })
+        : [];
+    const actorNameById = new Map<number, string>(
+      actorUsers.map((user) => [user.id, user.name?.trim() || 'NA']),
+    );
+
+    const outboxLogs = outboxRows.map((row) => {
+      const payload = (row.payload || {}) as Record<string, any>;
+      const toState = String(payload.to || '').toUpperCase();
+      const overrideState: 'ONLINE' | 'OFFLINE' =
+        toState === 'OPEN' ? 'ONLINE' : 'OFFLINE';
+      const parsedActorUserId = Number(payload.actor_user_id);
+      const actorUserId =
+        Number.isInteger(parsedActorUserId) && parsedActorUserId > 0
+          ? parsedActorUserId
+          : null;
+      const actorUserNameFromPayload =
+        typeof payload.actor_user_name === 'string' ? payload.actor_user_name.trim() : '';
+
+      return {
+        source: 'STORE_OUTBOX_EVENT' as const,
+        store_id: row.storeId,
+        store_name: row.store?.name || 'NA',
+        store_status: row.store?.status || 'NA',
+        override_state: overrideState,
+        reason_code: payload.reason_code ?? null,
+        note: payload.note ?? null,
+        ttl_seconds: 0,
+        expires_at: payload.expires_at ?? '',
+        created_at: payload.occurred_at ?? row.createdAt?.toISOString() ?? '',
+        updated_at: row.createdAt?.toISOString() ?? '',
+        actor_user_id: actorUserId,
+        actor_user_name:
+          actorUserNameFromPayload || (actorUserId ? actorNameById.get(actorUserId) || 'NA' : 'NA'),
+      };
+    });
+
+    const combinedLogs = [...outboxLogs].sort(
+      (a, b) =>
+        new Date(b.created_at || b.updated_at || 0).getTime() -
+        new Date(a.created_at || a.updated_at || 0).getTime(),
+    );
+    const total = combinedLogs.length;
+    const logs = combinedLogs.slice((safePage - 1) * safeLimit, safePage * safeLimit);
+
+    return {
+      logs,
+      total,
+      page: safePage,
+      limit: safeLimit,
+      totalPages: Math.max(1, Math.ceil(total / safeLimit)),
     };
   }
 

@@ -132,9 +132,19 @@ export class DashboardController {
     let from: Date | undefined;
     let to: Date | undefined;
 
-    if (filter && !['today', 'this_week', 'this_month', 'selection'].includes(filter)) {
+    if (
+      filter &&
+      ![
+        'today',
+        'this_week',
+        'this_month',
+        'last_7_days',
+        'last_30_days',
+        'selection',
+      ].includes(filter)
+    ) {
       throw new BadRequestException(
-        'filter type is invalid. Allowed values: today, this_week, this_month, selection',
+        'filter type is invalid. Allowed values: today, this_week, this_month, last_7_days, last_30_days, selection',
       );
     }
 

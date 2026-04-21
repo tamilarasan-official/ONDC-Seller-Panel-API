@@ -32,6 +32,7 @@ export class InvoiceResponseDto {
   instructions: string;
   type: string;
   status: string;
+  /** Invoice payment/refund status (paid, refunded, partially_refunded, pending). */
   payment_status: string;
   sub_total: number;
   tax_amount: number;

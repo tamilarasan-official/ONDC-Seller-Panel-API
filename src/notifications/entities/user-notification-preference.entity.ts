@@ -23,6 +23,11 @@ export class UserNotificationPreference {
   @Column({ type: 'boolean', default: false })
   receive_order_notifications: boolean;
 
+  @ManyToOne(() => User, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'changed_by' })
+  changed_by: User | null;
+
+
   @CreateDateColumn()
   created_at: Date;
 
