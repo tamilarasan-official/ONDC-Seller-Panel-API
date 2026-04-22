@@ -1413,6 +1413,14 @@ export class OrdersService {
 
     const savedInvoice = invoiceResponse.data?.invoice;
     const savedInvoiceItems = invoiceResponse.data?.invoice_items;
+    const canonicalPreparationTime =
+      generateInvoiceDto.preparation_time || 'PT10M';
+
+    if (canonicalPreparationTime) {
+      // Keep local order instance in sync for downstream webhook payloads
+      // triggered in this request lifecycle.
+      order.preparation_time = canonicalPreparationTime;
+    }
 
     const updateOrderStatus = await this.updateOrderStatus(order.id, user);
 
@@ -1482,7 +1490,7 @@ export class OrdersService {
       if (generateInvoiceDto.type === 'bill') {
         await this.invoiceService.pushOrderStatusToBuyer(order.external_order_id, {
           status: 'billed',
-          preparation_time: order.preparation_time || undefined,
+          preparation_time: canonicalPreparationTime || undefined,
           estimated_delivery_time: new Date(new Date().getTime() + 1000 * 60 * 30).toISOString()
         });
 

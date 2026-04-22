@@ -233,6 +233,9 @@ export class InvoicesService {
           }
         }
 
+        const shouldPersistPreparationTime =
+          !!preparation_time && order.preparation_time !== preparation_time;
+
         if (preparation_time) {
           order.preparation_time = preparation_time;
         }
@@ -401,9 +404,9 @@ export class InvoicesService {
           savedInvoiceItems = await invoiceItemRepo.save(invoiceItemsToSave);
         }
 
-        // Save order preparation_time if updated
-        if (preparation_time && order.preparation_time !== preparation_time) {
-          order.preparation_time = preparation_time;
+        // Persist order preparation_time when accept flow sends a new value.
+        // Keep this write isolated to avoid affecting other invoice generation logic.
+        if (shouldPersistPreparationTime) {
           await orderRepo.save(order);
         }
 
