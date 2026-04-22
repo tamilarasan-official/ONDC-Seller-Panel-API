@@ -1454,6 +1454,18 @@ export class InvoicesService {
   )
   `,
         'is_packed',
+      )
+      .addSelect(
+        `(SELECT MIN(al_pt.created_at) FROM audit_log al_pt WHERE al_pt.invoice_id = invoice.id AND al_pt.status = 'packed')`,
+        'first_packed_at',
+      )
+      .addSelect(
+        `(SELECT MIN(al_aa.created_at) FROM audit_log al_aa WHERE al_aa.invoice_id = invoice.id AND al_aa.status = 'agent-assigned')`,
+        'agent_assigned_at',
+      )
+      .addSelect(
+        `(SELECT MAX(al_dv.created_at) FROM audit_log al_dv WHERE al_dv.invoice_id = invoice.id AND al_dv.status = 'delivered')`,
+        'delivered_at',
       );
 
     if (!organizationCode) {
@@ -1639,6 +1651,7 @@ export class InvoicesService {
     }
 
     const packedMap = new Map<number, boolean>();
+    const firstPackedAtMap = new Map<number, Date | null>();
 
     raw.forEach((r) => {
       const invoiceId = r.invoice_id; // verify exact key from console
@@ -1648,10 +1661,22 @@ export class InvoicesService {
         r.is_packed === 1;
 
       packedMap.set(invoiceId, isPacked);
+      firstPackedAtMap.set(invoiceId, r.first_packed_at ? new Date(r.first_packed_at) : null);
+    });
+
+    const agentAssignedAtMap = new Map<number, Date | null>();
+    const deliveredAtMap = new Map<number, Date | null>();
+    raw.forEach((r) => {
+      const invoiceId = r.invoice_id;
+      agentAssignedAtMap.set(invoiceId, r.agent_assigned_at ? new Date(r.agent_assigned_at) : null);
+      deliveredAtMap.set(invoiceId, r.delivered_at ? new Date(r.delivered_at) : null);
     });
 
     entities.forEach((invoice) => {
       (invoice as any).isPacked = packedMap.get(invoice.id) ?? false;
+      (invoice as any).__firstPackedAt = firstPackedAtMap.get(invoice.id) ?? null;
+      (invoice as any).__agentAssignedAt = agentAssignedAtMap.get(invoice.id) ?? null;
+      (invoice as any).__deliveredAt = deliveredAtMap.get(invoice.id) ?? null;
     });
 
     const result = await DtoFactory.invoiceListDtoArray(
@@ -1703,7 +1728,7 @@ export class InvoicesService {
   async findOneLightweight(id: number): Promise<ResponseDto<any>> {
     try {
       // Get invoice with selective data loading for better performance
-      const invoice = await this.invoiceRepository
+      const { entities: [invoice], raw: [rawRow] } = await this.invoiceRepository
         .createQueryBuilder('invoice')
         .leftJoinAndSelect('invoice.order', 'order')
         .leftJoinAndSelect('order.invoices', 'order_invoices')
@@ -1715,12 +1740,23 @@ export class InvoicesService {
         .leftJoinAndSelect('order_item.product', 'product')
         .leftJoinAndSelect('invoice_items.return_reason', 'return_reason')
         .leftJoinAndSelect('order.timeline', 'timeline')
+        .addSelect(
+          `(SELECT MIN(al_aa.created_at) FROM audit_log al_aa WHERE al_aa.invoice_id = invoice.id AND al_aa.status = 'agent-assigned')`,
+          'agent_assigned_at',
+        )
+        .addSelect(
+          `(SELECT MAX(al_dv.created_at) FROM audit_log al_dv WHERE al_dv.invoice_id = invoice.id AND al_dv.status = 'delivered')`,
+          'delivered_at',
+        )
         .where('invoice.id = :id', { id })
-        .getOne();
+        .getRawAndEntities();
 
       if (!invoice) {
         return new ResponseDto(false, 'Invoice not found', 404);
       }
+
+      (invoice as any).__agentAssignedAt = rawRow?.agent_assigned_at ? new Date(rawRow.agent_assigned_at) : null;
+      (invoice as any).__deliveredAt = rawRow?.delivered_at ? new Date(rawRow.delivered_at) : null;
 
       // Transform using existing factory method
       const result = await DtoFactory.invoiceDto(invoice);
