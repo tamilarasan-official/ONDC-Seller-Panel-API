@@ -4,6 +4,7 @@ import { NestFactory, Reflector } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
 import { ClassSerializerInterceptor, ValidationPipe, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import helmet from 'helmet';
 import { JwtAuthGuard } from './auth/jwt-auth.guard';
 import {
@@ -11,6 +12,7 @@ import {
   isAppRoleWorkerOnly,
   normalizeAppRole,
 } from './shared/utils/app-role.util';
+import { LoggingInterceptor } from './shared/logging.interceptor';
 
 async function bootstrap() {
   const logger = new Logger('Bootstrap');
@@ -18,6 +20,8 @@ async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     logger: ['log', 'error', 'warn', 'debug', 'verbose'],
   });
+  const configService = app.get(ConfigService);
+  app.useGlobalInterceptors(new LoggingInterceptor(configService));
   app.set('trust proxy', 1);
   app.use(helmet());
   app.useGlobalInterceptors(new ClassSerializerInterceptor(app.get(Reflector)));
