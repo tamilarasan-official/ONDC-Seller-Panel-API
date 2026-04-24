@@ -939,7 +939,7 @@ export class NotificationsService {
       return;
     }
 
-    const tokens = await this.userFcmTokenRepository.find({
+    const tokens = await this.storeFcmTokenRepository.find({
       where: {
         user: { id: In(eligibleUserIds) },
         is_active: true,
