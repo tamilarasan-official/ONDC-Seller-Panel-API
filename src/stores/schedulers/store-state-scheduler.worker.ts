@@ -10,7 +10,6 @@ import { StoreStateService } from '../store-state.service';
 export class StoreStateSchedulerWorker implements OnModuleInit {
   private readonly logger = new Logger(StoreStateSchedulerWorker.name);
   private readonly pollIntervalMs: number;
-  private readonly schedulerEnabled: boolean;
   private readonly BATCH_SIZE = 500;
   private readonly CONCURRENT_BATCH_SIZE = 20; // Process stores in smaller concurrent batches
 
@@ -22,15 +21,9 @@ export class StoreStateSchedulerWorker implements OnModuleInit {
   ) {
     this.pollIntervalMs =
       this.configService.get<number>('STORE_STATE_POLL_INTERVAL_MS') || 60000;
-    const enabled = this.configService.get<string>('STORE_STATE_SCHEDULER_ENABLED');
-    this.schedulerEnabled = enabled == null ? true : enabled.toLowerCase() === 'true';
   }
 
   async onModuleInit() {
-    if (!this.schedulerEnabled) {
-      this.logger.log('StoreStateSchedulerWorker disabled via STORE_STATE_SCHEDULER_ENABLED=false');
-      return;
-    }
     this.logger.log(
       `StoreStateSchedulerWorker initialized (poll interval: ${this.pollIntervalMs}ms)`,
     );
@@ -47,9 +40,6 @@ export class StoreStateSchedulerWorker implements OnModuleInit {
    */
   @Cron(CronExpression.EVERY_MINUTE)
   async pollAndRecompute(): Promise<void> {
-    if (!this.schedulerEnabled) {
-      return;
-    }
     try {
       const now = new Date();
 
