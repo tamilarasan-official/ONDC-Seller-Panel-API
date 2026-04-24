@@ -16,6 +16,7 @@ export class StoreWebhookOutboxWorker {
   private readonly batchSize: number;
   private readonly concurrentBatchSize: number;
   private readonly requestTimeoutMs: number;
+  private readonly schedulerEnabled: boolean;
   private isProcessing = false; // Execution lock to prevent overlapping runs
 
   constructor(
@@ -30,10 +31,15 @@ export class StoreWebhookOutboxWorker {
     this.requestTimeoutMs =
       this.configService.get<number>('STORE_WEBHOOK_TIMEOUT_MS') ||
       DEFAULT_TIMEOUT_MS;
+    const enabled = this.configService.get<string>('STORE_WEBHOOK_SCHEDULER_ENABLED');
+    this.schedulerEnabled = enabled == null ? true : enabled.toLowerCase() === 'true';
   }
 
   @Cron(CronExpression.EVERY_30_SECONDS)
   async dispatchPending(): Promise<void> {
+    if (!this.schedulerEnabled) {
+      return;
+    }
     // Prevent overlapping executions
     if (this.isProcessing) {
       this.logger.warn(
