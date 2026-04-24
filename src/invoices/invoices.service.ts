@@ -1443,17 +1443,74 @@ export class InvoicesService {
       .leftJoinAndSelect('order.store', 'store')
       .leftJoinAndSelect('store.config', 'store_config')
       .leftJoinAndSelect('store.address', 'store_address')
+      .leftJoin(
+        (qb) =>
+          qb
+            .select('audit.order_id', 'order_id')
+            .addSelect('audit.invoice_id', 'invoice_id')
+            .addSelect(
+              `MIN(CASE WHEN audit.status = 'packed' THEN audit.created_at END)`,
+              'first_packed_at',
+            )
+            .addSelect(
+              `MIN(CASE WHEN audit.status = 'agent-assigned' THEN audit.created_at END)`,
+              'agent_assigned_at',
+            )
+            .addSelect(
+              `MAX(CASE WHEN audit.status = 'delivered' THEN audit.created_at END)`,
+              'delivered_at',
+            )
+            .from('audit_log', 'audit')
+            .where(`audit.invoice_id IS NOT NULL`)
+            .andWhere(`audit.status IN ('packed','agent-assigned','delivered')`)
+            .groupBy('audit.order_id')
+            .addGroupBy('audit.invoice_id'),
+        'invoice_audit_summary',
+        'invoice_audit_summary.order_id = "order".id AND invoice_audit_summary.invoice_id = invoice.id',
+      )
+      .leftJoin(
+        (qb) =>
+          qb
+            .select('audit.order_id', 'order_id')
+            .addSelect(
+              `MIN(CASE WHEN audit.status = 'packed' THEN audit.created_at END)`,
+              'first_packed_at',
+            )
+            .addSelect(
+              `MIN(CASE WHEN audit.status = 'agent-assigned' THEN audit.created_at END)`,
+              'agent_assigned_at',
+            )
+            .addSelect(
+              `MAX(CASE WHEN audit.status = 'delivered' THEN audit.created_at END)`,
+              'delivered_at',
+            )
+            .from('audit_log', 'audit')
+            .where(`audit.invoice_id IS NULL`)
+            .andWhere(`audit.status IN ('packed','agent-assigned','delivered')`)
+            .groupBy('audit.order_id'),
+        'order_audit_summary',
+        'order_audit_summary.order_id = "order".id',
+      )
 
       .addSelect(
-        `
-  EXISTS (
-    SELECT 1
-    FROM audit_log audit_packed
-    WHERE audit_packed.invoice_id = invoice.id
-      AND audit_packed.status = 'packed'
-  )
-  `,
+        `CASE
+          WHEN COALESCE(invoice_audit_summary.first_packed_at, order_audit_summary.first_packed_at) IS NOT NULL
+          THEN TRUE
+          ELSE FALSE
+        END`,
         'is_packed',
+      )
+      .addSelect(
+        `COALESCE(invoice_audit_summary.first_packed_at, order_audit_summary.first_packed_at)`,
+        'first_packed_at',
+      )
+      .addSelect(
+        `COALESCE(invoice_audit_summary.agent_assigned_at, order_audit_summary.agent_assigned_at)`,
+        'agent_assigned_at',
+      )
+      .addSelect(
+        `COALESCE(invoice_audit_summary.delivered_at, order_audit_summary.delivered_at)`,
+        'delivered_at',
       );
 
     if (!organizationCode) {
@@ -1534,29 +1591,13 @@ export class InvoicesService {
 
     if (isPacked === true) {
       query.andWhere(
-        `
-      EXISTS (
-        SELECT 1
-        FROM audit_log audit_filter
-        WHERE audit_filter.invoice_id = invoice.id
-          AND audit_filter.status = :packedStatus
-      )
-      `,
-        { packedStatus: 'packed' },
+        `COALESCE(invoice_audit_summary.first_packed_at, order_audit_summary.first_packed_at) IS NOT NULL`,
       );
     }
 
     if (isPacked === false) {
       query.andWhere(
-        `
-    NOT EXISTS (
-      SELECT 1
-      FROM audit_log audit_filter
-      WHERE audit_filter.invoice_id = invoice.id
-        AND audit_filter.status = :packedStatus
-    )
-    `,
-        { packedStatus: 'packed' },
+        `COALESCE(invoice_audit_summary.first_packed_at, order_audit_summary.first_packed_at) IS NULL`,
       );
     }
 
@@ -1639,6 +1680,7 @@ export class InvoicesService {
     }
 
     const packedMap = new Map<number, boolean>();
+    const firstPackedAtMap = new Map<number, Date | null>();
 
     raw.forEach((r) => {
       const invoiceId = r.invoice_id; // verify exact key from console
@@ -1648,10 +1690,22 @@ export class InvoicesService {
         r.is_packed === 1;
 
       packedMap.set(invoiceId, isPacked);
+      firstPackedAtMap.set(invoiceId, r.first_packed_at ? new Date(r.first_packed_at) : null);
+    });
+
+    const agentAssignedAtMap = new Map<number, Date | null>();
+    const deliveredAtMap = new Map<number, Date | null>();
+    raw.forEach((r) => {
+      const invoiceId = r.invoice_id;
+      agentAssignedAtMap.set(invoiceId, r.agent_assigned_at ? new Date(r.agent_assigned_at) : null);
+      deliveredAtMap.set(invoiceId, r.delivered_at ? new Date(r.delivered_at) : null);
     });
 
     entities.forEach((invoice) => {
       (invoice as any).isPacked = packedMap.get(invoice.id) ?? false;
+      (invoice as any).__firstPackedAt = firstPackedAtMap.get(invoice.id) ?? null;
+      (invoice as any).__agentAssignedAt = agentAssignedAtMap.get(invoice.id) ?? null;
+      (invoice as any).__deliveredAt = deliveredAtMap.get(invoice.id) ?? null;
     });
 
     const result = await DtoFactory.invoiceListDtoArray(
@@ -1703,7 +1757,7 @@ export class InvoicesService {
   async findOneLightweight(id: number): Promise<ResponseDto<any>> {
     try {
       // Get invoice with selective data loading for better performance
-      const invoice = await this.invoiceRepository
+      const { entities: [invoice], raw: [rawRow] } = await this.invoiceRepository
         .createQueryBuilder('invoice')
         .leftJoinAndSelect('invoice.order', 'order')
         .leftJoinAndSelect('order.invoices', 'order_invoices')
@@ -1715,12 +1769,23 @@ export class InvoicesService {
         .leftJoinAndSelect('order_item.product', 'product')
         .leftJoinAndSelect('invoice_items.return_reason', 'return_reason')
         .leftJoinAndSelect('order.timeline', 'timeline')
+        .addSelect(
+          `(SELECT MIN(al_aa.created_at) FROM audit_log al_aa WHERE al_aa.invoice_id = invoice.id AND al_aa.status = 'agent-assigned')`,
+          'agent_assigned_at',
+        )
+        .addSelect(
+          `(SELECT MAX(al_dv.created_at) FROM audit_log al_dv WHERE al_dv.invoice_id = invoice.id AND al_dv.status = 'delivered')`,
+          'delivered_at',
+        )
         .where('invoice.id = :id', { id })
-        .getOne();
+        .getRawAndEntities();
 
       if (!invoice) {
         return new ResponseDto(false, 'Invoice not found', 404);
       }
+
+      (invoice as any).__agentAssignedAt = rawRow?.agent_assigned_at ? new Date(rawRow.agent_assigned_at) : null;
+      (invoice as any).__deliveredAt = rawRow?.delivered_at ? new Date(rawRow.delivered_at) : null;
 
       // Transform using existing factory method
       const result = await DtoFactory.invoiceDto(invoice);

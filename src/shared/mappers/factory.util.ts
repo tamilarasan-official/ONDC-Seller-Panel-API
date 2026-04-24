@@ -46,6 +46,8 @@ import {
   InvoiceItemResponseDto,
   InvoiceListResponseDto,
   InvoiceResponseDto,
+  SlaInfo,
+  DeliveryTimeInfo,
 } from 'src/invoices/dto/response/invoice-response.dto';
 import { InvoiceItem } from 'src/invoices/entities/invoice-item.entity';
 import { Role } from 'src/roles/entities/role.entity';
@@ -550,6 +552,144 @@ export class DtoFactory {
     return auditLogs.map((auditLog) => this.auditLogDto(auditLog));
   }
 
+  /**
+   * Parses an ISO 8601 duration string (e.g. "PT30M", "PT1H") to decimal minutes.
+   * Returns null if the string is absent or cannot be parsed.
+   */
+  private static parseIso8601ToMinutes(duration?: string | null): number | null {
+    if (!duration) return null;
+    const match = /^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?)?$/.exec(duration);
+    if (!match) return null;
+    const days    = Number(match[1] || 0);
+    const hours   = Number(match[2] || 0);
+    const minutes = Number(match[3] || 0);
+    const seconds = Number(match[4] || 0);
+    const total   = days * 1440 + hours * 60 + minutes + seconds / 60;
+    return total > 0 ? Math.round(total * 100) / 100 : null;
+  }
+
+  private static computeDeliveryTime(invoice: Invoice): DeliveryTimeInfo {
+    const timeline: any[] = invoice.order?.timeline ?? [];
+
+    // ── agent-assigned ────────────────────────────────────────────────────────
+    let assignedAt: Date | null = null;
+    for (const t of timeline) {
+      if (t.type === 'invoice' && t.status === 'agent-assigned') {
+        const d = new Date(t.created_at);
+        if (!assignedAt || d < assignedAt) assignedAt = d;
+      }
+    }
+    // Fallback: agent_details.timestamps
+    if (!assignedAt) {
+      const raw = (invoice as any).agent_details?.timestamps?.assigned_at
+        ?? (invoice as any).agent_details?.timestamps?.assignedAt;
+      if (raw) assignedAt = new Date(String(raw));
+    }
+    // Fallback: agent_details.status_history
+    if (!assignedAt) {
+      for (const h of ((invoice as any).agent_details?.status_history ?? [])) {
+        const s = String(h?.status ?? '').toLowerCase().replace(/-/g, '_');
+        if (s === 'assigned') {
+          const ts = h?.timestamp ?? h?.created_at;
+          if (ts) { assignedAt = new Date(String(ts)); break; }
+        }
+      }
+    }
+    // Fallback: scalar subquery (__agentAssignedAt)
+    if (!assignedAt && (invoice as any).__agentAssignedAt) {
+      assignedAt = new Date((invoice as any).__agentAssignedAt);
+    }
+
+    // ── delivered ─────────────────────────────────────────────────────────────
+    let deliveredAt: Date | null = null;
+    for (const t of timeline) {
+      if (
+        (t.type === 'invoice' && t.status === 'delivered') ||
+        (t.type === 'order'   && t.status === 'completed')
+      ) {
+        const d = new Date(t.created_at);
+        if (!deliveredAt || d > deliveredAt) deliveredAt = d;
+      }
+    }
+    // Fallback: agent_details.timestamps
+    if (!deliveredAt) {
+      const raw = (invoice as any).agent_details?.timestamps?.delivered_at
+        ?? (invoice as any).agent_details?.timestamps?.deliveredAt;
+      if (raw) deliveredAt = new Date(String(raw));
+    }
+    // Fallback: agent_details.status_history
+    if (!deliveredAt) {
+      for (const h of ((invoice as any).agent_details?.status_history ?? [])) {
+        const s = String(h?.status ?? '').toLowerCase().replace(/-/g, '_');
+        if (s === 'delivered') {
+          const ts = h?.timestamp ?? h?.created_at;
+          if (ts) {
+            const d = new Date(String(ts));
+            if (!deliveredAt || d > deliveredAt) deliveredAt = d;
+          }
+        }
+      }
+    }
+    // Fallback: scalar subquery (__deliveredAt)
+    if (!deliveredAt && (invoice as any).__deliveredAt) {
+      deliveredAt = new Date((invoice as any).__deliveredAt);
+    }
+
+    if (!assignedAt || !deliveredAt || deliveredAt <= assignedAt) {
+      return { assigned_at: assignedAt, delivered_at: deliveredAt, interval_time: null };
+    }
+
+    const totalMins = Math.max(0, Math.round((deliveredAt.getTime() - assignedAt.getTime()) / 60000));
+    const hrs  = Math.floor(totalMins / 60);
+    const mins = totalMins % 60;
+    const intervalTime = hrs > 0
+      ? (mins > 0 ? `${hrs} hr ${mins} mins` : `${hrs} hr`)
+      : `${mins} mins`;
+
+    return { assigned_at: assignedAt, delivered_at: deliveredAt, interval_time: intervalTime };
+  }
+
+  private static computeSla(invoice: Invoice): SlaInfo {
+    const billedAt    = invoice.created_at ? new Date(invoice.created_at) : null;
+    const agreedMins  = this.parseIso8601ToMinutes(invoice.preparation_time);
+
+    // Find earliest packed timestamp — O(n) single pass, no sort
+    let firstPackedAt: Date | null = null;
+    for (const t of (invoice.order?.timeline ?? [])) {
+      if (t.type === 'invoice' && t.status === 'packed') {
+        const d = new Date(t.created_at);
+        if (!firstPackedAt || d < firstPackedAt) firstPackedAt = d;
+      }
+    }
+
+    // Fallback: scalar subquery value attached by findAll
+    if (!firstPackedAt && (invoice as any).__firstPackedAt) {
+      firstPackedAt = new Date((invoice as any).__firstPackedAt);
+    }
+
+    // Not packed yet — no calculation needed
+    if (!firstPackedAt) {
+      return { status: false, agreed_mins: agreedMins, billed_at: billedAt, packed_at: null, interval_time: null };
+    }
+
+    const packedTime = firstPackedAt.getTime();
+    const billedTime = billedAt?.getTime() ?? packedTime;
+
+    const totalMins = Math.round((packedTime - billedTime) / 60000);
+    const hrs  = Math.floor(totalMins / 60);
+    const mins = totalMins % 60;
+    const intervalTime = hrs > 0
+      ? (mins > 0 ? `${hrs} hr ${mins} mins` : `${hrs} hr`)
+      : `${mins} mins`;
+
+    let status = false;
+    if (agreedMins !== null && invoice.order?.created_at) {
+      status = (packedTime - new Date(invoice.order.created_at).getTime()) / 60000 > agreedMins;
+    }
+
+    return { status, agreed_mins: agreedMins, billed_at: billedAt, packed_at: firstPackedAt, interval_time: intervalTime };
+  }
+
   static async invoiceDto(invoice: Invoice): Promise<InvoiceResponseDto> {
     const invoiceItems = invoice.invoice_items || [];
     const { summary } = await this.itemPriceCalculation(invoiceItems);
@@ -630,7 +770,9 @@ export class DtoFactory {
       delivery_code: invoice.delivery_code,
       platform_fee_tax: invoice.order.platform_fee_tax,
       platform_fee: invoice.order.platform_fee,
-      total_gross_amount: invoice.order.total_gross_amount
+      total_gross_amount: invoice.order.total_gross_amount,
+      sla: this.computeSla(invoice),
+      delivery_time: this.computeDeliveryTime(invoice),
     };
   }
 
@@ -770,6 +912,8 @@ export class DtoFactory {
       delivery_code: invoice.delivery_code,
       isPacked: isPacked,
       total_gross_amount: invoice.order.total_gross_amount,
+      sla: this.computeSla(invoice),
+      delivery_time: this.computeDeliveryTime(invoice),
     };
   }
 

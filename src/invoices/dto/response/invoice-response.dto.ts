@@ -19,6 +19,29 @@ class AddressResponseDto {
   address2: string;
   address3: string;
 }
+
+export class SlaInfo {
+  /** true if SLA was breached, false if met or not yet determinable */
+  status: boolean;
+  /** Agreed SLA from invoice.preparation_time, converted to minutes */
+  agreed_mins: number | null;
+  /** Timestamp when the bill invoice was created */
+  billed_at: Date | null;
+  /** Timestamp when the invoice was first packed (null if not yet packed) */
+  packed_at: Date | null;
+  /** Human-readable duration from billed_at to packed_at e.g. "1hr 30mins", "45mins" (null if not yet packed) */
+  interval_time: string | null;
+}
+
+export class DeliveryTimeInfo {
+  /** Timestamp when agent was assigned */
+  assigned_at: Date | null;
+  /** Timestamp when order was delivered */
+  delivered_at: Date | null;
+  /** Human-readable duration from agent-assigned to delivered e.g. "25 mins", "1 hr 10 mins" (null if either event is missing) */
+  interval_time: string | null;
+}
+
 export class InvoiceResponseDto {
   id: number;
   order_id: number;
@@ -64,6 +87,8 @@ export class InvoiceResponseDto {
   delivery_fee_tax: number;
   platform_fee: number;
   total_gross_amount: number;
+  sla: SlaInfo;
+  delivery_time: DeliveryTimeInfo;
 }
 
 export class InvoiceItemResponseDto {
@@ -128,6 +153,8 @@ export class InvoiceListResponseDto {
   delivery_code: string;
   isPacked: boolean;
   total_gross_amount: number;
+  sla: SlaInfo;
+  delivery_time: DeliveryTimeInfo;
 }
 
 export interface StoreAddressDto {
