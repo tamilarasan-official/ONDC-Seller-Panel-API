@@ -7,6 +7,8 @@ import { AppVersionService } from '../config/app-version.service';
 
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
+  private readonly logger = new Logger(JwtAuthGuard.name);
+
   constructor(
     private readonly deviceDetectionService: DeviceDetectionService,
     private readonly appVersionService: AppVersionService,
@@ -17,7 +19,7 @@ export class JwtAuthGuard implements CanActivate {
 
     const orgCode = request.headers['org-code'] || '';
 
-    if(orgCode === ''){
+    if (orgCode === '') {
       const responseData = new ResponseDto(
         false,
         'Organization code is required. Please include org-code header.',
@@ -163,6 +165,7 @@ export class JwtAuthGuard implements CanActivate {
 
     // For protected routes, check authentication
     if (!orgCode) {
+      console.warn(`401 Unauthorized | ${request.method} ${request.path} | Reason: Missing org-code header`);
       const responseData = new ResponseDto(false, 'Missing Header - Organization code required', 401);
       throw new HttpException(responseData, HttpStatus.UNAUTHORIZED);
     }
@@ -170,6 +173,7 @@ export class JwtAuthGuard implements CanActivate {
     const authHeader = request.headers['authorization'];
     const token = authHeader && authHeader.split(' ')[1];
     if (!token) {
+      console.warn(`401 Unauthorized | ${request.method} ${request.path} | OrgCode: ${orgCode} | Reason: No token provided`);
       const responseData = new ResponseDto(false, 'Authentication token required', 401);
       throw new HttpException(responseData, HttpStatus.UNAUTHORIZED);
     }
@@ -179,6 +183,7 @@ export class JwtAuthGuard implements CanActivate {
       (request as any).user = user;
       return true;
     } catch {
+      console.warn(`401 Unauthorized | ${request.method} ${request.path} | OrgCode: ${orgCode} | Reason: Token expired or invalid`);
       const responseData = new ResponseDto(false, 'Provided token expired or invalid', 401);
       throw new HttpException(responseData, HttpStatus.UNAUTHORIZED);
     }
