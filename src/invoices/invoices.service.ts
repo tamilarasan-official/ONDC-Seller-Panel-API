@@ -1554,7 +1554,7 @@ export class InvoicesService {
     if (filters?.from_date && filters?.to_date) {
       query.andWhere('invoice.created_at BETWEEN :from AND :to', {
         from: filters.from_date,
-        to: filters.to_date,
+        to: `${filters.to_date} 23:59:59.999`,
       });
     }
 
@@ -1626,7 +1626,7 @@ export class InvoicesService {
       if (filters?.from_date && filters?.to_date) {
         countsQuery.andWhere('sc_invoice.created_at BETWEEN :sc_from AND :sc_to', {
           sc_from: filters.from_date,
-          sc_to: filters.to_date,
+          sc_to: `${filters.to_date} 23:59:59.999`,
         });
       } else if (filters?.date_range) {
         const { start: sc_start, end: sc_end } = this.getDateRange(

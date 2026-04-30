@@ -1569,7 +1569,7 @@ export class DashboardService {
     )
       .select([
         "SUM(CASE WHEN o.status = 'pending' THEN 1 ELSE 0 END) AS new_orders",
-        "SUM(CASE WHEN o.status NOT IN ('pending', 'completed', 'cancelled') THEN 1 ELSE 0 END) AS inprogress_orders",
+        "SUM(CASE WHEN o.status IN ('billed','agent-assigned','agent-arrived-restaurant','packed','picked','out-for-delivery') THEN 1 ELSE 0 END) AS inprogress_orders",
         "SUM(CASE WHEN o.status = 'completed' THEN 1 ELSE 0 END) AS completed_orders",
         "SUM(CASE WHEN o.status = 'cancelled' THEN 1 ELSE 0 END) AS cancelled_orders",
       ])
