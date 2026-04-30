@@ -61,8 +61,12 @@ export class DashboardController {
     const userStoreIds = Array.isArray(user?.stores)
       ? user.stores.map((s: any) => typeof s === 'number' ? s : s.id)
       : [];
-
-    if (!userStoreIds.includes(store_id)) {
+    const roleIds = Array.isArray(user?.roles)
+      ? user.roles.map((r: any) => (typeof r === 'number' ? r : r.id))
+      : [];
+    const isSuperAdminOrUser =
+      roleIds.includes(UserRole.SuperAdmin) || roleIds.includes(UserRole.SuperUser);
+    if (!isSuperAdminOrUser && !userStoreIds.includes(store_id)) {
       throw new ForbiddenException(
         `Store ${store_id} is not assigned to this user`,
       );
