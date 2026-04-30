@@ -959,6 +959,16 @@ export class OrdersService {
       );
     }
 
+    if (filters?.exclude_payment_status) {
+      const excluded = Array.isArray(filters.exclude_payment_status)
+        ? filters.exclude_payment_status
+        : [filters.exclude_payment_status];
+      query.andWhere(
+        '(invoice.payment_status NOT IN (:...excludedPaymentStatuses) OR invoice.payment_status IS NULL)',
+        { excludedPaymentStatuses: excluded },
+      );
+    }
+
     query.skip((page - 1) * limit).take(limit);
 
     query.orderBy('order.id', 'DESC');
@@ -2361,6 +2371,28 @@ export class OrdersService {
       { refundedStatuses: ['refunded', 'partially_refunded'] },
     );
 
+    // Apply search filter
+    if (filters?.search && filters.search.length) {
+      const terms = Array.isArray(filters.search) ? filters.search : [filters.search];
+      // Exclude the base "cancelled" status term — this function already filters by status
+      const userTerms = terms.filter((t: string) => t.toLowerCase() !== 'cancelled');
+      query.leftJoin('order.customer', 'customer');
+      userTerms.forEach((term: string, index: number) => {
+        const search = `%${term.toLowerCase()}%`;
+        query.andWhere(
+          `(
+            LOWER(CAST(order.order_code AS TEXT)) LIKE :cnt_search${index}
+            OR LOWER(COALESCE(customer.name, '')) LIKE :cnt_search${index}
+            OR LOWER(COALESCE(customer.phone, '')) LIKE :cnt_search${index}
+            OR LOWER(store.name) LIKE :cnt_search${index}
+            OR LOWER(order.payment_method) LIKE :cnt_search${index}
+            OR LOWER(COALESCE(order.external_order_id, '')) LIKE :cnt_search${index}
+          )`,
+          { [`cnt_search${index}`]: search },
+        );
+      });
+    }
+
     // Apply date range filter if provided
     if (filters?.date_range) {
       const { start, end } = this.getDateRange(filters.date_range);
@@ -2416,6 +2448,28 @@ export class OrdersService {
       .andWhere('store.organization_code = :organizationCode', {
         organizationCode,
       });
+
+    // Apply search filter
+    if (filters?.search && filters.search.length) {
+      const terms = Array.isArray(filters.search) ? filters.search : [filters.search];
+      // Exclude the base "cancelled" status term — this function already filters by status
+      const userTerms = terms.filter((t: string) => t.toLowerCase() !== 'cancelled');
+      query.leftJoin('order.customer', 'customer');
+      userTerms.forEach((term: string, index: number) => {
+        const search = `%${term.toLowerCase()}%`;
+        query.andWhere(
+          `(
+            LOWER(CAST(order.order_code AS TEXT)) LIKE :ref_search${index}
+            OR LOWER(COALESCE(customer.name, '')) LIKE :ref_search${index}
+            OR LOWER(COALESCE(customer.phone, '')) LIKE :ref_search${index}
+            OR LOWER(store.name) LIKE :ref_search${index}
+            OR LOWER(order.payment_method) LIKE :ref_search${index}
+            OR LOWER(COALESCE(order.external_order_id, '')) LIKE :ref_search${index}
+          )`,
+          { [`ref_search${index}`]: search },
+        );
+      });
+    }
 
     // Apply date range filter if provided
     if (filters?.date_range) {
