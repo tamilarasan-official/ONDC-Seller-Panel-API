@@ -902,8 +902,11 @@ export class OrdersService {
     });
 
     if (filters?.status?.length) {
+      const statuses = Array.isArray(filters.status)
+        ? filters.status
+        : [filters.status];
       query.andWhere('order.status IN (:...status)', {
-        status: filters.status,
+        status: statuses,
       });
     }
 
