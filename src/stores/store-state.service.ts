@@ -41,6 +41,18 @@ import { User } from 'src/users/entities/user.entity';
 
 const IST_TIMEZONE = 'Asia/Kolkata';
 
+/**
+ * Store `store_available_day.day` is persisted as Mon=1..Sun=7 (see stores.service defaults).
+ * JavaScript `Date#getDay()` uses Sun=0..Sat=6. Map Sunday 7 -> 0 so comparisons match.
+ */
+function normalizeDbAvailableDayToJsWeekday(dbDay: number): number {
+  const d = Number(dbDay);
+  if (d === 7) {
+    return 0;
+  }
+  return d;
+}
+
 @Injectable()
 export class StoreStateService {
   private readonly logger = new Logger(StoreStateService.name);
@@ -69,6 +81,16 @@ export class StoreStateService {
     private readonly workerDataSource: DataSource, // Worker connection pool
     private readonly outboundSyncQueueService: OutboundSyncQueueService,
   ) {}
+
+  /** True if `availableDays` includes the given JS weekday (0=Sun..6=Sat). */
+  private isJsDayListedAsAvailable(
+    availableDays: StoreAvailableDay[] | undefined,
+    jsDayOfWeek: number,
+  ): boolean {
+    return (availableDays || []).some(
+      (ad) => normalizeDbAvailableDayToJsWeekday(ad.day) === jsDayOfWeek,
+    );
+  }
 
   /**
    * Check if store schedule is open at a given time
@@ -105,8 +127,10 @@ export class StoreStateService {
       return false;
     }
 
-    const availableDays = store.availableDays || [];
-    const isAvailableDay = availableDays.some((ad) => ad.day === dayOfWeek);
+    const isAvailableDay = this.isJsDayListedAsAvailable(
+      store.availableDays,
+      dayOfWeek,
+    );
 
     if (!isAvailableDay) {
       return false;
@@ -156,7 +180,10 @@ export class StoreStateService {
       return holidayDateStr === istDateStr;
     });
 
-    const isAvailableDay = (store.availableDays || []).some((ad) => ad.day === dayOfWeek);
+    const isAvailableDay = this.isJsDayListedAsAvailable(
+      store.availableDays,
+      dayOfWeek,
+    );
 
     return { isHoliday, isAvailableDay };
   }
@@ -195,8 +222,10 @@ export class StoreStateService {
         return null;
       }
 
-      const availableDays = store.availableDays || [];
-      const isAvailable = availableDays.some((ad) => ad.day === dayOfWeek);
+      const isAvailable = this.isJsDayListedAsAvailable(
+        store.availableDays,
+        dayOfWeek,
+      );
 
       if (!isAvailable) {
         return null;
@@ -255,11 +284,13 @@ export class StoreStateService {
         for (let i = 0; i < 7; i++) {
           const checkDayIST = addDays(todayIST, i + 1);
           const checkDayOfWeek = checkDayIST.getDay();
-          const availableDays = store.availableDays || [];
           const holidays = store.holidays || [];
 
           const checkDayISTStr = formatInTimeZone(new Date(checkDayIST.getTime() + (5.5 * 60 * 60 * 1000)), IST_TIMEZONE, 'yyyy-MM-dd');
-          const isAvailable = availableDays.some((ad) => ad.day === checkDayOfWeek);
+          const isAvailable = this.isJsDayListedAsAvailable(
+            store.availableDays,
+            checkDayOfWeek,
+          );
           const isHoliday = holidays.some(
             (h) => {
               const holidayDate = new Date(h.date);

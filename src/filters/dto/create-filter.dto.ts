@@ -56,5 +56,9 @@ export class FilterDto {
   @IsEnum(PaymentStatus)
   payment_status?: PaymentStatus;
 
+  @IsOptional()
+  @IsString()
+  exclude_payment_status?: string | string[];
+
   date_range?: "today" | "this_week" | "this_month";
 }
