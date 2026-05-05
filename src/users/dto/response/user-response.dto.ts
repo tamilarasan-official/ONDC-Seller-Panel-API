@@ -10,4 +10,6 @@ export class UserResponseDto {
   stores?: StoreBasicResponseDto[] | null;
   status: string;
   last_login_at: Date | null;
+  /** Present on GET auth/profile: drives FCM register-user-token vs register-store-token. */
+  notification_scope?: 'user' | 'store';
 }

@@ -10,7 +10,10 @@ import { UserStore } from './entities/user-store.entity';
 import { Store } from 'src/stores/entities/store.entity';
 import { DtoFactory } from 'src/shared/mappers/factory.util';
 import { Role } from 'src/roles/entities/role.entity';
-import { UserRole } from 'src/config/constants';
+import {
+  UserRole,
+  NOTIFICATION_ORDER_ELIGIBLE_ROLE_NAMES,
+} from 'src/config/constants';
 import { MailService } from 'src/shared/mail.service';
 import { ConfigService } from '@nestjs/config';
 import { OtpService } from '../otp/otp.service';
@@ -806,8 +809,13 @@ export class UsersService {
     }
 
     const result = DtoFactory.userDto(profile);
+    const roleNames = (profile.roles || []).map((r) => r.name);
+    const notification_scope = resolveNotificationScope(roleNames);
 
-    return new ResponseDto(true, 'Profile fetched successfully', 200, result);
+    return new ResponseDto(true, 'Profile fetched successfully', 200, {
+      ...result,
+      notification_scope,
+    });
   }
 
   async changePassword(user: any, changePasswordDto: any) {
@@ -1213,4 +1221,20 @@ export class UsersService {
       .distinct(true)
       .getMany();
   }
+}
+
+/**
+ * FCM / order-notification scope: user-level token vs store-level token.
+ * Same rule as user FCM registration eligibility (any role in NOTIFICATION_ORDER_ELIGIBLE_ROLE_NAMES).
+ */
+export function resolveNotificationScope(
+  roleNames: (string | undefined | null)[],
+): 'user' | 'store' {
+  const names = (roleNames || [])
+    .map((n) => String(n ?? '').trim())
+    .filter((n) => n.length > 0);
+  const hasEligible = NOTIFICATION_ORDER_ELIGIBLE_ROLE_NAMES.some((name) =>
+    names.includes(name),
+  );
+  return hasEligible ? 'user' : 'store';
 }
