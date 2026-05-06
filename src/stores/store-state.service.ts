@@ -794,6 +794,7 @@ export class StoreStateService {
           : null;
       const actorUserNameFromPayload =
         typeof payload.actor_user_name === 'string' ? payload.actor_user_name.trim() : '';
+      const fallbackActorName = 'System';
 
       return {
         source: 'STORE_OUTBOX_EVENT' as const,
@@ -809,7 +810,8 @@ export class StoreStateService {
         updated_at: row.createdAt?.toISOString() ?? '',
         actor_user_id: actorUserId,
         actor_user_name:
-          actorUserNameFromPayload || (actorUserId ? actorNameById.get(actorUserId) || 'NA' : 'NA'),
+          actorUserNameFromPayload ||
+          (actorUserId ? actorNameById.get(actorUserId) || fallbackActorName : fallbackActorName),
       };
     });
 
