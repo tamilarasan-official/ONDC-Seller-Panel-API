@@ -703,9 +703,23 @@ export class InvoicesService {
         return new ResponseDto(false, 'Buyer API credentials missing', 500);
       }
       const apiUrl = `${buyerBase}/api${OUTBOUND_BUYER_PATH_SELLER_STATUS}`;
+      // Buyer API records rider reassignment during these phases when status is agent-assigned (tracking-only; order row unchanged).
+      // Sending the same status again (e.g. picked) is rejected; remap outbound buyer payload only for reassignment.
+      const buyerStatusesRemapToAgentAssignedOnReassign = new Set([
+        'picked',
+        'out-for-delivery',
+        'out_for_delivery',
+        'agent-arrived-restaurant',
+      ]);
+      const buyerWebhookStatus =
+        status.rider_reassigned &&
+        buyerStatusesRemapToAgentAssignedOnReassign.has(status.status)
+          ? 'agent-assigned'
+          : status.status;
+
       const payload: any = {
         order_number: order_id,
-        status: status.status,
+        status: buyerWebhookStatus,
       };
 
       if (status?.tracking_url) {
@@ -722,8 +736,8 @@ export class InvoicesService {
 
 
       let message = '';
-      if (buyer_status.includes(status.status)) {
-        switch (status.status) {
+      if (buyer_status.includes(buyerWebhookStatus)) {
+        switch (buyerWebhookStatus) {
           case 'billed':
             message = `Your order has been confirmed and is getting ready.`;
             if (status.preparation_time) {
@@ -750,7 +764,7 @@ export class InvoicesService {
               };
             }
             if (status?.rider_reassigned) {
-              payload.message = `Your order has been reassigned to a new delivery partner.`;
+              message = `Your order has been reassigned to a new delivery partner.`;
               payload.rider_reassigned = status.rider_reassigned;
             }
             break;
@@ -800,12 +814,12 @@ export class InvoicesService {
             payload.cancel_reason = status.cancel_reason;
             break;
           default:
-            message = `Order ${status.status} status not pushed to buyer`;
+            message = `Order ${buyerWebhookStatus} status not pushed to buyer`;
             break;
         }
         payload.message = message;
       } else {
-        message = `Order ${status.status} status not pushed to buyer`;
+        message = `Order ${buyerWebhookStatus} status not pushed to buyer`;
       }
       logger.log(`Pushing order status to buyer: ${JSON.stringify(payload)}`);
 
