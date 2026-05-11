@@ -170,11 +170,20 @@ export class DashboardController {
       }
     }
 
-    let searchFilter: any = {
+    const searchFilter: {
+      type: string;
+      from?: Date;
+      to?: Date;
+      from_date?: string;
+      to_date?: string;
+    } = {
       type: filter,
-      from: from,
-      to: to
-    }
+      from,
+      to,
+      ...(filter === 'selection' && from_date && to_date
+        ? { from_date, to_date }
+        : {}),
+    };
 
     const user = req.user;
     const orgCode = req.headers['org-code'] || '';

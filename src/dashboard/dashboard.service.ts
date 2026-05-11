@@ -855,8 +855,12 @@ export class DashboardService {
    *
    * `last_7_days` / `last_30_days`: inclusive calendar days ending today (local):
    * 7 = today minus 6 through today; 30 = today minus 29 through today.
+   *
+   * `selection`: `filter.from` / `filter.to` are built in the controller as IST calendar-day
+   * bounds encoded as UTC instants. Do not call `setHours` here — that would re-interpret those
+   * instants in the server local timezone and skew order counts vs the displayed IST range.
    */
-  async getDateRange(filter: { type: string, from: Date, to: Date }) {
+  async getDateRange(filter: { type: string; from?: Date; to?: Date }) {
     const now = new Date();
     let start: Date;
     let end: Date;
@@ -928,12 +932,24 @@ export class DashboardService {
         break;
       }
 
-      case 'selection':
-        start = filter.from;
-        start.setHours(0, 0, 0, 0);
-        end = filter.to;
-        end.setHours(23, 59, 59, 999);
+      case 'selection': {
+        if (
+          !filter.from ||
+          !filter.to ||
+          Number.isNaN(filter.from.getTime()) ||
+          Number.isNaN(filter.to.getTime())
+        ) {
+          throw new BadRequestException(
+            'selection filter requires valid from_date and to_date query parameters',
+          );
+        }
+        if (filter.from > filter.to) {
+          throw new BadRequestException('from_date cannot be later than to_date');
+        }
+        start = new Date(filter.from.getTime());
+        end = new Date(filter.to.getTime());
         break;
+      }
     }
 
     return { start, end };
@@ -957,12 +973,51 @@ export class DashboardService {
     return ((current - previous) / previous) * 100;
   }
 
+  /** Calendar YYYY-MM-DD in Asia/Kolkata for this instant (do not shift then read UTC — that mis-labels IST day edges). */
   private toIstDateString(date: Date | null | undefined): string | null {
     if (!date) return null;
-    // IST is UTC+5:30 → add 5.5 hours
-    const istMillis = date.getTime() + 5.5 * 60 * 60 * 1000;
-    const ist = new Date(istMillis);
-    return ist.toISOString().slice(0, 10); // YYYY-MM-DD
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(date);
+    const year = parts.find((p) => p.type === 'year')?.value;
+    const month = parts.find((p) => p.type === 'month')?.value;
+    const day = parts.find((p) => p.type === 'day')?.value;
+    if (!year || !month || !day) return null;
+    return `${year}-${month}-${day}`;
+  }
+
+  private static readonly ISO_CALENDAR_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+  /**
+   * Response `filter.from` / `filter.to`: for `selection`, echo validated query dates so labels
+   * always match what the client sent; presets still use IST calendar labels from [start,end].
+   */
+  private buildDashboardFilterInfo(
+    filter: { type: string; from_date?: string; to_date?: string },
+    start: Date,
+    end: Date,
+  ): { type: string; from: string | null; to: string | null } {
+    if (
+      filter.type === 'selection' &&
+      filter.from_date &&
+      filter.to_date &&
+      DashboardService.ISO_CALENDAR_DAY.test(filter.from_date) &&
+      DashboardService.ISO_CALENDAR_DAY.test(filter.to_date)
+    ) {
+      return {
+        type: filter.type,
+        from: filter.from_date,
+        to: filter.to_date,
+      };
+    }
+    return {
+      type: filter.type,
+      from: this.toIstDateString(start),
+      to: this.toIstDateString(end),
+    };
   }
 
   /** Dedupe / validate positive integer store ids for overall KPI scoping. */
@@ -1378,7 +1433,13 @@ export class DashboardService {
    */
   async getOverallKpiSummary(
     user: any,
-    filter: { type: string; from: Date; to: Date },
+    filter: {
+      type: string;
+      from?: Date;
+      to?: Date;
+      from_date?: string;
+      to_date?: string;
+    },
     orgCode?: string,
     storeIds?: number[],
   ) {
@@ -1388,11 +1449,7 @@ export class DashboardService {
 
     const { start, end } = await this.getDateRange(filter);
     const { start: prevStart, end: prevEnd } = this.getPreviousRange(start, end);
-    const filterInfo = {
-      type: filter.type,
-      from: this.toIstDateString(start),
-      to: this.toIstDateString(end),
-    };
+    const filterInfo = this.buildDashboardFilterInfo(filter, start, end);
 
     // Single consolidated query replacing 9 separate store count queries.
     // LEFT JOIN config: determines buyer_not_enabled, ondc_active stores.
@@ -2168,7 +2225,13 @@ export class DashboardService {
   async getStoreKpiSummary(
     user: any,
     storeId: number,
-    filter: { type: string, from: Date, to: Date },
+    filter: {
+      type: string;
+      from?: Date;
+      to?: Date;
+      from_date?: string;
+      to_date?: string;
+    },
     orgCode?: string,
   ) {
     const allowedRoles = [3, 4]; // Store Admin, Store User
@@ -2340,11 +2403,7 @@ export class DashboardService {
     const completedCount = Number(orderStatusStats?.completed_orders || 0);
     const cancelledCount = Number(orderStatusStats?.cancelled_orders || 0);
 
-    const filterInfo = {
-      type: filter.type,
-      from: this.toIstDateString(start),
-      to: this.toIstDateString(end),
-    };
+    const filterInfo = this.buildDashboardFilterInfo(filter, start, end);
 
     // Same new/returning rules as overall KPI (`computeCustomerRepeatMetrics`), scoped to this store only.
     const customerRepeatMetrics = await this.computeCustomerRepeatMetrics(
