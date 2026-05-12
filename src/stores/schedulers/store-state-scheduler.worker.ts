@@ -12,6 +12,7 @@ export class StoreStateSchedulerWorker implements OnModuleInit {
   private readonly pollIntervalMs: number;
   private readonly BATCH_SIZE = 500;
   private readonly CONCURRENT_BATCH_SIZE = 20; // Process stores in smaller concurrent batches
+  private readonly isCronDisabled: boolean;
 
   constructor(
     @InjectRepository(StoreOperationalState, 'worker') // Use worker connection pool
@@ -21,9 +22,11 @@ export class StoreStateSchedulerWorker implements OnModuleInit {
   ) {
     this.pollIntervalMs =
       this.configService.get<number>('STORE_STATE_POLL_INTERVAL_MS') || 60000;
+    this.isCronDisabled = this.configService.get<boolean>('STORE_STATE_SCHEDULER_DISABLED') || false;
   }
 
   async onModuleInit() {
+    if (this.isCronDisabled) return;
     this.logger.log(
       `StoreStateSchedulerWorker initialized (poll interval: ${this.pollIntervalMs}ms)`,
     );
@@ -41,6 +44,7 @@ export class StoreStateSchedulerWorker implements OnModuleInit {
   @Cron(CronExpression.EVERY_MINUTE)
   async pollAndRecompute(): Promise<void> {
     try {
+      if (this.isCronDisabled) return;
       const now = new Date();
 
       // Find stores that need state recomputation
