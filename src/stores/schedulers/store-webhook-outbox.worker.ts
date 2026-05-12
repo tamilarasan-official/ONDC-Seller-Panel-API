@@ -17,7 +17,7 @@ export class StoreWebhookOutboxWorker {
   private readonly concurrentBatchSize: number;
   private readonly requestTimeoutMs: number;
   private isProcessing = false; // Execution lock to prevent overlapping runs
-
+  private readonly isCronDisabled: boolean;
   constructor(
     @InjectRepository(StoreWebhookOutbox, 'worker') // Use worker connection pool
     private readonly webhookOutboxRepository: Repository<StoreWebhookOutbox>,
@@ -30,10 +30,12 @@ export class StoreWebhookOutboxWorker {
     this.requestTimeoutMs =
       this.configService.get<number>('STORE_WEBHOOK_TIMEOUT_MS') ||
       DEFAULT_TIMEOUT_MS;
+    this.isCronDisabled = this.configService.get<boolean>('STORE_WEBHOOK_OUTBOX_DISABLED') || false;
   }
 
   @Cron(CronExpression.EVERY_30_SECONDS)
   async dispatchPending(): Promise<void> {
+    if (this.isCronDisabled) return;
     // Prevent overlapping executions
     if (this.isProcessing) {
       this.logger.warn(

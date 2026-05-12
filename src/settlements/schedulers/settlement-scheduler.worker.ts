@@ -9,7 +9,7 @@ export class SettlementSchedulerWorker implements OnModuleInit {
   private readonly logger = new Logger(SettlementSchedulerWorker.name);
   private isProcessing = false; // Execution lock to prevent overlapping runs
   private readonly cronExpression: string;
-
+  private readonly isCronDisabled: boolean;
   constructor(
     private readonly settlementsService: SettlementsService,
     private readonly configService: ConfigService,
@@ -17,9 +17,12 @@ export class SettlementSchedulerWorker implements OnModuleInit {
   ) {
     // Read cron expression from .env (default: 0 2 * * * = 2 AM daily)
     this.cronExpression = this.configService.get<string>('AUTO_SETTLEMENTS_CRON', '0 2 * * *');
+    this.isCronDisabled = this.configService.get<boolean>('AUTO_SETTLEMENTS_DISABLED') || false;
   }
 
   async onModuleInit() {
+    if (this.isCronDisabled) return;
+    
     this.logger.log('SettlementSchedulerWorker initialized');
     
     // Register cron job dynamically with configurable timing

@@ -31,6 +31,7 @@ import { InvoiceItem } from 'src/invoices/entities/invoice-item.entity';
 import { AuditLog } from 'src/audit-logs/entities/audit-log.entity';
 import { DtoFactory } from 'src/shared/mappers/factory.util';
 import axios from 'axios';
+import { Agent as HttpsAgent } from 'https';
 import { randomUUID } from 'crypto';
 import { ShiprocketService } from 'src/shiprocket/shiprocket.service';
 import { OutboundSyncQueueService } from 'src/outbound-sync/outbound-sync.queue.service';
@@ -664,20 +665,69 @@ export class OndcService {
    * Invoked from invoice flows via direct service call.
    */
   async handleOrderStatusUpdate(payload: OndcOrderStatusUpdateMessage) {
-    const envelope = this.normalizeOrderStatusPayload(payload);
-    this.logger.log(
-      `[ONDC] Direct order status push → seller adapter (${process.env.ONDC_BPP_URI ?? 'ONDC_BPP_URI unset'})`,
-    );
-
-    const response = await axios.post(`${process.env.ONDC_BPP_URI}/events/order-status`, envelope);
-    if (response.status !== 200) {
-      throw new BadRequestException('Failed to push order status to ONDC seller adapter');
+    if (!payload) {
+      throw new BadRequestException('Payload is required');
     }
 
-    return new ResponseDto(true, 'Order status pushed to ONDC seller adapter successfully', 200, {
-      data: response.data,
-    });
+    const bppUri = process.env.ONDC_BPP_URI;
+    if (!bppUri) {
+      throw new BadRequestException('ONDC_BPP_URI is not configured');
+    }
 
+    const url = `${bppUri.replace(/\/+$/, '')}/events/order-status`;
+    this.logger.log(`[ONDC] Direct order status push → seller adapter (${url})`);
+
+    // Seller-adapter hosts frequently serve an incomplete TLS chain (no intermediate cert),
+    // which Node rejects with `unable to verify the first certificate`. Allow opting out of
+    // strict verification via env without disabling it globally for the process.
+    const rejectUnauthorized =
+      (process.env.ONDC_BPP_TLS_REJECT_UNAUTHORIZED ?? 'false').toLowerCase() !== 'false';
+    const httpsAgent = url.startsWith('https://')
+      ? new HttpsAgent({ rejectUnauthorized, keepAlive: true })
+      : undefined;
+
+    let response;
+    try {
+      response = await axios.post(url, payload, {
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        timeout: 15000,
+        httpsAgent,
+        validateStatus: () => true,
+        maxContentLength: 5 * 1024 * 1024,
+        maxBodyLength: 5 * 1024 * 1024,
+      });
+    } catch (error: any) {
+      const cause = error?.code ?? error?.message ?? 'unknown';
+      this.logger.error(
+        `[ONDC] Seller adapter request failed (${url}): ${cause}`,
+      );
+      throw new BadRequestException(
+        `Failed to reach ONDC seller adapter: ${cause}`,
+      );
+    }
+
+    if (response.status < 200 || response.status >= 300) {
+      const bodyPreview =
+        typeof response.data === 'string'
+          ? response.data.slice(0, 500)
+          : JSON.stringify(response.data ?? {}).slice(0, 500);
+      this.logger.error(
+        `[ONDC] Seller adapter returned ${response.status} (${url}): ${bodyPreview}`,
+      );
+      throw new BadRequestException(
+        `Failed to push order status to ONDC seller adapter (HTTP ${response.status})`,
+      );
+    }
+
+    return new ResponseDto(
+      true,
+      'Order status pushed to ONDC seller adapter successfully',
+      200,
+      { data: response.data },
+    );
   }
 
   private normalizeOrderStatusPayload(
