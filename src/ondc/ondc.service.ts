@@ -922,12 +922,31 @@ export class OndcService {
       updatedAt: new Date(audit.updated_at).toISOString(),
     }));
 
+    const orderItems = order.order_items.map((item) => ({
+      id: String(item.product_id),
+      name: item.product_name,
+      image: item.product_image,
+      quantity: Number(item.quantity),
+      price: Number(item.original_price),
+      gst_price: Number(item.gst_price),
+      is_gst_inclusive: item.is_gst_inclusive,
+      total_tax: Number((item.gst_price * item.quantity).toFixed(2)),
+      total_price: Number((item.original_price * item.quantity).toFixed(2)),
+      is_cancellable: item.is_cancellable,
+      is_returnable: item.is_returnable,
+      return_window: Number(item.return_window),
+      billed_quantity: Number(item.billed_quantity),
+      cancelled_quantity: Number(item.cancelled_quantity),
+      returned_quantity: Number(item.returned_quantity),
+    }));
+
     return {
       is_from_buyer: isFromBuyer,
       store_id: String(storeId),
       store_name: String(order.store_data?.name ?? ''),
       order_id: order.external_order_id,
       order_status: order.status,
+      order_items: orderItems,
       // seller_order_id: String(order.id),
       // order,
       invoices,
