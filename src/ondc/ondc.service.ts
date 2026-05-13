@@ -834,6 +834,12 @@ export class OndcService {
             gst_price: gstPrice,
             total_tax: Number((gstPrice * quantity).toFixed(2)),
             total_price: Number((price * quantity).toFixed(2)),
+            return_image: ii.return_image ?? '',
+            ttl_approval: ii.ttl_approval ?? '',
+            ttl_reverseqc: ii.ttl_reverseqc ?? '',
+            return_reason:
+              ii.return_reason?.reason ?? ii.return_reason?.code ?? '',
+            return_window: ii.return_window,
           };
         })
         .filter(
@@ -847,12 +853,22 @@ export class OndcService {
             gst_price: number;
             total_tax: number;
             total_price: number;
+            return_image: string;
+            ttl_approval: string;
+            ttl_reverseqc: string;
+            return_reason: string;
+            return_window: number;
           } => x != null,
         );
 
     const allOrderInvoices = await this.invoiceRepository.find({
       where: { order: { id: order.id } },
-      relations: ['invoice_items', 'invoice_items.order_item', 'cancel_reason'],
+      relations: [
+        'invoice_items',
+        'invoice_items.order_item',
+        'invoice_items.return_reason',
+        'cancel_reason',
+      ],
       order: { id: 'ASC' },
     });
 
@@ -891,6 +907,7 @@ export class OndcService {
           status: string;
           cancel_code?: string;
           cancel_reason?: string;
+          external_reference_value?: string;
           items: {
             id: string;
             productId: string;
@@ -899,6 +916,11 @@ export class OndcService {
             gst_price: number;
             total_tax: number;
             total_price: number;
+            return_image: string;
+            ttl_approval: string;
+            ttl_reverseqc: string;
+            return_reason: string;
+            return_window: number;
           }[];
         } => inv != null,
       );
