@@ -763,7 +763,7 @@ export class DtoFactory {
           id: invoice.order.store.id,
           name: invoice.order.store.name,
           config: {
-            delivery_charge_type: invoice.order.store.config.delivery_charge_type,
+            delivery_charge_type: invoice.order.store?.config?.delivery_charge_type ?? null,
           }
         } : null,
       pickup_code: invoice.pickup_code,

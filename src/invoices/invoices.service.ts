@@ -1781,7 +1781,7 @@ export class InvoicesService {
         .leftJoinAndSelect('order.store', 'store')
         .leftJoinAndSelect('invoice.invoice_items', 'invoice_items')
         .leftJoinAndSelect('invoice_items.order_item', 'order_item')
-        .leftJoinAndSelect('order_item.product', 'product')
+        // .leftJoinAndSelect('order_item.product', 'product')
         .leftJoinAndSelect('invoice_items.return_reason', 'return_reason')
         .leftJoinAndSelect('order.timeline', 'timeline')
         .addSelect(
@@ -1807,7 +1807,8 @@ export class InvoicesService {
 
       return new ResponseDto(true, 'Invoice retrieved successfully', 200, result);
 
-    } catch {
+    } catch(error) {
+      this.logger.error(`Failed to fetch invoice details: ${error}`);
       return new ResponseDto(false, 'Failed to fetch invoice details', 500);
     }
   }
