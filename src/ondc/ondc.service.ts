@@ -837,6 +837,7 @@ export class OndcService {
             return_image: ii.return_image ?? '',
             ttl_approval: ii.ttl_approval ?? '',
             ttl_reverseqc: ii.ttl_reverseqc ?? '',
+            return_reason_code: ii.return_reason?.code ?? '',
             return_reason:
               ii.return_reason?.reason ?? ii.return_reason?.code ?? '',
             return_window: ii.return_window,
@@ -853,6 +854,7 @@ export class OndcService {
             gst_price: number;
             total_tax: number;
             total_price: number;
+            return_reason_code: string;
             return_image: string;
             ttl_approval: string;
             ttl_reverseqc: string;
@@ -919,6 +921,7 @@ export class OndcService {
             return_image: string;
             ttl_approval: string;
             ttl_reverseqc: string;
+            return_reason_code: string;
             return_reason: string;
             return_window: number;
           }[];
