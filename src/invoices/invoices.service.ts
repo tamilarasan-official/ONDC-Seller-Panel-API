@@ -2497,7 +2497,7 @@ export class InvoicesService {
       .leftJoinAndSelect('order.invoices', 'order_invoices')
       .leftJoinAndSelect('invoice.invoice_items', 'invoice_items')
       .leftJoinAndSelect('invoice_items.order_item', 'order_item')
-      .leftJoinAndSelect('order_item.product', 'product')
+      // .leftJoinAndSelect('order_item.product', 'product')
       .leftJoinAndSelect('invoice.cancel_reason', 'cancel_reason')
       .leftJoinAndSelect('invoice_items.return_reason', 'return_reason')
       .leftJoinAndSelect('order.customer', 'customer')
