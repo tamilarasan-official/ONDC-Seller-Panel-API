@@ -875,6 +875,11 @@ export class OndcService {
               cancel_reason: inv.cancel_reason?.reason,
             }
             : {}),
+          ...(inv.type === 'return'
+            ? {
+              external_reference_value: inv.external_reference_value,
+            }
+            : {}),
         };
       })
       .filter(
