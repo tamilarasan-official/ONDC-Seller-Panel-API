@@ -807,6 +807,13 @@ export class OndcService {
       'delivery-failed': 'delivery failed',
       delivered: 'delivered',
       cancelled: 'cancelled',
+      created: 'Return_Initiated',
+      approved: 'Return_Approved',
+      'return-picked': 'Return_Picked',
+      'return-pick-failed': 'Return_Pick_Failed',
+      'return-delivered': 'Return_Delivered',
+      rejected: 'Return_Rejected',
+      liquidated: 'Liquidated',
     };
     const mapInvoiceItems = (invoiceItems: InvoiceItem[]) =>
       invoiceItems
