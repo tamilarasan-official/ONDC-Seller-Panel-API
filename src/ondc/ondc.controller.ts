@@ -5,10 +5,11 @@ import { StoreSearchDto, ProductSearchDto } from './dto/search.dto';
 import { DeliveryChargesDto } from './dto/delivery.charges.dto';
 import { TransactionSearchDto } from './dto/transaction.search.dto';
 import { UpdateOrderCancelDto } from 'src/orders/dto/update-order.dto';
+import { OrderReturnDto } from './dto/order-return.dto';
 
 @Controller('ondc')
 export class OndcController {
-  constructor(private readonly ondcService: OndcService) {}
+  constructor(private readonly ondcService: OndcService) { }
 
   @Post('stores')
   async fetchStores(@Body() storeSearchDto: StoreSearchDto) {
@@ -26,23 +27,23 @@ export class OndcController {
   }
 
   @Get('transactions')
-  async fetchTransactions(@Query() transactionSearchDto: TransactionSearchDto,@Req() req: Request,) {
-    return this.ondcService.fetchTransactions(transactionSearchDto,false,req);
+  async fetchTransactions(@Query() transactionSearchDto: TransactionSearchDto, @Req() req: Request,) {
+    return this.ondcService.fetchTransactions(transactionSearchDto, false, req);
   }
 
   @Get('transactions/download')
   async downloadTransactions(@Query() transactionSearchDto: TransactionSearchDto, @Res() res: Response) {
-    try{
-      const result = await this.ondcService.fetchTransactions(transactionSearchDto,true);
-    
+    try {
+      const result = await this.ondcService.fetchTransactions(transactionSearchDto, true);
+
       if (result.success && result.data && (result.data as any).csv) {
         res.setHeader('Content-Type', 'text/csv');
         res.setHeader('Content-Disposition', 'attachment; filename="transactions.csv"');
         return res.send((result.data as any).csv);
       }
-      
+
       return res.status(400).json({ success: false, message: 'No CSV data available' });
-    }catch(error){
+    } catch (error) {
       return res.status(400).json({ success: false, message: error.message });
     }
   }
@@ -62,5 +63,12 @@ export class OndcController {
     @Body() dto: UpdateOrderCancelDto,
   ) {
     return this.ondcService.cancelOrder(dto);
+  }
+
+  @Post('order/return')
+  async returnInvoiceByOrder(
+    @Body() dto: OrderReturnDto,
+  ) {
+    return this.ondcService.returnInvoice(dto);
   }
 }

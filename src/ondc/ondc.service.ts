@@ -41,6 +41,8 @@ import { OndcOrderStatusUpdateMessage } from './dto/order-status-update.message.
 import { UpdateOrderCancelDto } from 'src/orders/dto/update-order.dto';
 import { OrderCancelReason } from 'src/order-cancel-reasons/entities/order-cancel-reason.entity';
 import { InvoicesService } from 'src/invoices/invoices.service';
+import { OrderReturnDto } from './dto/order-return.dto';
+import { ReturnInvoiceDto } from 'src/orders/dto/generate-invoice.dto';
 
 @Injectable()
 export class OndcService {
@@ -1028,6 +1030,57 @@ export class OndcService {
       this.logger.error(`Order Cancellation failed for order ${order.id}: ${response.message}`);
       return new ResponseDto(false, "Order Cancellation failed", response.statusCode);
     }
+  }
+
+  async returnInvoice(orderReturnDto: OrderReturnDto) {
+    const order = await this.orderRepository.findOne({
+      where: { external_order_id: orderReturnDto.order_id },
+      relations: ['order_items'],
+    });
+    if (!order) {
+      throw new ResponseDto(
+        false,
+        `Order with id ${orderReturnDto.order_id} not found`,
+        404,
+      );
+    }
+
+    for (const item of orderReturnDto.items) {
+      const orderItem = order.order_items.find(
+        (detail) => detail.product_id.toString() === item.id.toString(),
+      );
+
+      if (!orderItem) {
+        throw new ResponseDto(false, `Order item not found`, 404);
+      }
+
+      if (orderItem.is_returnable === false) {
+        throw new ResponseDto(false, `Product with id ${item.id} is not returnable`, 400);
+      }
+    }
+
+    const returnInvoiceDto: ReturnInvoiceDto = {
+      order_id: order.id,
+      store_id: order.store_data?.id,
+      items: orderReturnDto.items.map((item) => ({
+        product_id: item.id,
+        quantity: item.quantity,
+        return_reason: item.return_reason,
+        ttl_approval: item.ttl_approval,
+        ttl_reverseqc: item.ttl_reverseqc,
+        return_image: item.return_image,
+      })),
+      is_from_buyer: orderReturnDto.is_from_buyer,
+      external_reference_value: orderReturnDto.external_reference_value,
+    };
+
+    const invoice = await this.invoiceService.returnInvoice(returnInvoiceDto);
+
+    if (!invoice) {
+      return new ResponseDto(false, 'Error generating return invoice', 400);
+    }
+
+    return new ResponseDto(true, 'Invoice Created Successfully', 200);
   }
 
 }

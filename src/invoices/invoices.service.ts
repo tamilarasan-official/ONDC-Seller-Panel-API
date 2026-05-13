@@ -1454,6 +1454,7 @@ export class InvoicesService {
       // .leftJoinAndSelect('order_item.product', 'product')
       .leftJoinAndSelect('order.customer', 'customer')
       .leftJoinAndSelect('invoice.cancel_reason', 'cancel_reason')
+      .leftJoinAndSelect('invoice_items.return_reason', 'return_reason')
       .leftJoinAndSelect('order.store', 'store')
       .leftJoinAndSelect('store.config', 'store_config')
       .leftJoinAndSelect('store.address', 'store_address')
@@ -2222,7 +2223,6 @@ export class InvoicesService {
         'invoices',
         'invoices.invoice_items',
         'invoices.invoice_items.order_item',
-        'invoices.invoice_items.order_item.product',
       ],
     });
 
@@ -2296,14 +2296,14 @@ export class InvoicesService {
         where: {
           order: { id: order.id },
           product_id: product.id,
-          ...(addon ? { product_addon: { id: addon.id } } : {}),
-          ...(variant ? { product_variant: { id: variant.id } } : {}),
+          // ...(addon ? { product_addon: { id: addon.id } } : {}),
+          // ...(variant ? { product_variant: { id: variant.id } } : {}),
         },
         relations: [
           'order',
-          'product',
-          ...(addon ? ['product_addon'] : []),
-          ...(variant ? ['product_variant'] : []),
+          // 'product',
+          // ...(addon ? ['product_addon'] : []),
+          // ...(variant ? ['product_variant'] : []),
         ],
       });
 
