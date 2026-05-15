@@ -1746,7 +1746,9 @@ export class OrdersService {
       cancelInvoices.every((inv) => inv.status === 'cancelled');
 
     if (order.status === 'part-completed' || newOrderStatus === 'completed') {
-      if (!(allRegularDelivered && allReturnsSettled && allCancelledSettled)) {
+      // if (!(allRegularDelivered && allReturnsSettled && allCancelledSettled)) {
+      // INF-250: Remove allReturnsSettled - In Return State not settled, the order state will not to be updated.
+      if (!(allRegularDelivered && allCancelledSettled)) { 
         newOrderStatus = 'part-completed';
       }
     }
