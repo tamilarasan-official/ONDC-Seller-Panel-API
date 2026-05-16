@@ -1388,6 +1388,34 @@ export class OrdersService {
     }
   }
 
+  /**
+   * True when the cancel payload does not cover every order line at full quantity.
+   */
+  private isPartialOrderCancel(
+    orderItems: OrderItem[],
+    cancelItems?: { item_id: number; quantity: number }[],
+  ): boolean {
+    if (!cancelItems?.length) {
+      return false;
+    }
+
+    const orderItemById = new Map(orderItems.map((oi) => [oi.id, oi]));
+    const cancelItemIds = new Set(cancelItems.map((item) => item.item_id));
+
+    if (orderItems.some((oi) => !cancelItemIds.has(oi.id))) {
+      return true;
+    }
+
+    for (const item of cancelItems) {
+      const orderItem = orderItemById.get(item.item_id);
+      if (orderItem && item.quantity < orderItem.quantity) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
   async generateInvoice(generateInvoiceDto: GenerateInvoiceDto, user?: any) {
     this.logger.log("generateInvoiceDto", JSON.stringify(generateInvoiceDto));
     this.logger.log(`[GENERATE_INVOICE] User received: ${user ? `ID=${user.id}, Email=${user.email}` : 'null/undefined'}`);
@@ -1405,15 +1433,17 @@ export class OrdersService {
       );
     }
 
-    if (
-      generateInvoiceDto.type === 'cancel' &&
-      !generateInvoiceDto.cancel_reason_id
-    ) {
-      return new ResponseDto(
-        false,
-        `Cancel reason is required for canceling the order`,
-        400,
-      );
+    if (generateInvoiceDto.type === 'cancel') {
+      if(!generateInvoiceDto.cancel_reason_id) {
+        return new ResponseDto(
+          false,
+          `Cancel reason is required for canceling the order`,
+          400,
+        );
+      }
+      if (this.isPartialOrderCancel(order.order_items, generateInvoiceDto.items)) {
+        generateInvoiceDto.cancel_entire_order = false;
+      }
     }
 
     this.logger.log("proceeding to generate invoice");
