@@ -385,7 +385,7 @@ export class OndcService {
     try {
 
       let deliveryCharge = 0;
-
+      let rto_deliveryCharge = 0;
       if (isHyperlocal) {
 
         const serviceabilityQueryDto: ShiprocketServiceabilityQueryDto = {
@@ -399,17 +399,20 @@ export class OndcService {
         };
 
         const response = await this.shiprocketService.checkServiceability(serviceabilityQueryDto);
-
         if (response.status === true) {
+          this.logger.log('Shiprocket serviceability response: ', JSON.stringify(response));
           const data = response.data;
           const rates = data.map((item: any) => item.rates);
+          const rto_rates= data.map((item: any) => item.rto_rates);
           deliveryCharge = rates.reduce((acc: number, curr: number) => acc + curr, 0);
+          rto_deliveryCharge = rto_rates.reduce((acc: number, curr: number) => acc + curr, 0);
         }
         else {
           return ResponseDto.successResponse(
             'Delivery charges fetched successfully',
             {
               amount: 30,
+              rto_amount: 30,
             },
           );
         }
@@ -429,17 +432,20 @@ export class OndcService {
             'Delivery charges fetched successfully',
             {
               amount: 30,
+              rto_amount: 30,
             },
           );
         }
 
         deliveryCharge = response?.data?.total || 30;
+        rto_deliveryCharge = response?.data?.rto_amount || 30;
       }
 
       return ResponseDto.successResponse(
         'Delivery charges fetched successfully',
         {
           amount: deliveryCharge,
+          rto_amount: rto_deliveryCharge,
         },
       );
     } catch (error) {
