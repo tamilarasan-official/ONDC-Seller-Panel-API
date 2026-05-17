@@ -2987,7 +2987,7 @@ export class StoresService {
           const resposne = await this.ondcService.syncStoreToTazty(updatedStore.id);
           console.log('resposne: ', resposne);
         }
-        else if (shouldSync && updatedStore?.organization_code === 'ondc') {
+        else if (shouldSync && updatedStore?.organization_code === 'valar') {
           const resposne = await this.ondcService.syncToOndc({
             storeId: updatedStore.id.toString(),
             status: updatedStore.status,

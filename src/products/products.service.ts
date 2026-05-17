@@ -3899,7 +3899,7 @@ export class ProductsService {
       if(store.organization_code === 'tazty'){
         await this.ondcService.syncStoreToTazty(store.id);
       }
-      else if(store.organization_code === 'ondc'){
+      else if(store.organization_code === 'valar'){
         await this.ondcService.syncToOndc({
           storeId: store.id.toString(),
           status: store.status,
