@@ -352,7 +352,7 @@ export class ProductsService {
 
     const savedProduct = await this.findOne(product.id);
 
-    this.syncMenuToOndcSafe(store.id).catch((err) => {
+    this.syncMenuToOndcSafe(store.id, [product.id.toString()]).catch((err) => {
         this.logger.error(
           `ONDC sync failed for store ${store.id}: ${err.message}`,
         );
@@ -861,7 +861,7 @@ export class ProductsService {
     cleanedProduct.review_count = reviewStats.review_count;
     cleanedProduct.average_rating = reviewStats.average_rating;
 
-    this.syncMenuToOndcSafe(savedProduct?.store.id).catch((err) => {
+    this.syncMenuToOndcSafe(savedProduct?.store.id, [id.toString()]).catch((err) => {
         this.logger.error(
           `ONDC sync failed for store ${savedProduct?.store.id}: ${err.message}`,
         );
@@ -1025,7 +1025,7 @@ export class ProductsService {
       }),
     );
 
-    this.syncMenuToOndcSafe(product?.store.id).catch((err) => {
+    this.syncMenuToOndcSafe(product?.store.id, [product.id.toString()]).catch((err) => {
         this.logger.error(
           `ONDC sync failed for store ${product?.store.id}: ${err.message}`,
         );
@@ -1597,11 +1597,14 @@ export class ProductsService {
       );
     }
 
-    this.syncMenuToOndcSafe(store.id).catch((err) => {
-        this.logger.error(
-          `ONDC sync failed for store ${store.id}: ${err.message}`,
-        );
-    });
+    const productIds = savedProducts.map((p) => p.id.toString());
+    if(productIds.length >0){
+      this.syncMenuToOndcSafe(store.id, productIds).catch((err) => {
+          this.logger.error(
+            `ONDC sync failed for store ${store.id}: ${err.message}`,
+          );
+      });
+    }
 
     return new ResponseDto(true, 'All products uploaded successfully', 200, {
       totalProducts: products.length,
@@ -1835,7 +1838,7 @@ export class ProductsService {
 
     await this.productImageRepository.remove(productImage);
 
-    this.syncMenuToOndcSafe(productImage?.product?.store?.id).catch((err) => {
+    this.syncMenuToOndcSafe(productImage?.product?.store?.id, [productImage?.product?.id.toString()]).catch((err) => {
         this.logger.error(
           `ONDC sync failed for store ${productImage?.product?.store?.id}: ${err.message}`,
         );
@@ -2209,7 +2212,7 @@ export class ProductsService {
       // commit transaction
       await queryRunner.commitTransaction();
 
-      this.syncMenuToOndcSafe(store_id).catch((err) => {
+      this.syncMenuToOndcSafe(store_id, [menu.id.toString()]).catch((err) => {
         this.logger.error(
           `ONDC sync failed for store ${store_id}: ${err.message}`,
         );
@@ -3163,7 +3166,7 @@ export class ProductsService {
         ],
       });
 
-      this.syncMenuToOndcSafe(menu?.store.id).catch((err) => {
+      this.syncMenuToOndcSafe(menu?.store.id, [menu.id.toString()]).catch((err) => {
         this.logger.error(
           `ONDC sync failed for store ${menu.store.id}: ${err.message}`,
         );
@@ -3876,7 +3879,7 @@ export class ProductsService {
     });
   }
 
-  private async syncMenuToOndcSafe(storeId: number | undefined) {
+  private async syncMenuToOndcSafe(storeId: number | undefined, productIds?: string[]) {
     if (storeId === undefined || storeId === null) return;
 
     try {
@@ -3889,12 +3892,20 @@ export class ProductsService {
 
       const shouldSync =
         store.status === 'active' &&
-        store.config?.is_ondc_enabled === true &&
-        store.organization_code === 'tazty';
+        store.config?.is_ondc_enabled === true;
 
       if (!shouldSync) return;
 
-      await this.ondcService.syncStoreToTazty(store.id);
+      if(store.organization_code === 'tazty'){
+        await this.ondcService.syncStoreToTazty(store.id);
+      }
+      else if(store.organization_code === 'ondc'){
+        await this.ondcService.syncToOndc({
+          storeId: store.id.toString(),
+          status: store.status,
+          productIds: productIds ?? [],
+        });
+      }
     } catch (error) {
       this.logger.error(
         `[ONDC_SYNC] Bulk upload sync failed for store ${storeId}`,

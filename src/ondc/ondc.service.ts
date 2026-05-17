@@ -43,6 +43,7 @@ import { OrderCancelReason } from 'src/order-cancel-reasons/entities/order-cance
 import { InvoicesService } from 'src/invoices/invoices.service';
 import { OrderReturnDto } from './dto/order-return.dto';
 import { ReturnInvoiceDto } from 'src/orders/dto/generate-invoice.dto';
+import { SyncStoresDto } from './dto/sync.stores.dto';
 
 @Injectable()
 export class OndcService {
@@ -666,6 +667,57 @@ export class OndcService {
     return new ResponseDto(true, 'Store synced to Tazty successfully', 200, {
       data: response.data,
     });
+  }
+
+  async syncToOndc(syncStoresDto: SyncStoresDto) {
+    const { storeId, status, productIds } = syncStoresDto;
+    if (!storeId) {
+      return new ResponseDto(false, 'Store ID is required', 400);
+    }
+    const numericStoreId = Number(storeId);
+    if (Number.isNaN(numericStoreId)) {
+      return new ResponseDto(false, 'Invalid store ID', 400);
+    }
+
+    const store = await this.storeRepository.findOne({
+      where: { id: numericStoreId },
+      relations: ['category'],
+    });
+
+    if (!store) {
+      return new ResponseDto(false, 'Store not found', 404);
+    }
+
+    const storePayload = {
+      id: store.id.toString(),
+      category: store.category.name,
+      status: status,
+      product_ids: productIds,
+    };
+
+    const payload ={
+      stores: [storePayload]
+    }
+
+    const bppUri = process.env.ONDC_BPP_URI;
+    if (!bppUri) {
+      throw new BadRequestException('ONDC_BPP_URI is not configured');
+    }
+    const url = `${bppUri.replace(/\/+$/, '')}/events/sync-stores`;
+    this.logger.log(`[ONDC] Syncing stores to ONDC (${bppUri})`, JSON.stringify(payload));
+    const response = await axios.post(url, payload, {
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+    });
+    if (response.status !== 200 || response.data.success !== true) {
+      return new ResponseDto(false, 'Failed to sync stores to ONDC', 500);
+    }else{  
+      return new ResponseDto(true, 'Stores synced to ONDC successfully', 200, {
+        data: response.data,
+      });
+    }
   }
 
   /**

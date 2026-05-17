@@ -2982,10 +2982,17 @@ export class StoresService {
         // Object.prototype.hasOwnProperty.call(updateStoreDto, 'status');
 
         console.log('updatedStore?.status: ', updatedStore?.status);
-        if (shouldSync) {
+        if (shouldSync && updatedStore?.organization_code === 'tazty') {
           console.log('shouldSync: ', shouldSync);
           const resposne = await this.ondcService.syncStoreToTazty(updatedStore.id);
           console.log('resposne: ', resposne);
+        }
+        else if (shouldSync && updatedStore?.organization_code === 'ondc') {
+          const resposne = await this.ondcService.syncToOndc({
+            storeId: updatedStore.id.toString(),
+            status: updatedStore.status,
+            productIds: [],
+          });
         }
       } catch (syncError) {
         console.error(
