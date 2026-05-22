@@ -44,6 +44,10 @@ import { InvoicesService } from 'src/invoices/invoices.service';
 import { OrderReturnDto } from './dto/order-return.dto';
 import { ReturnInvoiceDto } from 'src/orders/dto/generate-invoice.dto';
 import { SyncStoresDto } from './dto/sync.stores.dto';
+import { fromZonedTime } from 'date-fns-tz';
+
+const STORE_UPDATED_AT_DB_TIMEZONE = 'Asia/Kolkata';
+const STORE_SEARCH_TIMEZONE = 'UTC';
 
 @Injectable()
 export class OndcService {
@@ -85,15 +89,47 @@ export class OndcService {
   ) { }
 
   async fetchStores(storeSearchDto: StoreSearchDto) {
-    const { city, id, pincode, domain, partner_code, last_updated_at } =
-      storeSearchDto;
+    const {
+      city,
+      id,
+      pincode,
+      domain,
+      category,
+      partner_code,
+      last_updated_at,
+      start_time,
+      end_time,
+    } = storeSearchDto;
 
-    if (!id && !domain) {
-      throw new BadRequestException('Domain is required');
+    if (!id && !domain && !partner_code && !category) {
+      throw new BadRequestException(
+        'At least one of domain, category, partner_code, or id is required',
+      );
     }
 
-    if (!last_updated_at) {
-      if (!city && !id) {
+    const hasTimeFilter = Boolean(last_updated_at || start_time || end_time);
+
+    if (start_time && end_time) {
+      const startMs = fromZonedTime(
+        start_time.replace(' ', 'T'),
+        STORE_SEARCH_TIMEZONE,
+      ).getTime();
+      const endMs = fromZonedTime(
+        end_time.replace(' ', 'T'),
+        STORE_SEARCH_TIMEZONE,
+      ).getTime();
+      if (startMs > endMs) {
+        throw new BadRequestException(
+          'start_time must be before or equal to end_time',
+        );
+      }
+    }
+
+    if (!hasTimeFilter) {
+      const hasPartnerWithCategory = Boolean(
+        partner_code && (domain || category),
+      );
+      if (!city && !id && !hasPartnerWithCategory) {
         throw new BadRequestException('Either city or id is required');
       }
     }
@@ -138,8 +174,9 @@ export class OndcService {
       })
       .setParameter('productStatus', true);
 
-    if (domain) {
-      query.andWhere('category.name = :domain', { domain });
+    const categoryName = category ?? domain;
+    if (categoryName) {
+      query.andWhere('category.name = :categoryName', { categoryName });
     }
 
     if (partner_code) {
@@ -167,10 +204,48 @@ export class OndcService {
       });
     }
 
+    if (start_time && end_time) {
+      const updatedInRangeSql = this.entityUpdatedInRangeSql('__alias__');
+      query.andWhere(
+        new Brackets((qb) => {
+          qb.where(updatedInRangeSql.replaceAll('__alias__', 'store')).orWhere(
+            `EXISTS (SELECT 1 FROM product p WHERE p."storeId" = store.id AND p.status = :productStatus AND ${updatedInRangeSql.replaceAll('__alias__', 'p')})`,
+          );
+        }),
+        { start_time, end_time },
+      );
+    } else {
+      if (start_time) {
+        query.andWhere(
+          `(store.updated_at AT TIME ZONE '${STORE_UPDATED_AT_DB_TIMEZONE}') >= (CAST(:start_time AS timestamp) AT TIME ZONE '${STORE_SEARCH_TIMEZONE}')`,
+          { start_time },
+        );
+      }
+
+      if (end_time) {
+        query.andWhere(
+          `(store.updated_at AT TIME ZONE '${STORE_UPDATED_AT_DB_TIMEZONE}') <= (CAST(:end_time AS timestamp) AT TIME ZONE '${STORE_SEARCH_TIMEZONE}')`,
+          { end_time },
+        );
+      }
+    }
+
     const stores = await query.getMany();
+
+    const includeUpdatedProductIds = Boolean(start_time && end_time);
+    const productIdsByStore = includeUpdatedProductIds
+      ? await this.getUpdatedProductIdsByStore(
+        stores.map((store) => store.id),
+        start_time as string,
+        end_time as string,
+      )
+      : null;
 
     return stores.map((store) => ({
       ...store,
+      ...(productIdsByStore
+        ? { product_ids: productIdsByStore.get(store.id) ?? [] }
+        : {}),
       config: store.config && {
         ...store.config,
         delivery_type: DELIVERY_TYPES.find(
@@ -196,6 +271,44 @@ export class OndcService {
         )?.name as unknown as number,
       },
     }));
+  }
+
+  private entityUpdatedInRangeSql(alias: string): string {
+    return `(${alias}.updated_at AT TIME ZONE '${STORE_UPDATED_AT_DB_TIMEZONE}') >= (CAST(:start_time AS timestamp) AT TIME ZONE '${STORE_SEARCH_TIMEZONE}')
+      AND (${alias}.updated_at AT TIME ZONE '${STORE_UPDATED_AT_DB_TIMEZONE}') <= (CAST(:end_time AS timestamp) AT TIME ZONE '${STORE_SEARCH_TIMEZONE}')`;
+  }
+
+  private async getUpdatedProductIdsByStore(
+    storeIds: number[],
+    start_time: string,
+    end_time: string,
+  ): Promise<Map<number, string[]>> {
+    const productIdsByStore = new Map<number, string[]>();
+    if (storeIds.length === 0) {
+      return productIdsByStore;
+    }
+
+    const rows = await this.productRepository
+      .createQueryBuilder('product')
+      .select('product.storeId', 'storeId')
+      .addSelect('product.id', 'id')
+      .where('product.storeId IN (:...storeIds)', { storeIds })
+      .andWhere('product.status = :status', { status: true })
+      .andWhere(this.entityUpdatedInRangeSql('product'), {
+        start_time,
+        end_time,
+      })
+      .orderBy('product.id', 'ASC')
+      .getRawMany<{ storeId: string; id: string }>();
+
+    for (const row of rows) {
+      const storeId = Number(row.storeId);
+      const productIds = productIdsByStore.get(storeId) ?? [];
+      productIds.push(String(row.id));
+      productIdsByStore.set(storeId, productIds);
+    }
+
+    return productIdsByStore;
   }
 
   async fetchProducts(productSearchDto: ProductSearchDto) {
