@@ -47,6 +47,7 @@ async function bootstrap() {
     'https://admin.valardigital.in',
     'https://seller.valardigital.in',
     'https://seller.tazty.in',
+    'https://b2c.msmemart.com',
   ];
 
   if(process.env.NODE_ENV === 'local' || process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'staging') {
