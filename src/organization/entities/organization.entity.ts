@@ -20,6 +20,9 @@ export class Organization {
   @Column({ type: 'text', nullable: false })
   logo: string;
 
+  @Column({ type: 'text', nullable: true })
+  favicon_url: string | null;
+
   @Column({ type: 'jsonb', nullable: false })
   subscriber_details: object;
 
@@ -37,6 +40,9 @@ export class Organization {
 
   @Column({ type: 'varchar', length: 255, nullable: false })
   contact_number: string;
+
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  whatsapp_support_number: string | null;
 
   @Column({ type: 'varchar', length: 255, nullable: false })
   website: string;

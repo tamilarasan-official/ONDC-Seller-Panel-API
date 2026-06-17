@@ -2644,8 +2644,8 @@ export class SettlementsService {
       throw new NotFoundException(`Organization with code 'tazty' not found`);
     }
 
-    const companyCode = organization.company_code || process.env.SETTLEMENT_COMPANY_CODE || '';
-    const bankCode = organization.bank_code || process.env.SETTLEMENT_BANK_CODE || '';
+    const companyCode = organization.company_code || '';
+    const bankCode = organization.bank_code || '';
     const companyAccount = organization.account_number;
 
     /** Same bank = first 4 IFSC chars match (bank code). IFT for internal/same-bank file rows; else NEFT. */
