@@ -826,10 +826,12 @@ export class SettlementsService {
     limit: number = 10,
     includeVoided: boolean = false,
     invoiceNo?: string,
+    orgCode?: string,
   ) {
     const queryBuilder = this.storeSettlementRepository
       .createQueryBuilder('ss')
       .leftJoinAndSelect('ss.store', 'store')
+      .where('LOWER(store.organization_code) = LOWER(:orgCode)', { orgCode })
       .leftJoinAndSelect('store.bankDetail', 'bankDetail')
       .leftJoinAndSelect('store.config', 'config')
       .leftJoinAndSelect('ss.details', 'details')

@@ -74,7 +74,7 @@ export class SettlementsController {
     if (!store_id && !this.isSuperAdmin(req.user)) {
       throw new ForbiddenException('Only Super Admins can view multi-store settlements');
     }
-    
+    const orgCode = (req.headers['org-code'] as string) || '';
     const parsedStoreId = store_id ? Number(store_id) : undefined;
     const includeVoided = include_voided === 'true' || include_voided === '1';
     return this.settlementsService.getStoreSettlements(
@@ -84,6 +84,7 @@ export class SettlementsController {
       limit,
       includeVoided,
       invoice_no,
+      orgCode,
     );
   }
 
