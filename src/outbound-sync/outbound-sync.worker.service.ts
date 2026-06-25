@@ -81,7 +81,7 @@ export class OutboundSyncWorkerService
       OUTBOUND_SYNC_QUEUE_NAME,
       (job) => this.processJob(job),
       {
-        connection: this.workerConnection,
+        connection: this.workerConnection as any,
         concurrency,
         prefix,
       },

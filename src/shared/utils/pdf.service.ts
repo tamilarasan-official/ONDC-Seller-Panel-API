@@ -111,7 +111,7 @@ export class PdfService {
 
             // If you reference external assets, set a base URL:
             // await page.goto('file://' + path.join(this.templatesDir, 'dummy.html'));
-            await page.setContent(html, { waitUntil: "networkidle0" });
+            await page.setContent(html, { waitUntil: "load" });
 
             const defaultOptions: PDFOptions = {
                 printBackground: true,

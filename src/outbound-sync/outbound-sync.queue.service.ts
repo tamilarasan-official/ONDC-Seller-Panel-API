@@ -47,7 +47,7 @@ export class OutboundSyncQueueService {
       this.configService.get<string>('BULL_PREFIX') || 'tazty-seller';
 
     this.queue = new Queue<OutboundSyncJobData>(OUTBOUND_SYNC_QUEUE_NAME, {
-      connection: redisClient,
+      connection: redisClient as any,
       prefix,
       defaultJobOptions: {
         attempts: this.getDefaultAttempts(),
@@ -58,7 +58,7 @@ export class OutboundSyncQueueService {
         removeOnComplete: this.getRemoveOnComplete(),
         removeOnFail: false,
       },
-    });
+    }) as unknown as Queue<OutboundSyncJobData>;
   }
 
   isEnabled(): boolean {

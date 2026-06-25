@@ -59,7 +59,7 @@ export class NotificationDeliveryQueueService {
     this.queue = new Queue<NotificationDeliveryJobData>(
       NOTIFICATION_DELIVERY_QUEUE_NAME,
       {
-        connection: redisClient,
+        connection: redisClient as any,
         prefix,
         defaultJobOptions: {
           attempts: this.getDefaultAttempts(),
@@ -71,7 +71,7 @@ export class NotificationDeliveryQueueService {
           removeOnFail: false,
         },
       },
-    );
+    ) as unknown as Queue<NotificationDeliveryJobData>;
 
     this.logger.log(
       `Notification delivery queue ready (name=${NOTIFICATION_DELIVERY_QUEUE_NAME}, prefix=${prefix})`,

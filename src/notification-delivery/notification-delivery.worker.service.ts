@@ -74,7 +74,7 @@ export class NotificationDeliveryWorkerService
       NOTIFICATION_DELIVERY_QUEUE_NAME,
       (job) => this.processJob(job),
       {
-        connection: this.workerConnection,
+        connection: this.workerConnection as any,
         concurrency,
         prefix,
       },
